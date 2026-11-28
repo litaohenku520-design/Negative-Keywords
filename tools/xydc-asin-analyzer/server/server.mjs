@@ -149,6 +149,49 @@ async function callXiyouMcp(toolName, args = {}) {
   };
 }
 
+function unwrapToolPayload(payload) {
+  let result = payload;
+  for (let depth = 0; depth < 3; depth += 1) {
+    if (!result || typeof result !== 'object' || Array.isArray(result) || !Object.prototype.hasOwnProperty.call(result, 'data')) break;
+    const wrapperKeys = ['status', 'success', 'cost_credits', 'message', 'code'];
+    if (wrapperKeys.some((key) => Object.prototype.hasOwnProperty.call(result, key)) || Object.keys(result).length === 1) {
+      result = result.data;
+    } else {
+      break;
+    }
+  }
+  return result;
+}
+
+  const getTrendRows = (value) => {
+    if (Array.isArray(value)) return value.flatMap(getTrendRows);
+    if (!value || typeof value !== 'object') return [];
+    for (const key of ['trends', 'trendData', 'trendList', 'history', 'series', 'items', 'records', 'days', 'months', 'points', 'periods', 'keywordCounts', 'asins', 'list', 'entities', 'data', 'result']) {
+      if (value[key] && typeof value[key] === 'object') {
+        const rows = getTrendRows(value[key]);
+        if (rows.length) return rows;
+      }
+    }
+    return value.cycleDate?.startDate || value.dateRange?.startDate
+      || ['date', 'day', 'month', 'timestamp', 'snapshotDate', 'week', 'startDate', 'weekStartDate', 'startWeek', 'period'].some((key) => value[key] != null) ? [value] : [];
+  };
+function restoreSnapshot(cached) {
+  const restored = { ...cached, fromCache: true };
+  const manifest = new Map((cached.toolsExecutionManifest || []).map(item => [item.name, item]));
+  for (const [group, field, tool] of [
+    ['traffic','weeklyTrends','get_asin_traffic_trends_weekly'],
+    ['traffic','dailyTrends','get_asin_traffic_trends'],
+    ['keywords','keywordCountTrends','get_asin_keyword_count_trends'],
+    ['bsr','bsrTrends','get_asin_bsr_trends'],
+    ['sales','orderTrends','get_asin_order_trends'],
+    ['product','infoTrends','get_asin_info_trends']
+  ]) {
+    if (restored[group]?.[field]?.length) continue;
+    const raw = manifest.get(tool)?.data;
+    if (raw) restored[group] = { ...restored[group], [field]: getTrendRows(unwrapToolPayload(raw)) };
+  }
+  return restored;
+}
 // Full 62-Tool Holographic ASIN Penetration Engine
 async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
   const cleanAsin = String(asin || '').trim().toUpperCase();
@@ -165,7 +208,7 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
   const cacheKey = cleanCountry + '_' + cleanAsin + '_full62';
   if (options.forceRefresh === false) {
     const cached = localCache.asins[cacheKey];
-    if (cached?.product?.title) return { ...cached, fromCache: true };
+    if (cached?.product?.title) return restoreSnapshot(cached);
   }
 
   const dateString = (offsetDays) => {
@@ -224,16 +267,7 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
         intent_summary: intentSummary,
       });
       const envelope = response.data;
-      let payload = envelope;
-      for (let depth = 0; depth < 3; depth += 1) {
-        if (!payload || typeof payload !== 'object' || Array.isArray(payload) || !Object.prototype.hasOwnProperty.call(payload, 'data')) break;
-        const wrapperKeys = ['status', 'success', 'cost_credits', 'message', 'code'];
-        if (wrapperKeys.some((key) => Object.prototype.hasOwnProperty.call(payload, key)) || Object.keys(payload).length === 1) {
-          payload = payload.data;
-        } else {
-          break;
-        }
-      }
+      const payload = unwrapToolPayload(envelope);
       resultMap[toolName] = payload;
       if (item) {
         item.status = 'SUCCESS';
@@ -301,6 +335,26 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
       intent: '获取最近 12 周的自然与广告流量走势，填充 ASIN 历史流量图。',
     },
     {
+      name: 'get_asin_traffic_trends',
+      args: { asin: cleanAsin, country: cleanCountry, start_date: dateString(-29), end_date: trendEndDate },
+      intent: '获取该 ASIN 最近 30 天每日自然与广告流量，用于生成趋势可视化。',
+    },
+    {
+      name: 'get_asin_bsr_trends',
+      args: { asin: cleanAsin, country: cleanCountry, start_date: dateString(-29), end_date: trendEndDate },
+      intent: '获取该 ASIN 最近 30 天每日 BSR 排名，用于生成类目排名趋势图。',
+    },
+    {
+      name: 'get_asin_order_trends',
+      args: { asin: cleanAsin, country: cleanCountry, start_month: monthString(-11), end_month: monthString(0) },
+      intent: '获取该 ASIN 最近 12 个月的月订单估算，用于生成销量历史图。',
+    },
+    {
+      name: 'get_asin_info_trends',
+      args: { asin: cleanAsin, country: cleanCountry, start_date: dateString(-29), end_date: trendEndDate },
+      intent: '获取该 ASIN 最近 30 天价格、评分和促销日趋势，用于生成商品变化图。',
+    },
+    {
       name: 'get_asin_keyword_count_trends',
       args: { asins: [cleanAsin], country: cleanCountry, start_date: dateString(-14), end_date: trendEndDate },
       intent: '获取最近 15 天关键词收录数量变化，填充 ASIN 关键词覆盖趋势图。',
@@ -322,8 +376,8 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
     },
     {
       name: 'get_parent_asin_ad_campaigns',
-      args: { asin: cleanAsin, country: cleanCountry, page: 1, page_size: 20, cycleFilter: { period: 'last7days' } },
-      intent: '获取该 ASIN 所属父体近 7 天广告活动清单和活动流量。',
+      args: { asin: cleanAsin, country: cleanCountry, page: 1, page_size: 20, cycleFilter: { period: 'last30days' } },
+      intent: '获取该 ASIN 所属父体近 30 天广告活动清单，为活动与展示类型可视化提供范围数据。',
     },
   ];
 
@@ -353,17 +407,6 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
     }
     return [];
   };
-  const getTrendRows = (value) => {
-    if (Array.isArray(value)) return value.flatMap(getTrendRows);
-    if (!value || typeof value !== 'object') return [];
-    for (const key of ['trends', 'series', 'items', 'records', 'days', 'points', 'periods', 'keywordCounts', 'asins', 'list', 'entities', 'data', 'result']) {
-      if (value[key] && typeof value[key] === 'object') {
-        const rows = getTrendRows(value[key]);
-        if (rows.length) return rows;
-      }
-    }
-    return ['date', 'day', 'timestamp', 'snapshotDate', 'week', 'startDate', 'weekStartDate', 'startWeek', 'period'].some((key) => value[key] != null) ? [value] : [];
-  };
   const infoPayload = resultMap.get_asin_info;
   const infoList = getList(infoPayload);
   const productInfo = infoList.find((item) => String(item.asin || '').toUpperCase() === cleanAsin) || infoList[0] || infoPayload?.product || infoPayload || {};
@@ -377,6 +420,10 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
   const keywordsPayload = resultMap.get_asin_keywords || {};
   const keywordsList = getList(keywordsPayload);
   const weeklyTrafficTrends = getTrendRows(resultMap.get_asin_traffic_trends_weekly);
+  const dailyTrafficTrends = getTrendRows(resultMap.get_asin_traffic_trends);
+  const bsrTrends = getTrendRows(resultMap.get_asin_bsr_trends);
+  const orderTrends = getTrendRows(resultMap.get_asin_order_trends);
+  const infoTrends = getTrendRows(resultMap.get_asin_info_trends);
   const keywordCountTrends = getTrendRows(resultMap.get_asin_keyword_count_trends);
   const parentKeywordsPayload = resultMap.get_parent_asin_keywords;
   const parentKeywordList = getList(parentKeywordsPayload);
@@ -514,6 +561,7 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
       dimensions: productInfo.dimensions || null,
       internalCategoryTree: internalCategory,
       categoryName: bsrCategory,
+      infoTrends,
     },
     traffic: {
       totalTraffic,
@@ -522,18 +570,19 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
       organicRatio,
       adRatio,
       weeklyTrends: weeklyTrafficTrends,
+      dailyTrends: dailyTrafficTrends,
     },
     sales: {
       last30dOrders,
       estMonthlyRevenue: estimatedRevenue,
-      orderTrends: [],
+      orderTrends,
     },
     bsr: {
       classificationRanks,
       mainRank,
       subRank: classificationRanks[1] || null,
       amzCategoryPath: bsrCategory,
-      bsrTrends: [],
+      bsrTrends,
     },
     keywords: {
       list: formattedKeywords,
@@ -954,7 +1003,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         const cacheKey = `${latest.country}_${latest.asin}_full62`;
         const cached = localCache.asins[cacheKey];
         const age = cached?.analyzedAt ? Date.now() - new Date(cached.analyzedAt).getTime() : Infinity;
-        if (cached?.product?.title && age >= 0 && age < 1800000) activeData = { ...cached, fromCache: true };
+        if (cached?.product?.title && age >= 0 && age < 1800000) activeData = restoreSnapshot(cached);
       }
 
       const payload = {
@@ -1061,7 +1110,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         structuredContent: {
           activeAsin: activeData?.asin || '',
           country: activeData?.country || 'US',
-          data: activeData ? { ...activeData, fromCache: true } : null,
+          data: activeData ? restoreSnapshot(activeData) : null,
           history: localCache.history || [],
           toolsCatalog,
         },

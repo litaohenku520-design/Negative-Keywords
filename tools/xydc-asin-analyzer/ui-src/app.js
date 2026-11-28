@@ -68,7 +68,7 @@ let state = {
   activeAsin: '',
   data: null,
   asinQueryError: null,
-  asinSubTab: 'overview', // 'overview' | 'matrix62' | 'traffic' | 'trends' | 'keywords' | 'variations' | 'ads'
+  asinSubTab: 'research', // 'overview' | 'matrix62' | 'traffic' | 'trends' | 'keywords' | 'variations' | 'ads'
   manifestFilterCategory: 'ALL',
   inspectingToolName: null,
   kwSearchQuery: '',
@@ -477,6 +477,23 @@ function renderMainTabs() {
 // -----------------------------------------------------------------------------
 // Tab 1: ASIN 62-Tool Holographic Penetration Cockpit
 // -----------------------------------------------------------------------------
+function renderResearch(data) {
+  const keywords = data.keywords?.list || [];
+  const ranks = keywords.flatMap(kw => (kw.raw?.ranks || [])
+    .filter(row => ['sp','sb','sbv','sor'].includes(String(row.position).toLowerCase()))
+    .map(row => ({ ...row, term: kw.searchTerm, position: row.position.toUpperCase() })));
+  const bars = ['SP','SB','SBV','SOR'].map(code => {
+    const count = new Set(ranks.filter(row => row.position === code).map(row => row.term)).size;
+    return `<div class="xy-bar"><b>${code}</b><meter min="0" max="${Math.max(1,keywords.length)}" value="${count}"></meter><span>${count} 词</span></div>`;
+  });
+  const rows = ranks.map(row => `<tr>${[row.term,row.position,row.totalRank,row.page,row.pageRank,row.rankTime].map(value => `<td>${escapeHtml(String(value ?? '—'))}</td>`).join('')}</tr>`);
+  return `<div class="xy-research"><section><h3>子 ASIN 广告位覆盖</h3><p>本次返回 ${keywords.length} 个流量词，各位置按搜索词去重。</p>${bars.join('')}</section>
+    ${renderTrendPanel('自然与广告流量走势','周度观测',data.traffic?.weeklyTrends || [],[
+      { label:'自然流量', color:'#047857', value:r=>trendMetric(r,'organic') },
+      { label:'广告流量', color:'#d97706', value:r=>trendMetric(r,'advertising') }])}
+    <section class="xy-observations"><h3>广告位置观测明细</h3><p>${escapeHtml(data.asin)} · ${escapeHtml(data.country)} · ${rows.length} 条观测</p>
+    ${rows.length ? `<div><table><thead><tr>${['搜索词','位置','总排名','页码','页内排名','采集时间'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '当前返回的关键词中没有广告排名观测。'}</section></div>`;
+}
 function renderTabAsin() {
   const d = state.data || {};
   const p = d.product || {};
@@ -487,6 +504,20 @@ function renderTabAsin() {
   const v = d.variations || { childAsins: [] };
   const ad = d.adOverview || {};
   const parentKeywords = Array.isArray(ad.parentKeywords) ? ad.parentKeywords : [];
+  const dailyTraffic = Array.isArray(t.dailyTrends) ? t.dailyTrends : [];
+  const orderTrends = Array.isArray(s.orderTrends) ? s.orderTrends : [];
+  const bsrTrends = Array.isArray(b.bsrTrends) ? b.bsrTrends : [];
+  const infoTrends = Array.isArray(p.infoTrends) ? p.infoTrends : [];
+  const keywordTrends = Array.isArray(k.keywordCountTrends) ? k.keywordCountTrends : [];
+  const placementCodes = ['or', 'ac', 'oor', 'sp', 'sb', 'sbv', 'sor'];
+  const placementLabels = { or: 'OR', ac: 'AC', oor: 'OOR', sp: 'SP', sb: 'SB', sbv: 'SBV', sor: 'SOR' };
+  const placementKeywords = placementCodes.map((code) => {
+    const matched = (k.list || []).filter((keyword) => (keyword.raw?.ranks || []).some((rank) => String(rank.position || '').toLowerCase() === code));
+    const rankValues = matched.flatMap((keyword) => keyword.raw?.ranks || [])
+      .filter((rank) => String(rank.position || '').toLowerCase() === code)
+      .map((rank) => trendNumber(rank, ['totalRank', 'pageRank', 'rank', 'positionRank'])).filter((rank) => rank != null);
+    return { code, count: matched.length, bestRank: rankValues.length ? Math.min(...rankValues) : null };
+  });
   const stats = d.pipelineStats || {};
   const manifest = ensureExecutionManifest();
   const successCount = manifest.filter((item) => item.status === 'SUCCESS').length;
@@ -553,7 +584,7 @@ function renderTabAsin() {
     <div style="padding: 18px 20px; display: flex; flex-direction: column; gap: 16px;">
       ${searchPanel}
 
-      <!-- 62-Tool Execution Pipeline Status Banner -->
+      <details class="xy-audit" ${failureCount ? "open" : ""}><summary>查询日志 · 成功 ${successCount} 项 · 失败 ${failureCount} 项</summary>
       <div style="background: linear-gradient(135deg, #ffffff 0%, #fffaf5 100%); border: 1px solid #fed7aa; border-radius: var(--radius-md); padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; box-shadow: var(--shadow-sm);">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
           <div style="display: flex; align-items: center; gap: 10px;">
@@ -612,7 +643,7 @@ function renderTabAsin() {
 
       ${d.dataStatus === 'NO_PRODUCT' ? `<div role="alert" style="background: #fef2f2; border: 1px solid #fecaca; border-radius: var(--radius-md); padding: 14px 16px; color: #991b1b; font-size: 12px;">没有从西柚 MCP 获取到这个 ASIN 的商品详情。请检查 ASIN 与站点是否一致，并查看上方失败原因后重试。</div>` : ''}
 
-      <!-- Hero Card -->
+      </details><!-- Hero Card -->
       <div class="panel-card" style="padding: 18px 20px; display: flex; gap: 18px; align-items: flex-start;">
         ${p.mainImage ? `<img src="${escapeHtml(p.mainImage)}" alt="Product" style="width: 96px; height: 96px; object-fit: contain; background: #f8fafc; border-radius: var(--radius-sm); border: 1px solid var(--border); padding: 4px; flex-shrink: 0;">` : ''}
         <div style="flex: 1; min-width: 0;">
@@ -651,7 +682,7 @@ function renderTabAsin() {
       <!-- Sub Navigation Bar -->
       <div style="border-bottom: 1px solid var(--border); display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px;">
         ${[
-          { id: 'overview', label: '六维雷达与利润测算' },
+          { id: 'research', label: '竞品概览与广告位' }, { id: 'overview', label: '六维雷达与利润测算' },
           { id: 'product', label: '商品详情' },
           { id: 'matrix62', label: `MCP 工具 (${manifest.length})` },
           { id: 'traffic', label: '自然/广告流量结构' },
@@ -680,7 +711,7 @@ function renderTabAsin() {
 
       <!-- Subtab Contents -->
       ${
-        state.asinSubTab === 'overview'
+        state.asinSubTab === 'research' ? renderResearch(d) : state.asinSubTab === 'overview'
           ? `
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px;">
           <!-- Radar Card -->
@@ -852,51 +883,41 @@ function renderTabAsin() {
       `
           : state.asinSubTab === 'trends'
           ? `
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px;">
-          <div class="panel-card" style="padding: 18px;">
-            <div style="font-size: 13.5px; font-weight: 700; color: #0f172a; margin-bottom: 4px;">周度流量历史趋势</div>
-            <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 12px;">数据源: get_asin_traffic_trends_weekly (${(t.weeklyTrends || []).length} 个周期)</div>
-            ${
-              (t.weeklyTrends || []).length > 0
-                ? `<div style="height: 140px; background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; display: flex; align-items: flex-end; gap: 6px; padding: 12px;">
-                    ${(() => {
-                      const arr = t.weeklyTrends.slice(-12);
-                      const trafficValue = (x) => Number(x.totalTraffic ?? x.total ?? ((Number(x.organicTraffic ?? x.organic) || 0) + (Number(x.advertisingTraffic ?? x.adTraffic ?? x.advertising) || 0))) || 0;
-                      const maxVal = Math.max(...arr.map((x) => trafficValue(x)), 1);
-                      return arr
-                        .map((x) => {
-                          const val = trafficValue(x);
-                          const h = Math.max(8, Math.round((val / maxVal) * 100));
-                          return `<div style="flex: 1; height: ${h}%; background: #f97316; border-radius: 3px 3px 0 0;" title="${escapeHtml(x.week || x.startDate || x.weekStartDate || x.startWeek || '')}: ${fmtNum(val)}"></div>`;
-                        })
-                        .join('');
-                    })()}
-                  </div>`
-                : '<div style="padding: 40px 10px; text-align: center; color: var(--text-dim); background: #f8fafc; border-radius: 6px; border: 1px dashed var(--border);">该 ASIN 暂无足够周度历史流量走势数据</div>'
-            }
-          </div>
-
-          <div class="panel-card" style="padding: 18px;">
-            <div style="font-size: 13.5px; font-weight: 700; color: #0f172a; margin-bottom: 4px;">关键词收录数日趋势</div>
-            <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 12px;">数据源: get_asin_keyword_count_trends (${(k.keywordCountTrends || []).length} 天)</div>
-            ${
-              (k.keywordCountTrends || []).length > 0
-                ? `<div style="height: 140px; background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; display: flex; align-items: flex-end; gap: 4px; padding: 12px;">
-                    ${(() => {
-                      const arr = k.keywordCountTrends.slice(-15);
-                      const keywordCountValue = (x) => Number(x.totalCount ?? x.totalKeywordCount ?? x.totalKeywords ?? x.keywordCount ?? x.count ?? ((Number(x.organicCount ?? x.organicKeywordCount) || 0) + (Number(x.advertisingCount ?? x.adKeywordCount) || 0))) || 0;
-                      const maxVal = Math.max(...arr.map((x) => keywordCountValue(x)), 1);
-                      return arr
-                        .map((x) => {
-                          const val = keywordCountValue(x);
-                          const h = Math.max(8, Math.round((val / maxVal) * 100));
-                          return `<div style="flex: 1; height: ${h}%; background: #0284c7; border-radius: 3px 3px 0 0;" title="${escapeHtml(x.date || x.day || x.snapshotDate || x.dateRange?.startDate || '')}: ${fmtNum(val)}词"></div>`;
-                        })
-                        .join('');
-                    })()}
-                  </div>`
-                : '<div style="padding: 40px 10px; text-align: center; color: var(--text-dim); background: #f8fafc; border-radius: 6px; border: 1px dashed var(--border);">该 ASIN 暂无关键词收录数趋势数据</div>'
-            }
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+          <div style="font-size: 11.5px; color: var(--text-muted); background: #fff7ed; border: 1px solid #fed7aa; padding: 9px 12px; border-radius: 7px;">以下曲线直接使用西柚 MCP 返回的日、周、月历史记录。没有历史点的字段保持空白，不用当前值补造；BSR 图按“排名数值越小越好”倒置纵轴。</div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 12px;">
+            ${renderTrendPanel('近 30 天自然 / 广告流量', 'get_asin_traffic_trends', dailyTraffic, [
+              { label: '自然流量', color: '#059669', value: (row) => trendMetric(row, 'organic') },
+              { label: '广告流量', color: '#f97316', value: (row) => trendMetric(row, 'advertising') },
+              { label: '总流量', color: '#2563eb', value: (row) => trendMetric(row, 'totalTraffic') },
+            ])}
+            ${renderTrendPanel('周度流量历史', 'get_asin_traffic_trends_weekly', t.weeklyTrends || [], [
+              { label: '自然流量', color: '#059669', value: (row) => trendMetric(row, 'organic') },
+              { label: '广告流量', color: '#f97316', value: (row) => trendMetric(row, 'advertising') },
+            ], { height: 218 })}
+            ${renderTrendPanel('月订单估算', 'get_asin_order_trends', orderTrends, [
+              { label: '订单', color: '#0284c7', value: (row) => trendMetric(row, 'orders') },
+            ], { height: 218 })}
+            ${renderTrendPanel('BSR 类目排名', 'get_asin_bsr_trends', bsrTrends, [
+              { label: p.categoryName ? `主类目 · ${p.categoryName}` : '主类目排名', color: '#7c3aed', value: (row) => trendMetric(row, 'bsr') },
+            ], { height: 218, invert: true, emptyLabel: '西柚 MCP 暂未返回可绘制的 BSR 历史点' })}
+            ${renderTrendPanel('商品价格变化', 'get_asin_info_trends', infoTrends, [
+              { label: '展示价格', color: '#ea580c', value: (row) => trendMetric(row, 'price') },
+            ], { height: 218, currency: p.currency || CURRENCY_BY_COUNTRY[state.country] || '$' })}
+            ${renderTrendPanel('评分星级变化', 'get_asin_info_trends', infoTrends, [
+              { label: '星级', color: '#d97706', value: (row) => trendMetric(row, 'stars') },
+            ], { height: 218, decimals: 1, emptyLabel: '西柚 MCP 暂未返回可绘制的星级历史点' })}
+            ${renderTrendPanel('评价数变化', 'get_asin_info_trends', infoTrends, [
+              { label: '评价数', color: '#0f766e', value: (row) => trendMetric(row, 'ratings') },
+            ], { height: 218, emptyLabel: '西柚 MCP 暂未返回可绘制的评价数历史点' })}
+            ${renderTrendPanel('关键词覆盖数量', 'get_asin_keyword_count_trends', keywordTrends, [
+              { label: '自然关键词', color: '#059669', value: (row) => trendMetric(row, 'organicKeywords') },
+              { label: '广告关键词', color: '#f97316', value: (row) => trendMetric(row, 'advertisingKeywords') },
+              { label: '总关键词', color: '#2563eb', value: (row) => trendMetric(row, 'totalKeywords') },
+            ], { height: 218, emptyLabel: '西柚 MCP 暂未返回可绘制的关键词数量历史点' })}
+            ${dailyTraffic.some((row) => placementCodes.some((code) => positionTrendMetric(row, code) != null)) ? renderTrendPanel('日流量展示位置拆分', 'get_asin_traffic_trends · MCP 展示位置维度', dailyTraffic,
+              placementCodes.map((code, index) => ({ label: placementLabels[code], color: ['#059669', '#f59e0b', '#64748b', '#2563eb', '#7c3aed', '#db2777', '#0f766e'][index], value: (row) => positionTrendMetric(row, code) })),
+              { height: 218, emptyLabel: '西柚 MCP 暂未返回展示位置历史点' }) : ''}
           </div>
         </div>
       `
@@ -906,7 +927,7 @@ function renderTabAsin() {
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
             <div style="font-size: 14px; font-weight: 700; color: #0f172a;">TOP 核心流量词排位矩阵 (${filteredKw.length})</div>
             <div style="display: flex; gap: 8px; align-items: center;">
-              <input id="kwFilterInput" type="text" value="${state.kwSearchQuery}" placeholder="搜索关键词..." style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 10px; font-size: 12px; color: #0f172a; outline: none;">
+              <input id="kwFilterInput" type="text" value="${escapeHtml(state.kwSearchQuery)}" placeholder="搜索关键词..." style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 10px; font-size: 12px; color: #0f172a; outline: none;">
               <button id="btnExportKeywordsCsv" class="btn btn-secondary btn-sm">导出 CSV</button>
             </div>
           </div>
@@ -968,6 +989,22 @@ function renderTabAsin() {
           : `
         <div class="panel-card" style="padding: 20px; display: flex; flex-direction: column; gap: 12px;">
           <div style="font-size: 14px; font-weight: 700; color: #0f172a;">父体广告投放全景</div>
+          <section style="background: #fff; border: 1px solid var(--border); border-radius: 7px; padding: 14px 15px;">
+            <div style="font-size: 13px; font-weight: 750; color: #0f172a;">西柚展示位置代码关键词覆盖</div>
+            <div style="font-size: 10.5px; color: var(--text-muted); margin: 3px 0 12px;">来源：get_asin_keywords 返回的 ${fmtNum(k.list.length)} 条关键词 ranks · 展示 MCP 原始位置代码，不额外推断其定义</div>
+            ${placementKeywords.some((item) => item.count > 0) ? `<div style="display: flex; flex-direction: column; gap: 10px;">
+              ${placementKeywords.map((item, index) => {
+                const maxCount = Math.max(1, ...placementKeywords.map((entry) => entry.count));
+                const color = ['#059669', '#f59e0b', '#64748b', '#2563eb', '#7c3aed', '#db2777', '#0f766e'][index];
+                return `<div style="display: grid; grid-template-columns: 48px minmax(80px, 1fr) 92px; gap: 10px; align-items: center; font-size: 11.5px;">
+                  <strong style="font-family: var(--font-mono); color: #334155;">${placementLabels[item.code]}</strong>
+                  <div style="height: 10px; background: #f1f5f9; border-radius: 99px; overflow: hidden;"><div style="width: ${Math.max(item.count ? 4 : 0, item.count / maxCount * 100)}%; height: 100%; background: ${color}; border-radius: inherit;"></div></div>
+                  <span style="text-align: right; color: #475569;">${fmtNum(item.count)} 词${item.bestRank == null ? '' : ` · 最佳 #${fmtNum(item.bestRank)}`}</span>
+                </div>`;
+              }).join('')}
+            </div>` : '<div style="padding: 18px 10px; text-align: center; color: var(--text-muted); background: #f8fafc; border: 1px dashed var(--border); border-radius: 6px; font-size: 12px;">当前关键词结果没有返回展示类型排名点</div>'}
+            <div style="font-size: 10px; line-height: 1.5; color: var(--text-dim); margin-top: 10px;">此图统计关键词排名记录数量，不是广告展示次数、点击、花费或 Amazon Seller Central 的广告位绩效。</div>
+          </section>
           <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;">
             <div style="background: #f8fafc; border: 1px solid var(--border); padding: 12px; border-radius: 6px;">
               <div style="font-size: 11px; color: var(--text-muted);">在投广告活动数</div>
@@ -1486,6 +1523,138 @@ function renderDonutSvg(organicRatio = 0) {
   `;
 }
 
+function trendLabel(row) {
+  const raw = row?.cycleDate?.startDate ?? row?.dateRange?.startDate ?? row?.date ?? row?.day ?? row?.month ?? row?.week ?? row?.startDate ?? row?.weekStartDate ?? row?.startWeek ?? row?.period ?? row?.snapshotDate ?? row?.timestamp;
+  if (raw == null || typeof raw === 'object') return '';
+  const text = String(raw);
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(5, 10);
+  if (/^\d{4}-\d{2}$/.test(text)) return text.slice(2);
+  if (/^\d{10,13}$/.test(text)) {
+    const date = new Date(Number(text.length === 10 ? Number(text) * 1000 : text));
+    return Number.isNaN(date.valueOf()) ? text : `${date.getMonth() + 1}/${date.getDate()}`;
+  }
+  return text.slice(0, 12);
+}
+
+function trendNumber(row, fields) {
+  for (const field of fields) {
+    let value = row?.[field];
+    if (value == null && field.includes('.')) value = field.split('.').reduce((current, key) => current?.[key], row);
+    if (value && typeof value === 'object') value = value.value ?? value.rank ?? value.count ?? value.total ?? value.amount ?? value.price ?? value.stars ?? value.ratings;
+    if (typeof value === 'string') value = value.replace(/[,\s$£€¥]/g, '');
+    if (value == null || value === '') continue;
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+function trendMetric(row, metric) {
+  if (metric === 'organicKeywords' || metric === 'advertisingKeywords') {
+    const position = metric === 'organicKeywords' ? 'organic' : 'advertising';
+    const summary = Array.isArray(row?.summary) ? row.summary.find((item) => item.position === position) : null;
+    const count = trendNumber(summary, ['count']);
+    if (count != null) return count;
+  }
+  const fields = {
+    organic: ['summaryTraffic.organic', 'organicTraffic', 'organic', 'naturalTraffic', 'natural', 'organicVisits'],
+    advertising: ['summaryTraffic.advertising', 'advertisingTraffic', 'adTraffic', 'advertising', 'paidTraffic', 'adVisits'],
+    totalTraffic: ['totalTraffic', 'total', 'traffic', 'totalVisits'],
+    orders: ['orders', 'order', 'monthlyOrders', 'orderCount', 'units', 'sales'],
+    bsr: ['rank', 'bsr', 'ranking', 'salesRank', 'mainRank', 'classificationRank', 'classificationRanks.0.rank', 'classificationRanks.0.bsr', 'classificationRanks.0.value'],
+    price: ['price', 'displayPrice', 'currentPrice', 'sellingPrice', 'salePrice', 'dealPrice', 'primePrice'],
+    stars: ['stars', 'star', 'rating', 'averageRating'],
+    ratings: ['ratings', 'ratingCount', 'reviewCount', 'reviews', 'ratingsCount'],
+    organicKeywords: ['organicCount', 'organicKeywordCount', 'organicKeywords', 'naturalKeywordCount'],
+    advertisingKeywords: ['advertisingCount', 'adKeywordCount', 'advertisingKeywords', 'adKeywords'],
+    totalKeywords: ['totalCount', 'totalKeywordCount', 'totalKeywords', 'keywordCount', 'count'],
+  };
+  if (metric === 'bsr' && Array.isArray(row?.classificationRanks) && row.classificationRanks.length) {
+    const mainCategoryRank = trendNumber(row.classificationRanks[0], ['rank', 'bsr', 'ranking', 'salesRank', 'value']);
+    if (mainCategoryRank != null) return mainCategoryRank;
+  }
+  const direct = trendNumber(row, fields[metric] || []);
+  if (direct != null) return direct;
+  if (metric === 'totalTraffic') {
+    const left = trendMetric(row, 'organic');
+    const right = trendMetric(row, 'advertising');
+    if (left != null && right != null) return left + right;
+  }
+  return null;
+}
+
+function positionTrendMetric(row, position) {
+  const keys = ['positionTraffic', 'positionBreakdown', 'trafficByPosition', 'placements', 'positions', 'adPositionTraffic', 'advertisingPositions'];
+  const aliases = [position, position.toUpperCase()];
+  for (const key of keys) {
+    const value = row?.[key];
+    if (Array.isArray(value)) {
+      const match = value.find((item) => aliases.includes(String(item.position ?? item.type ?? item.code ?? item.name ?? '').toLowerCase())
+        || aliases.includes(String(item.position ?? item.type ?? item.code ?? item.name ?? '').toUpperCase()));
+      if (match) return trendNumber(match, ['traffic', 'visits', 'count', 'value', 'total']);
+    } else if (value && typeof value === 'object') {
+      for (const alias of aliases) {
+        if (value[alias] != null) return trendNumber({ value: value[alias] }, ['value']);
+      }
+    }
+  }
+  for (const alias of aliases) {
+    if (row?.[alias] != null) return trendNumber({ value: row[alias] }, ['value']);
+  }
+  return null;
+}
+
+function renderTrendLineChart(rows, series, { height = 236, invert = false, emptyLabel = '西柚 MCP 暂未返回可绘制的历史数据', currency = '', decimals = 0 } = {}) {
+  const data = (Array.isArray(rows) ? rows : []).map((row) => ({ row, label: trendLabel(row), values: series.map((item) => item.value(row)) }));
+  if (!data.some((item) => item.values.some((value) => value != null))) return `<div style="height: ${height}px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 18px; color: var(--text-muted); background: #f8fafc; border: 1px dashed var(--border); border-radius: 7px; font-size: 12px;">${escapeHtml(emptyLabel)}</div>`;
+
+  const allValues = data.flatMap((item) => item.values).filter((value) => value != null);
+  let min = Math.min(...allValues);
+  let max = Math.max(...allValues);
+  if (min === max) { const pad = Math.max(Math.abs(min) * 0.08, 1); min -= pad; max += pad; }
+  const width = 760;
+  const left = 58;
+  const right = 14;
+  const top = 14;
+  const bottom = 36;
+  const plotW = width - left - right;
+  const plotH = height - top - bottom;
+  const xFor = (index) => left + (data.length <= 1 ? plotW / 2 : (index / (data.length - 1)) * plotW);
+  const yFor = (value) => top + (invert ? (value - min) / (max - min) : 1 - (value - min) / (max - min)) * plotH;
+  const compact = (value) => `${currency}${currency ? Number(value).toFixed(2) : decimals ? new Intl.NumberFormat('zh-CN', { maximumFractionDigits: decimals }).format(value) : fmtNum(Math.round(value))}`;
+  const grid = Array.from({ length: 4 }, (_, index) => {
+    const ratio = index / 3;
+    const value = invert ? min + ratio * (max - min) : max - ratio * (max - min);
+    const y = top + ratio * plotH;
+    return `<g><line x1="${left}" y1="${y.toFixed(1)}" x2="${width - right}" y2="${y.toFixed(1)}" stroke="#e2e8f0" stroke-dasharray="3 4"/><text x="${left - 8}" y="${(y + 3).toFixed(1)}" text-anchor="end" fill="#94a3b8" font-size="10">${escapeHtml(compact(value))}</text></g>`;
+  }).join('');
+  const xLabels = Array.from(new Set([0, Math.round((data.length - 1) / 3), Math.round((data.length - 1) * 2 / 3), data.length - 1])).map((index) =>
+    `<text x="${xFor(index).toFixed(1)}" y="${height - 10}" text-anchor="middle" fill="#94a3b8" font-size="10">${escapeHtml(data[index]?.label || '')}</text>`).join('');
+  const lines = series.map((item, seriesIndex) => {
+    let path = '';
+    let penDown = false;
+    const points = [];
+    data.forEach((entry, index) => {
+      const value = entry.values[seriesIndex];
+      if (value == null) { penDown = false; return; }
+      const x = xFor(index);
+      const y = yFor(value);
+      path += `${penDown ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)} `;
+      penDown = true;
+      points.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.8" fill="${item.color}" stroke="#fff" stroke-width="1.5"><title>${escapeHtml(entry.label)} · ${escapeHtml(item.label)}: ${escapeHtml(compact(value))}</title></circle>`);
+    });
+    return `${path ? `<path d="${path.trim()}" fill="none" stroke="${item.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>` : ''}${points.join('')}`;
+  }).join('');
+  const legend = series.map((item) => `<span style="display: inline-flex; align-items: center; gap: 5px; color: #475569;"><i style="width: 9px; height: 9px; border-radius: 50%; background: ${item.color}; display: inline-block;"></i>${escapeHtml(item.label)}</span>`).join('');
+  return `<div style="min-width: 0;"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(series.map((item) => item.label).join('、'))}趋势图" style="width: 100%; height: auto; display: block; overflow: visible;">${grid}${lines}${xLabels}</svg><div style="display: flex; gap: 14px; flex-wrap: wrap; padding: 0 8px; font-size: 10.5px;">${legend}</div></div>`;
+}
+
+function renderTrendPanel(title, source, rows, series, options = {}) {
+  const hasValues = (rows || []).some((row) => series.some((item) => item.value(row) != null));
+  const chartOptions = hasValues ? options : { ...options, height: 82 };
+  return `<section class="panel-card" style="padding: 16px; min-width: 0;"><div style="font-size: 13.5px; font-weight: 750; color: #0f172a;">${escapeHtml(title)}</div><div style="font-size: 10.5px; color: var(--text-muted); margin: 3px 0 8px;">${escapeHtml(source)} · ${fmtNum((rows || []).length)} 条</div>${renderTrendLineChart(rows, series, chartOptions)}</section>`;
+}
+
 // =============================================================================
 // Master Render
 // =============================================================================
@@ -1563,7 +1732,7 @@ function attachEventHandlers() {
   document.querySelectorAll('.sample-tag').forEach((btn) => {
     btn.addEventListener('click', () => {
       const a = btn.getAttribute('data-asin');
-      if (a) trigger62AsinDeepDive(a, state.country);
+      if (a) trigger62AsinDeepDive(a, btn.dataset.country || state.country);
     });
   });
   document.querySelectorAll('.asin-subtab-btn').forEach((btn) => {
@@ -1575,7 +1744,7 @@ function attachEventHandlers() {
   document.querySelectorAll('.switch-asin-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const a = btn.getAttribute('data-asin');
-      if (a) trigger62AsinDeepDive(a, state.country);
+      if (a) trigger62AsinDeepDive(a, btn.dataset.country || state.country);
     });
   });
   const btnToggleMatrix = document.getElementById('btnToggleMatrixSubtab');
