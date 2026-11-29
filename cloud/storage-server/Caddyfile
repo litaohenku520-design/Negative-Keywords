@@ -1,0 +1,9 @@
+{$DISCOVER_STORAGE_DOMAIN} {
+  encode zstd gzip
+  reverse_proxy storage:8080
+  header {
+    Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    X-Frame-Options "DENY"
+    Referrer-Policy "no-referrer"
+  }
+}

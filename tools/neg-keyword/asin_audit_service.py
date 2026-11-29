@@ -28,7 +28,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 XYDC_ENDPOINT = "https://mcp.xydc.com/mcp"
-XYDC_TOKEN = "mcp_dd0041b77220885ec1468051603b24e4"
+XYDC_TOKEN = os.environ.get("XYDC_TOKEN", "")
 
 MARKETPLACE_DOMAINS = {
     "US": "com",
@@ -99,6 +99,9 @@ def fetch_xiyou_asin_info(
         if norm and norm not in seen:
             seen.add(norm)
             valid_asins.append(norm)
+
+    if valid_asins and not XYDC_TOKEN:
+        raise RuntimeError("西柚 MCP 凭证未配置。请先在西柚后台轮换旧凭证，再将新凭证放入 Discover amzn 根目录 .env 的 XYDC_TOKEN。")
 
     result_map: Dict[str, Dict[str, Any]] = {}
     country_code = country.upper()

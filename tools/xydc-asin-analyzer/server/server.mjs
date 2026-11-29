@@ -22,7 +22,7 @@ const CACHE_FILE = path.join(CACHE_DIR, 'asin_cache.json');
 const TOOLS_METADATA_FILE = path.join(SHARED_DATA_DIR, 'tools_metadata.json');
 
 const XYDC_ENDPOINT = 'https://mcp.xydc.com/mcp';
-const XYDC_TOKEN = 'mcp_dd0041b77220885ec1468051603b24e4';
+const XYDC_TOKEN = process.env.XYDC_TOKEN || '';
 
 if (!fs.existsSync(CACHE_DIR)) {
   fs.mkdirSync(CACHE_DIR, { recursive: true });
@@ -60,6 +60,9 @@ try {
 
 // Low-level call to external Xiyou MCP endpoint
 async function callXiyouMcp(toolName, args = {}) {
+  if (!XYDC_TOKEN) {
+    throw new Error('西柚 MCP 凭证未配置。请在 Discover amzn 根目录 .env 设置 XYDC_TOKEN；由于旧凭证曾出现在公开仓库，请先在西柚后台轮换凭证。');
+  }
   const start = Date.now();
   const requestArgs = {
     ...args,

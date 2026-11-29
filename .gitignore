@@ -6,13 +6,31 @@ tools/neg-keyword/logs/
 *.db
 *.log
 .env
+.env.*
+!.env.example
 .auth_secret
+cloud/.env
+cloud/.env.*
+!cloud/.env.example
+cloud/storage-server/data/
+**/cloud-sync-state.json
 tools/neg-keyword/api_config.json
+tools/neg-keyword/rules_config.json
+tools/neg-keyword/stores/
 
 # 广告报告与导出表含业务数据，不进入仓库自动同步
 tools/erp-workbench/server/data/uploads/
 tools/erp-workbench/server/data/exports/
 tools/erp-workbench/server/data/inventory-sales/
+
+# 店铺经营数据只经受控云存储/备份传输，不进入公开 GitHub 仓库
+tools/*/server/data/
+!tools/xydc-asin-analyzer/server/data/
+tools/xydc-asin-analyzer/server/data/*
+!tools/xydc-asin-analyzer/server/data/tools_metadata.json
+!tools/xydc-asin-analyzer/server/data/tools_catalog.json
+!tools/xydc-asin-analyzer/server/data/tools_categorized.json
+!tools/xydc-asin-analyzer/server/data/tools_schema.json
 
 # 前端依赖（保留打包产物以便开箱即用）
 shell/ui/node_modules/

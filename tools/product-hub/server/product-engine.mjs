@@ -4,7 +4,7 @@ import ExcelJS from 'exceljs';
 
 export const STORE_ID = process.env.DISCOVER_STORE_ID || 'default';
 export const STORE_DATA_DIR = process.env.DISCOVER_STORE_DATA_DIR || path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\//, '')), 'data');
-export const DATA_DIR = STORE_ID === 'UPBestKS' ? 'C:\\Users\\admin\\DeskBox\\UPBestKS-Clyfen\\UPBestKS\\产品分析' : STORE_DATA_DIR;
+export const DATA_DIR = STORE_DATA_DIR;
 export const REPORT_OUT_PATH = path.join(DATA_DIR, `${STORE_ID}_产品广告与销售深度分析报告.xlsx`);
 
 export const COLOR_ORDER = [

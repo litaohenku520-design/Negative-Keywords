@@ -9,7 +9,7 @@ const __dirname = path.dirname(__filename);
 
 export const STORE_ID = process.env.DISCOVER_STORE_ID || 'default';
 export const STORE_DATA_DIR = process.env.DISCOVER_STORE_DATA_DIR || path.join(__dirname, 'data');
-export const WORKSPACE_DIR = STORE_ID === 'UPBestKS' ? 'D:\\反重力\\UPBestKS\\销售与库存' : STORE_DATA_DIR;
+export const WORKSPACE_DIR = STORE_DATA_DIR;
 export const FALLBACK_XLSX = path.join(STORE_DATA_DIR, 'UPBestKS_原始销售数据_2026-08-14_至_2026-11-25.xlsx');
 export const REPORT_OUT_PATH = path.join(WORKSPACE_DIR, `${STORE_ID}_销售与库存深度分析报表.xlsx`);
 
@@ -20,10 +20,6 @@ export function resolveSaihuCsv() {
       if (csvs.length) return path.join(STORE_DATA_DIR, csvs[0]);
     }
   } catch { /* ignore */ }
-  if (STORE_ID === 'UPBestKS') {
-    const p1 = path.join(WORKSPACE_DIR, 'UPBestKS_赛狐补货建议_2026-11-26.csv');
-    if (fs.existsSync(p1)) return p1;
-  }
   return null;
 }
 

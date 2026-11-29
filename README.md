@@ -1,6 +1,6 @@
 # Discover amzn — 全能亚马逊运营工作台
 
-基于 Antigravity Plugin + MCP App 架构打造的亚马逊运营集成平台，所有工具模块化存放于 `tools/` 下，并统一通过 GitHub 仓库备份同步。
+基于 Antigravity Plugin + MCP App 架构打造的亚马逊运营集成平台。应用代码由 GitHub 管理；店铺规则、运营数据、报表与配置由独立云端存储按店铺隔离同步；Google Drive 用于可恢复的压缩备份。
 
 ## 仓库目录结构
 - `shell/`：Discover amzn 总控容器（`mcp_server.py`、`sub_mcp_bridge.py`、`git_sync.py` 与统一侧边栏前端 `shell/ui/`）
@@ -17,5 +17,14 @@
 
 ## ROAS 配置持久化与同步
 - Discover amzn 的 ROAS 预设、内置模板覆盖、最近配置和判定模板按店铺保存在 `tools/erp-workbench/server/data/roas/stores/`。
-- 自动保存会写入仓库本地后端并排队进入 GitHub 同步；手动“备份”还会保留可恢复的 JSON 快照。
+- 自动保存会写入当前店铺目录并由云同步服务传输；手动“备份”还会保留可恢复的 JSON 快照。
 - ROAS 上传目录和 Excel 导出目录不纳入 Git，避免把原始广告数据推送到仓库。
+
+## 云端数据同步
+- `cloud/storage-server/` 提供 Docker Compose 云端文件服务、TLS 反向代理和持久数据卷。部署步骤见 [`cloud/storage-server/README.md`](cloud/storage-server/README.md)。
+- Discover amzn 使用 `shell/cloud_sync.py` 按店铺、模块同步本地 JSON、Excel、CSV 与配置。每个文件使用 SHA-256 版本和并发检查；遇到两端同时修改时保留原文件并报告冲突，不自动覆盖；删除不会传播。
+- 广告侦察 Excel 生成脚本位于 `tools/ad-scout/server/generate_ad_report.py`，依赖安装清单为 `requirements-report.txt`；脚本从当前店铺数据目录读取广告与销售源文件，并将 JSON/Excel 结果写回该店铺目录。
+- 首次部署云端服务前，应先备份现有本地数据。同步状态显示在侧边栏底部。服务 URL 与令牌写入根目录 `.env`（从 `.env.example` 复制），不要放进 GitHub。
+- GitHub 公开仓库只保留应用代码和静态工具定义。运行时不会从 GitHub 自动拉取或向 GitHub 自动提交店铺业务数据。
+- “立即同步与备份”会先同步到已配置的云端服务，再生成排除凭证文件的压缩备份并尝试上传 Google Drive。Drive 上传需要本机 gdrive CLI 已登录；这不是实时双向同步。
+- 西柚凭证通过根目录 `.env` 的 `XYDC_TOKEN` 提供。旧凭证曾存在于公开仓库历史，移除源文件不能撤销它；应先在西柚后台轮换，再把新凭证写入本机 `.env`。

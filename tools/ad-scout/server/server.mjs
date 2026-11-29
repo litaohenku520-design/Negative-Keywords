@@ -16,15 +16,28 @@ const __dirname = path.dirname(__filename);
 
 const APP_URI = 'ui://upbestks-ad-scout/app.html';
 const APP_HTML_PATH = path.join(__dirname, 'dist', 'app.html');
-const JSON_DATA_PATH_1 = 'D:\\反重力\\UPBestKS\\广告数据\\upbestks_ad_analytics.json';
-const JSON_DATA_PATH_2 = 'C:\\Users\\admin\\AMZ\\upbestks_ad_analytics.json';
-const EXCEL_REPORT_PATH_1 = 'D:\\反重力\\UPBestKS\\广告数据\\UPBestKS_广告全周期推广侦察与类型统计报表_2026-11-25.xlsx';
-const EXCEL_REPORT_PATH_2 = 'C:\\Users\\admin\\AMZ\\UPBestKS_广告全周期推广侦察与类型统计报表_2026-11-25.xlsx';
-const PYTHON_GEN_SCRIPT = 'C:\\Users\\admin\\AMZ\\generate_ad_report.py';
-const PYTHON_EXE = 'C:\\Users\\admin\\AppData\\Local\\Programs\\Python\\Python312\\python.exe';
-
 const STORE_ID = process.env.DISCOVER_STORE_ID || 'default';
 const STORE_DATA_DIR = process.env.DISCOVER_STORE_DATA_DIR || path.join(__dirname, 'data');
+const PLUGIN_ROOT = path.resolve(__dirname, '../../..');
+const SALES_STORE_DATA_DIR = process.env.DISCOVER_SALES_STORE_DATA_DIR || path.join(
+  PLUGIN_ROOT, 'tools', 'sales-hub', 'server', 'data', ...(STORE_ID === 'default' ? [] : ['stores', STORE_ID]),
+);
+const JSON_DATA_PATH = path.join(STORE_DATA_DIR, 'ad_analytics.json');
+const EXCEL_REPORT_PATH = path.join(STORE_DATA_DIR, 'UPBestKS_广告全周期推广侦察与类型统计报表.xlsx');
+const PYTHON_GEN_SCRIPT = path.join(__dirname, 'generate_ad_report.py');
+const PYTHON_EXE = process.env.DISCOVER_PYTHON_EXECUTABLE || 'python';
+
+function runReportGenerator(stdio = 'pipe') {
+  if (!fs.existsSync(PYTHON_GEN_SCRIPT)) throw new Error('缺少广告报表生成脚本');
+  const env = {
+    ...process.env,
+    DISCOVER_STORE_ID: STORE_ID,
+    DISCOVER_STORE_DATA_DIR: STORE_DATA_DIR,
+    DISCOVER_PLUGIN_ROOT: PLUGIN_ROOT,
+    DISCOVER_SALES_STORE_DATA_DIR: SALES_STORE_DATA_DIR,
+  };
+  execSync(`"${PYTHON_EXE}" "${PYTHON_GEN_SCRIPT}"`, { stdio, cwd: __dirname, env, windowsHide: true });
+}
 
 function createEmptyAdAnalytics() {
   return {
@@ -43,25 +56,21 @@ function createEmptyAdAnalytics() {
 }
 
 function loadAdAnalytics() {
-  const storeJson = path.join(STORE_DATA_DIR, 'ad_analytics.json');
-  if (fs.existsSync(storeJson)) {
-    return JSON.parse(fs.readFileSync(storeJson, 'utf8'));
+  if (fs.existsSync(JSON_DATA_PATH)) {
+    return JSON.parse(fs.readFileSync(JSON_DATA_PATH, 'utf8'));
   }
-  if (STORE_ID !== 'UPBestKS') {
-    return createEmptyAdAnalytics();
-  }
-  let jsonPath = fs.existsSync(JSON_DATA_PATH_1) ? JSON_DATA_PATH_1 : JSON_DATA_PATH_2;
-  if (!fs.existsSync(jsonPath)) {
+  const hasAdSource = fs.existsSync(STORE_DATA_DIR) && fs.readdirSync(STORE_DATA_DIR).some((f) => f.startsWith('宿州图派-US_广告活动_每日_') && f.toLowerCase().endsWith('.xlsx'));
+  const hasSalesSource = fs.existsSync(SALES_STORE_DATA_DIR) && fs.readdirSync(SALES_STORE_DATA_DIR).some((f) => /^UPBestKS_原始销售数据.*\.xlsx$/i.test(f));
+  if (hasAdSource && hasSalesSource) {
     try {
-      console.error('Analytics JSON missing, generating via python script...');
-      execSync(`"${PYTHON_EXE}" "${PYTHON_GEN_SCRIPT}"`, { stdio: 'inherit' });
+      console.error('Analytics JSON missing, generating inside the selected store data directory...');
+      runReportGenerator('pipe');
     } catch (err) {
       console.error('Failed to run python generator:', err);
     }
   }
-  jsonPath = fs.existsSync(JSON_DATA_PATH_1) ? JSON_DATA_PATH_1 : JSON_DATA_PATH_2;
-  if (!fs.existsSync(jsonPath)) return createEmptyAdAnalytics();
-  const content = fs.readFileSync(jsonPath, 'utf8');
+  if (!fs.existsSync(JSON_DATA_PATH)) return createEmptyAdAnalytics();
+  const content = fs.readFileSync(JSON_DATA_PATH, 'utf8');
   return JSON.parse(content);
 }
 
@@ -69,8 +78,7 @@ function buildUiPayload(data, initialTab = 'overview', extra = {}) {
   return {
     refreshedAt: new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }),
     initialTab,
-    reportPath: EXCEL_REPORT_PATH_1,
-    reportPathBackup: EXCEL_REPORT_PATH_2,
+    reportPath: EXCEL_REPORT_PATH,
     ...extra,
     data,
   };
@@ -170,22 +178,24 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const acos = Number(s.totalAcos || 0).toFixed(1);
     const roas = Number(s.totalRoas || 0).toFixed(2);
     const orders = s.totalOrders || 0;
-    const text = `UPBestKS 广告推广侦察中控台已加载 (${meta.earliestDate || '2026-08-14'} 至 ${meta.latestDate || '2026-11-25'}，共 ${meta.totalDays || 104} 天，112 个广告活动)：广告总花费 $${spend}，全店总销售额 $${storeSales}（广告销售 $${adSales}，自然销售 $${orgSales}，自然占比 ${orgRatio}%）；全盘综合 TACoS ${tacos}%，ACoS ${acos}%，ROAS ${roas}，总订单 ${orders} 单。严格遵循折线图 5 核心指标（曝光/点击/订单/花费/ROAS）。Auto 贡献 97.7% 广告销售，Attack 贡献 29 单 (CPC $0.90)，Review 预留美国站基准模板。`;
+    const dateRange = meta.earliestDate && meta.latestDate ? `${meta.earliestDate} 至 ${meta.latestDate}` : '暂无日期';
+    const text = `${STORE_ID} 广告推广侦察看板已加载（${dateRange}，${meta.totalDays || 0} 天，${(data.campaigns || []).length} 个广告活动）：花费 $${spend}，全店销售 $${storeSales}（广告销售 $${adSales}，自然销售 $${orgSales}，自然占比 ${orgRatio}%）；TACoS ${tacos}%，ACoS ${acos}%，ROAS ${roas}，订单 ${orders} 单。`;
     return { content: [{ type: 'text', text }], structuredContent: payload };
   }
   if (name === 'export_ad_excel') {
     try {
-      execSync(`"${PYTHON_EXE}" "${PYTHON_GEN_SCRIPT}"`, { stdio: 'pipe' });
+      runReportGenerator('pipe');
     } catch (err) {
       console.error('Python execution error:', err);
+      throw new Error(`生成广告 Excel 失败: ${err?.message || err}`);
     }
     const data = loadAdAnalytics();
     const payload = buildUiPayload(data, args.tab || 'overview', {
       excelExported: true,
-      excelPath: EXCEL_REPORT_PATH_1,
+      excelPath: EXCEL_REPORT_PATH,
     });
     return {
-      content: [{ type: 'text', text: `已重新生成 UPBestKS 广告分析与推广侦察 Excel 报表：${EXCEL_REPORT_PATH_1}（包含 8 个工作表，21 张原生严格五指标折线图与柱状图）。` }],
+      content: [{ type: 'text', text: `已重新生成当前店铺广告分析 Excel 报表：${EXCEL_REPORT_PATH}。` }],
       structuredContent: payload,
     };
   }

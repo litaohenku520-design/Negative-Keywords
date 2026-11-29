@@ -96,6 +96,13 @@ class _NodeMcpClient:
     def _ensure_started(self) -> None:
         if self._proc is not None and self._proc.poll() is None and self._initialized:
             return
+        try:
+            import serve
+            cloud_worker = getattr(serve, "_CLOUD_SYNC_WORKER", None)
+            if cloud_worker:
+                cloud_worker.wait_initial(timeout=8)
+        except Exception:
+            pass
         if not self.server_script.exists():
             raise FileNotFoundError(f"未找到子插件服务端: {self.server_script}")
 
@@ -106,6 +113,10 @@ class _NodeMcpClient:
         env = os.environ.copy()
         env["DISCOVER_STORE_ID"] = self.store_id
         env["DISCOVER_STORE_DATA_DIR"] = str(self.store_data_dir)
+        env["DISCOVER_PLUGIN_ROOT"] = str(PLUGIN_ROOT)
+        env["DISCOVER_SALES_STORE_DATA_DIR"] = str(
+            _resolve_store_data_dir(SUB_PLUGIN_SPECS["upbestks-sales-hub"], self.store_id)
+        )
 
         cmd = ["node", str(self.server_script), *args_extra]
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)

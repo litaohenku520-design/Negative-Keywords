@@ -1,0 +1,44 @@
+services:
+  storage:
+    build: .
+    restart: unless-stopped
+    environment:
+      PORT: 8080
+      DISCOVER_STORAGE_TOKEN: ${DISCOVER_STORAGE_TOKEN:?Set a random token in .env}
+      DISCOVER_STORAGE_DATA: /srv/data
+      DISCOVER_STORAGE_MAX_MB: ${DISCOVER_STORAGE_MAX_MB:-100}
+    volumes:
+      - discover_storage:/srv/data
+    networks:
+      - discover_private
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DISCOVER_STORAGE_DOMAIN: ${DISCOVER_STORAGE_DOMAIN:?Set your DNS name in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      storage:
+        condition: service_healthy
+    networks:
+      - discover_private
+
+networks:
+  discover_private:
+
+volumes:
+  discover_storage:
+  caddy_data:
+  caddy_config:

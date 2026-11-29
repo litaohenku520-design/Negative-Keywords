@@ -94,6 +94,18 @@ interface StoreMeta {
   marketplace: string;
 }
 
+interface CloudSyncState {
+  enabled?: boolean;
+  connected?: boolean;
+  last_success?: string;
+  last_error?: string;
+  uploaded?: number;
+  downloaded?: number;
+  conflict_count?: number;
+  conflicts?: Array<{ store: string; module: string; path: string; reason: string }>;
+  url_configured?: boolean;
+}
+
 const MODULES: SidebarModule[] = [
   { key: 'planner', label: '运营计划', group: '工作台主页', icon: <CalendarOutlined />, subPluginId: 'amz-ops-planner', badge: '主' },
   { key: 'neg', label: '否词助手', group: '广告工具', icon: <StopOutlined /> },
@@ -127,6 +139,7 @@ function RootApp() {
   const [newStoreMkt, setNewStoreMkt] = useState('US');
   const [newStoreCopyFrom, setNewStoreCopyFrom] = useState('default');
   const [fullBackingUp, setFullBackingUp] = useState(false);
+  const [cloudSync, setCloudSync] = useState<CloudSyncState | null>(null);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [aiInput, setAiInput] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
@@ -155,24 +168,30 @@ function RootApp() {
         body: JSON.stringify({}),
         timeoutMs: 120000,
       });
-      const gh = res?.github || {};
+      const cloud = res?.cloud_sync || {};
       const gd = res?.gdrive || {};
       const zipPath = res?.zip_path || '';
       Modal.info({
-        title: '全量备份完成（插件代码 + 全部店铺数据）',
+        title: '数据同步与备份结果',
         width: 560,
         content: (
           <Flex vertical gap={8} style={{ marginTop: 8, fontSize: 13 }}>
             <div>
-              <strong>GitHub 仓库：</strong>
-              {gh.ok ? (
-                <Tag color="green">已同步 ({gh.commit || 'main'})</Tag>
+              <strong>业务数据云端：</strong>
+              {cloud.enabled && cloud.connected ? (
+                <Tag color={cloud.conflict_count ? 'orange' : 'green'}>
+                  {cloud.conflict_count ? `发现 ${cloud.conflict_count} 个冲突` : `已连接 · 上传 ${cloud.uploaded || 0} · 下载 ${cloud.downloaded || 0}`}
+                </Tag>
               ) : (
-                <Tag color="red">失败: {gh.message || '未知错误'}</Tag>
+                <Tag color="orange">{cloud.last_error || '尚未连接服务器'}</Tag>
               )}
             </div>
             <div>
-              <strong>全量压缩包：</strong>
+              <strong>GitHub：</strong>
+              <Text>仅保存应用代码；店铺数据不会写入公开仓库。</Text>
+            </div>
+            <div>
+              <strong>备份压缩包：</strong>
               <Text copyable style={{ fontSize: 12 }}>{zipPath || '未生成'}</Text>
               {res?.zip_size_mb ? <Text type="secondary"> ({res.zip_size_mb} MB)</Text> : null}
             </div>
@@ -193,6 +212,22 @@ function RootApp() {
       setFullBackingUp(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (!ready || !window.__MCP_API_FETCH__) return;
+    let mounted = true;
+    const refresh = async () => {
+      try {
+        const status = await window.__MCP_API_FETCH__!('/api/cloud-sync/status');
+        if (mounted) setCloudSync(status || null);
+      } catch {
+        if (mounted) setCloudSync((previous) => previous ? { ...previous, connected: false } : null);
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => { void refresh(); }, 10000);
+    return () => { mounted = false; window.clearInterval(timer); };
+  }, [ready]);
 
   const loadGlobalStores = useCallback(async () => {
     if (!window.__MCP_API_FETCH__) return;
@@ -217,6 +252,12 @@ function RootApp() {
       // ignore
     }
   }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    const timer = window.setInterval(() => { void loadGlobalStores(); }, 20000);
+    return () => window.clearInterval(timer);
+  }, [ready, loadGlobalStores]);
 
   const handleGlobalSwitchStore = useCallback(async (targetId: string) => {
     if (!targetId || targetId === activeStoreId || !window.__MCP_API_FETCH__) return;
@@ -386,6 +427,19 @@ function RootApp() {
   }, []);
 
   const currentStoreObj = stores.find((s) => s.id === activeStoreId);
+  const cloudSyncLabel = !cloudSync?.enabled
+    ? '云端未配置'
+    : !cloudSync.connected
+      ? '云端连接中断'
+      : cloudSync.conflict_count
+        ? `云端冲突 ${cloudSync.conflict_count}`
+        : '云端同步正常';
+  const cloudSyncColor = !cloudSync?.enabled ? 'default' : !cloudSync.connected ? 'red' : cloudSync.conflict_count ? 'orange' : 'green';
+  const cloudSyncTooltip = !cloudSync?.enabled
+    ? '在插件根目录 .env 配置 DISCOVER_CLOUD_URL 和 DISCOVER_CLOUD_TOKEN'
+    : cloudSync.last_error || (cloudSync.conflict_count
+      ? (cloudSync.conflicts || []).slice(0, 3).map((item) => `${item.store}/${item.module}/${item.path}`).join('；')
+      : `最近同步：${cloudSync.last_success || '等待首次同步'}`);
   const activeModObj = MODULES.find((m) => m.key === activeKey);
   const moduleAiContext = aiModuleContexts[activeKey];
   const activeAiContext = moduleAiContext?.storeId === activeStoreId ? moduleAiContext : undefined;
@@ -643,8 +697,13 @@ function RootApp() {
               })}
             </div>
 
-            {/* 底部 Gemini AI 助手 + 全量备份按钮 */}
+            {/* 底部助手、云同步状态与备份按钮 */}
             <Flex vertical gap={6} style={{ padding: collapsed ? '8px 6px' : '10px 10px', borderTop: '1px solid var(--neg-border)' }}>
+              <Tooltip title={cloudSyncTooltip} placement="right">
+                <Tag color={cloudSyncColor} style={{ margin: 0, textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {collapsed ? '云' : cloudSyncLabel}
+                </Tag>
+              </Tooltip>
               {collapsed ? (
                 <>
                   <Tooltip title="Gemini AI 助手（分析/检查）" placement="right">
@@ -656,7 +715,7 @@ function RootApp() {
                       onClick={() => setAiDrawerOpen(true)}
                     />
                   </Tooltip>
-                  <Tooltip title="全量保存至 GitHub & 谷歌云盘" placement="right">
+                  <Tooltip title="立即同步业务数据并生成 Google Drive 备份" placement="right">
                     <Button
                       size="small"
                       type="primary"
@@ -688,7 +747,7 @@ function RootApp() {
                     icon={<CloudUploadOutlined />}
                     onClick={() => { void handleFullBackup(); }}
                   >
-                    全量保存 (GitHub+云盘)
+                    立即同步与备份
                   </Button>
                 </>
               )}

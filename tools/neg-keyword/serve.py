@@ -16,6 +16,11 @@ import threading
 from datetime import datetime
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
+_SHELL_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'shell')
+if _SHELL_PATH not in sys.path:
+    sys.path.insert(0, _SHELL_PATH)
+from cloud_sync import CloudSyncWorker
+
 from config import (
     get_config_dir,
     load_rules_from_file,
@@ -76,6 +81,7 @@ _ACTIVE_SERVER = None
 _ACTIVE_FOLDER_WATCH = None
 _ACTIVE_SERVER_THREAD = None
 _ACTIVE_SERVER_LOCK = threading.RLock()
+_CLOUD_SYNC_WORKER = None
 
 # Amazon 搜索词经常把型号和产品类型连写，例如：
 #   11procase / maxwallet / 17wallet / a17hülle
@@ -347,18 +353,6 @@ def serve_mode():
                     pass
     except Exception as _e:
         print(f'[启动备份] 跳过: {_e}')
-
-    # 启动时后台异步从 GitHub origin/main 拉取最新共享规则与各店铺 Campaign ID（不阻塞服务启动）
-    def _bg_pull_on_startup():
-        try:
-            _pull_res = pull_from_github(timeout=10)
-            print(f"[GitHub 启动拉取] {_pull_res.get('message')}")
-            if _pull_res.get('updated'):
-                with _lock:
-                    _hot_reload_from_disk()
-        except Exception as _pe:
-            print(f"[GitHub 启动拉取] 跳过: {_pe}")
-    threading.Thread(target=_bg_pull_on_startup, daemon=True, name="github-startup-pull").start()
 
     # Load config once at startup
     saved_rules = load_rules_from_file()
@@ -658,6 +652,11 @@ def serve_mode():
                     self._json_response({'success': False, 'message': str(exc)}, 400)
             elif path == '/api/git-sync/status':
                 self._json_response(get_last_sync_status())
+            elif path == '/api/cloud-sync/status':
+                self._json_response(_CLOUD_SYNC_WORKER.status() if _CLOUD_SYNC_WORKER else {
+                    'enabled': False, 'connected': False, 'last_error': '', 'conflict_count': 0,
+                    'conflicts': [], 'url_configured': bool(os.environ.get('DISCOVER_CLOUD_URL')),
+                })
             elif path == '/api/config':
                 with _lock:
                     self._json_response({
@@ -1680,8 +1679,17 @@ def serve_mode():
                     self._json_response({'status': 'ok', **state})
                 except Exception as e:
                     self._json_response({'error': str(e)}, 400)
+            elif self.path == '/api/cloud-sync/sync':
+                if _CLOUD_SYNC_WORKER:
+                    self._json_response(_CLOUD_SYNC_WORKER.sync_once())
+                else:
+                    self._json_response({'enabled': False, 'connected': False, 'last_error': '云端服务未配置', 'conflict_count': 0, 'conflicts': []})
             elif self.path == '/api/backup/full':
-                res = backup_all_to_github_and_gdrive("manual full backup from UI")
+                cloud_status = _CLOUD_SYNC_WORKER.sync_once() if _CLOUD_SYNC_WORKER else {
+                    'enabled': False, 'connected': False, 'last_error': '云端服务未配置', 'conflict_count': 0, 'conflicts': []
+                }
+                res = backup_all_to_github_and_gdrive("manual data backup from UI")
+                res['cloud_sync'] = cloud_status
                 self._json_response(res)
             elif self.path == '/api/gemini-audit':
                 import urllib.request
@@ -1972,15 +1980,20 @@ def serve_mode():
                     except Exception as e:
                         errors.append(f'本地规则写入失败: {e}')
 
-                git_res = sync_to_github(f"sync config [{active_sid}]")
-                if git_res.get('ok'):
-                    synced.append('GitHub')
-                    if git_res.get('changed'):
-                        updated.append(f"GitHub({git_res.get('commit', '')})")
+                cloud_res = _CLOUD_SYNC_WORKER.sync_once() if _CLOUD_SYNC_WORKER else {
+                    'enabled': False, 'connected': False, 'last_error': '云端服务未配置', 'conflict_count': 0, 'conflicts': []
+                }
+                if cloud_res.get('connected'):
+                    synced.append('云端存储')
+                    if cloud_res.get('uploaded') or cloud_res.get('downloaded'):
+                        updated.append(f"云端(+{cloud_res.get('uploaded', 0)}↑/{cloud_res.get('downloaded', 0)}↓)")
                     else:
-                        unchanged.append(f"GitHub({git_res.get('commit', '最新')})")
+                        unchanged.append('云端数据已一致')
+                    if cloud_res.get('conflict_count'):
+                        sync_notes.append(f"有 {cloud_res['conflict_count']} 个文件存在本地与云端冲突，未自动覆盖")
                 else:
-                    errors.append(git_res.get('message') or 'GitHub 推送失败')
+                    sync_notes.append(cloud_res.get('last_error') or '云端服务器尚未配置；数据仍保存在本机')
+                git_res = sync_to_github(f"sync config [{active_sid}]")
 
                 self._json_response({
                     'status': 'ok' if not errors else 'partial',
@@ -1991,6 +2004,7 @@ def serve_mode():
                     'updated': updated,
                     'unchanged': unchanged,
                     'git': git_res,
+                    'cloud': cloud_res,
                     'duration_ms': round((time.perf_counter() - sync_started) * 1000, 1),
                 })
             elif self.path == '/api/reload':
@@ -2148,7 +2162,7 @@ def serve_mode():
         def log_message(self, format, *args):
             pass  # Suppress request logging
 
-    global _ACTIVE_SERVER, _ACTIVE_FOLDER_WATCH, _ACTIVE_SERVER_THREAD
+    global _ACTIVE_SERVER, _ACTIVE_FOLDER_WATCH, _ACTIVE_SERVER_THREAD, _CLOUD_SYNC_WORKER
     port = args.port
     host = os.environ.get('AMZ_NEG_HOST', '127.0.0.1')
     try:
@@ -2159,6 +2173,9 @@ def serve_mode():
         _ACTIVE_SERVER = server
         _ACTIVE_FOLDER_WATCH = None
         _ACTIVE_SERVER_THREAD = threading.current_thread()
+
+    _CLOUD_SYNC_WORKER = CloudSyncWorker(get_stores_state)
+    _CLOUD_SYNC_WORKER.start()
 
     # 启动文件夹监控服务（实时数据同步）
     try:
@@ -2181,6 +2198,12 @@ def serve_mode():
         print('\nShutting down...')
         print('Server stopped.')
     finally:
+        if _CLOUD_SYNC_WORKER:
+            try:
+                _CLOUD_SYNC_WORKER.stop()
+            except Exception:
+                pass
+            _CLOUD_SYNC_WORKER = None
         if folder_watch:
             try:
                 folder_watch.stop()

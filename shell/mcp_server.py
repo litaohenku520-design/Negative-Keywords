@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 import threading
@@ -37,6 +38,33 @@ NEG_BACKEND_DIR = PLUGIN_ROOT / "tools" / "neg-keyword"
 UI_HTML_PATH = SHELL_DIR / "ui" / "dist" / "app.html"
 RULES_PATH = NEG_BACKEND_DIR / "rules_config.json"
 BACKUPS_DIR = NEG_BACKEND_DIR / "backups"
+
+
+def _load_local_env() -> None:
+    """Load optional root .env without replacing variables supplied by the host."""
+    env_path = PLUGIN_ROOT / ".env"
+    try:
+        lines = env_path.read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        return
+    for line in lines:
+        value = line.strip()
+        if not value or value.startswith("#"):
+            continue
+        if value.startswith("export "):
+            value = value[7:].lstrip()
+        key, sep, raw = value.partition("=")
+        key = key.strip()
+        if not sep or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) or key in os.environ:
+            continue
+        raw = raw.strip()
+        if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ("'", '"'):
+            raw = raw[1:-1]
+        os.environ[key] = raw
+
+
+_load_local_env()
+os.environ.setdefault("DISCOVER_PYTHON_EXECUTABLE", sys.executable)
 
 for _p in (str(SHELL_DIR), str(NEG_BACKEND_DIR)):
     if _p not in sys.path:
