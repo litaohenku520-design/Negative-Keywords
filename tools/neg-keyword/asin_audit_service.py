@@ -1020,9 +1020,7 @@ def export_asin_audit_folder(
     """
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     if not output_dir:
-        base_dir = Path("C:/Users/admin/AMZ")
-        if not base_dir.exists():
-            base_dir = Path(os.path.expanduser("~")) / "AMZ"
+        base_dir = Path(os.environ.get("NEG_ASIN_AUDIT_DIR") or Path(__file__).resolve().parent / "asin-audit")
         folder = base_dir / f"ASIN判定结果_{country}_{ts}"
     else:
         folder = Path(output_dir) / f"ASIN判定结果_{country}_{ts}"

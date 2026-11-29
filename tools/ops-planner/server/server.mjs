@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -928,7 +929,8 @@ function evaluateAlerts(store) {
 }
 
 function listAntigravityConversations(limit = 30) {
-  const brainDir = 'C:\\Users\\admin\\.gemini\\antigravity\\brain';
+  const brainDir = process.env.ANTIGRAVITY_BRAIN_DIR
+    || path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
   try {
     if (!fs.existsSync(brainDir)) return [];
     const dirs = fs.readdirSync(brainDir, { withFileTypes: true })
@@ -971,8 +973,12 @@ function listAntigravityConversations(limit = 30) {
 }
 
 function getOptionalKbLink() {
-  const plDir = 'C:\\Users\\admin\\.gemini\\antigravity\\scratch\\UPBestKS_Placement_KB';
-  const dpDir = 'C:\\Users\\admin\\.gemini\\antigravity\\scratch\\UPBestKS_Dayparting_KB';
+  const scratchDir = process.env.ANTIGRAVITY_SCRATCH_DIR
+    || path.join(os.homedir(), '.gemini', 'antigravity', 'scratch');
+  const plDir = process.env.UPBESTKS_PLACEMENT_KB_DIR
+    || path.join(scratchDir, 'UPBestKS_Placement_KB');
+  const dpDir = process.env.UPBESTKS_DAYPARTING_KB_DIR
+    || path.join(scratchDir, 'UPBestKS_Dayparting_KB');
   try {
     const plMan = fs.existsSync(path.join(plDir, 'sync_manifest.json'))
       ? JSON.parse(fs.readFileSync(path.join(plDir, 'sync_manifest.json'), 'utf8'))

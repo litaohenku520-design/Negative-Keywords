@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from collections import defaultdict
 from copy import copy
@@ -29,11 +30,35 @@ import openpyxl
 
 HERE = Path(__file__).resolve().parent
 RULES_FILE = HERE / "aba_model_rules.json"
-BACKUPS_DIR = HERE / "backups"
 
-DEFAULT_RANK_DIR = Path(r"C:\Users\admin\DeskBox\Suanpot-Suanduck\suanpot\搜索词排行")
+
+def get_default_rank_dir() -> Path:
+    configured = os.environ.get("DISCOVER_ABA_RANK_DIR", "").strip()
+    if configured:
+        rank_dir = Path(configured).expanduser()
+    else:
+        try:
+            from config import get_store_config_dir
+            rank_dir = Path(get_store_config_dir()) / "aba-rank"
+        except Exception:
+            store_data_dir = os.environ.get("DISCOVER_STORE_DATA_DIR", "").strip()
+            rank_dir = (Path(store_data_dir).expanduser() if store_data_dir else HERE / "stores" / "default") / "aba-rank"
+    rank_dir.mkdir(parents=True, exist_ok=True)
+    return rank_dir
+
+
+def get_default_source_path() -> Path:
+    return get_default_rank_dir() / "ABA搜索词.xlsx"
+
+
+def get_default_target_path() -> Path:
+    return get_default_rank_dir() / "suanpot美国搜索词排名.xlsx"
+
+
+# Keep path constants for older callers; active requests resolve paths dynamically per store.
+DEFAULT_RANK_DIR = get_default_rank_dir()
 DEFAULT_SOURCE_PATH = DEFAULT_RANK_DIR / "ABA搜索词.xlsx"
-DEFAULT_TARGET_PATH = DEFAULT_RANK_DIR / "suanpot美国搜索词排名11.26.xlsx"
+DEFAULT_TARGET_PATH = DEFAULT_RANK_DIR / "suanpot美国搜索词排名.xlsx"
 
 BUCKETS = [
     ("1-10000", 1, 10000),
@@ -158,8 +183,8 @@ def get_aba_rank_state(
     target_path: str | None = None,
     source_path: str | None = None,
 ) -> dict[str, Any]:
-    t_path = Path(target_path) if target_path else DEFAULT_TARGET_PATH
-    s_path = Path(source_path) if source_path else DEFAULT_SOURCE_PATH
+    t_path = Path(target_path) if target_path else get_default_target_path()
+    s_path = Path(source_path) if source_path else get_default_source_path()
 
     if not t_path.exists():
         raise FileNotFoundError(f"目标排名文件不存在: {t_path}")
@@ -244,8 +269,8 @@ def import_aba_and_update(
     run_excel_recalc: bool = True,
 ) -> dict[str, Any]:
     t0 = time.time()
-    t_path = Path(target_path) if target_path else DEFAULT_TARGET_PATH
-    s_path = Path(source_path) if source_path else DEFAULT_SOURCE_PATH
+    t_path = Path(target_path) if target_path else get_default_target_path()
+    s_path = Path(source_path) if source_path else get_default_source_path()
 
     if not t_path.exists():
         raise FileNotFoundError(f"目标排名文件不存在: {t_path}")
@@ -292,10 +317,27 @@ def import_aba_and_update(
     if not aba_items:
         raise ValueError("未在 ABA 搜索词文件中解析到有效搜索词数据")
 
+    # Keep uploaded source files with the per-store workbook so cloud sync and backup can restore them.
+    if file_base64:
+        s_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temp_name = tempfile.mkstemp(prefix=f".{s_path.name}.", suffix=".tmp", dir=s_path.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(raw)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temp_name, s_path)
+        finally:
+            try:
+                os.unlink(temp_name)
+            except OSError:
+                pass
+
     # 2. Backup target file before modifying
-    BACKUPS_DIR.mkdir(parents=True, exist_ok=True)
+    backups_dir = get_default_rank_dir() / "backups"
+    backups_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    bak_path = BACKUPS_DIR / f"aba_rank_{ts}.xlsx"
+    bak_path = backups_dir / f"aba_rank_{ts}.xlsx"
     shutil.copy2(t_path, bak_path)
 
     # 3. Read current cached values for 上周数据 archive + RankVolCurve

@@ -176,7 +176,7 @@ class CloudSyncWorker:
     def __init__(self, get_store_state: Callable[[], dict]):
         self.base_url = os.environ.get("DISCOVER_CLOUD_URL", "").strip().rstrip("/")
         self.token = os.environ.get("DISCOVER_CLOUD_TOKEN", "").strip()
-        self.interval = max(5, int(os.environ.get("DISCOVER_CLOUD_SYNC_INTERVAL", "15") or 15))
+        self.interval = max(30, int(os.environ.get("DISCOVER_CLOUD_SYNC_INTERVAL", "300") or 300))
         self.get_store_state = get_store_state
         self._stop = threading.Event()
         self._trigger = threading.Event()
@@ -231,12 +231,21 @@ class CloudSyncWorker:
             self._trigger.wait(self.interval)
             self._trigger.clear()
 
-    def _request(self, method: str, url: str, body: bytes | None = None, version: str | None = None):
+    def _request(
+        self,
+        method: str,
+        url: str,
+        body: bytes | None = None,
+        version: str | None = None,
+        content_sha256: str | None = None,
+    ):
         headers = {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}
         if body is not None:
             headers["Content-Type"] = "application/octet-stream"
         if version is not None:
             headers["If-Match"] = f'"{version}"'
+        if content_sha256 is not None:
+            headers["X-Discover-Content-SHA256"] = content_sha256
         request = urllib.request.Request(url, data=body, headers=headers, method=method)
         try:
             with urllib.request.urlopen(request, timeout=45) as response:
@@ -255,6 +264,26 @@ class CloudSyncWorker:
         _, _, raw = self._request("GET", self._base_path(store_id, module))
         parsed = json.loads(raw.decode("utf-8"))
         return {item["path"]: item for item in parsed.get("files", []) if isinstance(item, dict) and isinstance(item.get("path"), str)}
+
+    def _store_manifests(self, store_id: str) -> dict[str, dict[str, dict]] | None:
+        url = f"{self.base_url}/api/v1/stores/{urllib.parse.quote(store_id, safe='')}/manifest"
+        try:
+            _, _, raw = self._request("GET", url)
+        except RuntimeError as exc:
+            if "HTTP 404" not in str(exc):
+                raise
+            return None
+        parsed = json.loads(raw.decode("utf-8"))
+        modules = parsed.get("modules") or {}
+        result: dict[str, dict[str, dict]] = {}
+        for module, manifest in modules.items():
+            if not isinstance(module, str) or not isinstance(manifest, list):
+                continue
+            result[module] = {
+                item["path"]: item for item in manifest
+                if isinstance(item, dict) and isinstance(item.get("path"), str)
+            }
+        return result
 
     def _remote_stores(self) -> set[str]:
         _, _, raw = self._request("GET", f"{self.base_url}/api/v1/stores")
@@ -279,8 +308,19 @@ class CloudSyncWorker:
 
     def _upload(self, store_id: str, module: str, relative: str, local_path: Path, remote_version: str) -> str:
         quoted = "/".join(urllib.parse.quote(part, safe="") for part in relative.split("/"))
+        before = local_path.stat()
         body = local_path.read_bytes()
-        _, _, raw = self._request("PUT", f"{self._base_path(store_id, module)}/{quoted}", body, remote_version)
+        local_version = f"sha256:{hashlib.sha256(body).hexdigest()}"
+        after = local_path.stat()
+        cache_key = str(local_path)
+        if (before.st_size, before.st_mtime_ns) == (after.st_size, after.st_mtime_ns):
+            self._local_hash_cache[cache_key] = (after.st_size, after.st_mtime_ns, local_version)
+        else:
+            self._local_hash_cache.pop(cache_key, None)
+        _, _, raw = self._request(
+            "PUT", f"{self._base_path(store_id, module)}/{quoted}", body,
+            remote_version, content_sha256=local_version,
+        )
         return json.loads(raw.decode("utf-8"))["version"]
 
     @staticmethod
@@ -330,9 +370,13 @@ class CloudSyncWorker:
                 store_id = "shared" if "shared" in pending else min(pending)
                 processed_stores.add(store_id)
                 modules = _module_roots(store_id)
+                remote_manifests = self._store_manifests(store_id)
                 for module, roots in modules.items():
                     local_files = _collect_files(roots)
-                    remote_files = self._manifest(store_id, module)
+                    if remote_manifests is None:
+                        remote_files = self._manifest(store_id, module)
+                    else:
+                        remote_files = remote_manifests.get(module, {})
                     state_prefix = f"{store_id}/{module}/"
                     all_paths = set(local_files) | set(remote_files)
                     for relative in sorted(all_paths):
@@ -361,7 +405,7 @@ class CloudSyncWorker:
                             # Never propagate deletions; restore the local copy remotely.
                             try:
                                 new_remote = self._upload(store_id, module, relative, local_path, "0")
-                                state[state_key] = {"local": local_version, "remote": new_remote}
+                                state[state_key] = {"local": self._local_version(local_path), "remote": new_remote}
                                 uploaded += 1
                             except Exception as exc:
                                 conflicts.append({"store": store_id, "module": module, "path": relative, "reason": str(exc)[:240]})
@@ -382,7 +426,7 @@ class CloudSyncWorker:
                         if prior and local_changed and not remote_changed:
                             try:
                                 new_remote = self._upload(store_id, module, relative, local_path, remote_version or "0")
-                                state[state_key] = {"local": local_version, "remote": new_remote}
+                                state[state_key] = {"local": self._local_version(local_path), "remote": new_remote}
                                 uploaded += 1
                             except Exception as exc:
                                 conflicts.append({"store": store_id, "module": module, "path": relative, "reason": str(exc)[:240]})

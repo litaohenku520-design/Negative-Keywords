@@ -226,8 +226,3 @@ export function loadSaihuReplenishment(csvPath) {
     list,
   };
 }
-
-if (process.argv[1] && process.argv[1].endsWith('saihu-parser.mjs')) {
-  const res = loadSaihuReplenishment('D:/反重力/UPBestKS/UPBestKS_赛狐补货建议_2026-11-26.csv');
-  console.log('Summary:', res.summary);
-}

@@ -22,7 +22,7 @@ const DATA_PATH = path.join(STORE_DATA_DIR, 'upbestks_data.json');
 const PLACEMENT_PATH = path.join(STORE_DATA_DIR, 'placement_data.json');
 const CHECKLIST_PATH = path.join(STORE_DATA_DIR, 'checklist_state.json');
 const OPT_LOG_PATH = path.join(STORE_DATA_DIR, 'optimization_log.json');
-const EXCEL_SCRIPT_PATH = 'C:/Users/admin/.gemini/antigravity/brain/3b996f25-d369-404f-8d61-f5b6ab81d5d5/scratch/build_upbestks_weekly_excel.js';
+const EXCEL_SCRIPT_PATH = path.join(__dirname, 'build_weekly_excel.mjs');
 
 const fnum = (v) => {
   if (v === null || v === undefined || v === '' || v === '-' || v === '--') return 0;
@@ -77,7 +77,12 @@ const writeJson = (p, data) => {
 function syncExcelAsync() {
   return new Promise((resolve) => {
     if (!fs.existsSync(EXCEL_SCRIPT_PATH)) return resolve({ ok: false, msg: 'Excel script missing' });
-    execFile('node', [EXCEL_SCRIPT_PATH], { timeout: 15000 }, (err, stdout) => {
+    execFile('node', [EXCEL_SCRIPT_PATH], {
+      timeout: 60000,
+      cwd: __dirname,
+      windowsHide: true,
+      env: { ...process.env, DISCOVER_STORE_ID: STORE_ID, DISCOVER_STORE_DATA_DIR: STORE_DATA_DIR },
+    }, (err, stdout) => {
       resolve({ ok: !err, msg: err ? err.message : stdout.trim() });
     });
   });

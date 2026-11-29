@@ -4,6 +4,12 @@
   "type": "module",
   "description": "MCP App Server for UPBestKS Weekly Portfolio Optimization Sidebar Plugin",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.12.0"
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "exceljs": "^4.4.0"
+  },
+  "overrides": {
+    "exceljs": {
+      "uuid": "^11.1.1"
+    }
   }
 }

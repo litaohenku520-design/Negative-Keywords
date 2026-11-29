@@ -23,6 +23,7 @@ from cloud_sync import CloudSyncWorker
 
 from config import (
     get_config_dir,
+    get_store_config_dir,
     load_rules_from_file,
     save_rules_to_file,
     load_api_config,
@@ -2084,8 +2085,8 @@ def serve_mode():
                 except json.JSONDecodeError:
                     data = {}
                 try:
-                    from aba_rank_service import DEFAULT_TARGET_PATH
-                    target = Path(data.get('target_path') or DEFAULT_TARGET_PATH)
+                    from aba_rank_service import get_default_target_path
+                    target = Path(data.get('target_path') or get_default_target_path())
                     if not target.exists():
                         self._json_response({'error': f'文件不存在: {target}'}, 404)
                         return
@@ -2125,7 +2126,7 @@ def serve_mode():
                     records = data.get('records') or []
                     country = str(data.get('country') or 'US').strip().upper()
                     scope = str(data.get('scope') or 'campaign').strip()
-                    output_dir = data.get('output_dir') or None
+                    output_dir = os.path.join(get_store_config_dir(), 'asin-audit')
                     res = asin_audit_service.export_asin_audit_folder(records, country=country, scope=scope, output_dir=output_dir)
                     self._json_response(res)
                 except Exception as e:

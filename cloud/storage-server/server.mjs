@@ -139,6 +139,21 @@ const server = await import('node:http').then(({ createServer }) => createServer
         .map((entry) => entry.name);
       return sendJson(res, 200, { stores });
     }
+    const storeManifest = url.pathname.match(/^\/api\/v1\/stores\/([^/]+)\/manifest$/);
+    if (req.method === 'GET' && storeManifest) {
+      const store = decodeURIComponent(storeManifest[1]);
+      safeSegment(store, 'store');
+      const storeRoot = path.join(DATA_ROOT, store);
+      assertNoSymlink(DATA_ROOT, storeRoot);
+      const modules = {};
+      if (fs.existsSync(storeRoot)) {
+        for (const entry of fs.readdirSync(storeRoot, { withFileTypes: true })) {
+          if (!entry.isDirectory() || entry.isSymbolicLink() || !/^[A-Za-z0-9_-]{1,80}$/.test(entry.name)) continue;
+          modules[entry.name] = listFiles(path.join(storeRoot, entry.name));
+        }
+      }
+      return sendJson(res, 200, { modules });
+    }
     const route = url.pathname.match(/^\/api\/v1\/stores\/([^/]+)\/modules\/([^/]+)\/files(?:\/(.*))?$/);
     if (!route) return sendJson(res, 404, { error: 'Not found' });
     const store = decodeURIComponent(route[1]);

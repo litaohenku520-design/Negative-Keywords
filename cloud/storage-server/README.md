@@ -15,7 +15,8 @@
 ## API
 
 - `GET /healthz`：健康检查。
-- `GET /api/v1/stores/{store}/modules/{module}/files`：列出文件及版本。
+- `GET /api/v1/stores/{store}/manifest`：一次列出该店铺各模块的文件及版本，供低频同步轮询使用。
+- `GET /api/v1/stores/{store}/modules/{module}/files`：列出单个模块的文件及版本，兼容旧客户端。
 - `GET /api/v1/stores/{store}/modules/{module}/files/{path}`：读取文件，版本在 ETag。
 - `PUT /api/v1/stores/{store}/modules/{module}/files/{path}`：写入文件，必须带 `If-Match: "sha256:..."`；新文件用 `If-Match: "0"`。版本不一致返回 409。
 

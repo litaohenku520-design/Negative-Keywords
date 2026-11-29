@@ -35,6 +35,8 @@ tools/xydc-asin-analyzer/server/data/*
 # 前端依赖（保留打包产物以便开箱即用）
 shell/ui/node_modules/
 tools/**/node_modules/
+cloud/**/node_modules/
+cloud/**/.wrangler/
 
 # 系统文件
 .DS_Store
