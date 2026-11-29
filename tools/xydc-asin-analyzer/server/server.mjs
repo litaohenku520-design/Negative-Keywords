@@ -166,7 +166,7 @@ function unwrapToolPayload(payload) {
   const getTrendRows = (value) => {
     if (Array.isArray(value)) return value.flatMap(getTrendRows);
     if (!value || typeof value !== 'object') return [];
-    for (const key of ['trends', 'trendData', 'trendList', 'history', 'series', 'items', 'records', 'days', 'months', 'points', 'periods', 'keywordCounts', 'asins', 'list', 'entities', 'data', 'result']) {
+    for (const key of ['trends', 'trendData', 'trendList', 'dailyTrends', 'trafficTrends', 'history', 'series', 'items', 'records', 'rows', 'days', 'daily', 'months', 'points', 'periods', 'keywordCounts', 'asins', 'list', 'entities', 'data', 'result']) {
       if (value[key] && typeof value[key] === 'object') {
         const rows = getTrendRows(value[key]);
         if (rows.length) return rows;
@@ -305,24 +305,9 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
   const trendEndDate = dateString(0);
   const jobs = [
     {
-      name: 'get_asin_info',
-      args: { asins: [cleanAsin], country: cleanCountry },
-      intent: '获取该 ASIN 的标题、图片、价格、评分、品牌、五点、尺寸、配送费用和类目等商品详情。',
-    },
-    {
-      name: 'get_asin_orders_last_30_days',
-      args: { asins: [cleanAsin], country: cleanCountry },
-      intent: '获取该 ASIN 最近 30 天订单量，用于展示商品近期销量规模。',
-    },
-    {
       name: 'get_asin_bsr',
       args: { asin: cleanAsin, country: cleanCountry },
       intent: '获取该 ASIN 当前 BSR 排名和 Amazon 类目路径。',
-    },
-    {
-      name: 'get_asin_traffic',
-      args: { asins: [cleanAsin], country: cleanCountry },
-      intent: '获取该 ASIN 近 7 天自然流量、广告流量和流量变化。',
     },
     {
       name: 'get_asin_keywords',
@@ -366,13 +351,18 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
     },
     {
       name: 'get_parent_asin_keywords',
-      args: { asin: cleanAsin, country: cleanCountry, page: 1, page_size: 20 },
-      intent: '获取该 ASIN 所属父体的核心关键词和各变体排名，用于补足父体级搜索流量结构。',
+      args: { asin: cleanAsin, country: cleanCountry, page: 1, page_size: 100, sort_field: 'traffic', sort_order: 'desc' },
+      intent: '获取父体前 100 个流量关键词及其子体排名、流量和搜索需求，用于构建父体关键词报告。',
     },
     {
       name: 'get_parent_asin_ad_overview',
       args: { asin: cleanAsin, country: cleanCountry },
       intent: '获取该 ASIN 所属父体近 7 天广告规模、投放变体和关键词概况。',
+    },
+    {
+      name: 'get_parent_asin_traffic_trends',
+      args: { asin: cleanAsin, country: cleanCountry, breakdowns: ['variation', 'campaign', 'keyword_tier'], cycleFilter: { period: 'last30days' } },
+      intent: '获取父体最近 30 天的自然与广告流量趋势及变体拆分，用于报告趋势图。',
     },
     {
       name: 'get_parent_asin_ad_campaigns',
@@ -398,7 +388,7 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
       if (!current || typeof current !== 'object' || visited.has(current)) continue;
       visited.add(current);
       if (Array.isArray(current)) return current;
-      for (const key of ['entities', 'list', 'items', 'records', 'campaigns']) {
+      for (const key of ['entities', 'list', 'items', 'records', 'campaigns', 'keywords']) {
         if (Array.isArray(current[key])) return current[key];
       }
       for (const key of ['data', 'result', 'payload']) {
@@ -407,15 +397,44 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
     }
     return [];
   };
+  const variationsData = resultMap.get_asin_variations || {};
+  const rawChildren = variationsData.childAsins || variationsData.children || [];
+  const childAsins = [...new Set(getList(rawChildren)
+    .map((child) => typeof child === 'string' ? child : child?.asin)
+    .filter((childAsin) => /^[A-Z0-9]{10}$/i.test(String(childAsin || '')))
+    .map((childAsin) => String(childAsin).toUpperCase()))];
+  if (!childAsins.includes(cleanAsin)) childAsins.unshift(cleanAsin);
+  const variantDetailLimit = 100;
+  const queriedChildAsins = childAsins.slice(0, variantDetailLimit);
+  const unqueriedChildAsins = childAsins.slice(variantDetailLimit);
+  const childBatchJobs = [
+    {
+      name: 'get_asin_info',
+      args: { asins: queriedChildAsins, country: cleanCountry },
+      intent: '批量获取父体子 ASIN 的商品标题、价格和详情，补全子体明细表。',
+    },
+    {
+      name: 'get_asin_orders_last_30_days',
+      args: { asins: queriedChildAsins, country: cleanCountry },
+      intent: '批量获取父体各子 ASIN 近 30 天订单量，补全子体销量列。',
+    },
+    {
+      name: 'get_asin_traffic',
+      args: { asins: queriedChildAsins, country: cleanCountry },
+      intent: '批量获取父体各子 ASIN 近 7 天自然与广告流量，计算父体贡献和子体占比。',
+    },
+  ];
+  await Promise.all(childBatchJobs.map((job) => runTool(job.name, job.args, job.intent)));
+
   const infoPayload = resultMap.get_asin_info;
   const infoList = getList(infoPayload);
-  const productInfo = infoList.find((item) => String(item.asin || '').toUpperCase() === cleanAsin) || infoList[0] || infoPayload?.product || infoPayload || {};
+  const productInfo = infoList.find((item) => String(item.asin || '').toUpperCase() === cleanAsin) || infoPayload?.product || {};
   const ordersPayload = resultMap.get_asin_orders_last_30_days;
   const orderList = getList(ordersPayload);
-  const ordersData = orderList.find((item) => String(item.asin || '').toUpperCase() === cleanAsin) || orderList[0] || ordersPayload?.product || ordersPayload || {};
+  const ordersData = orderList.find((item) => String(item.asin || '').toUpperCase() === cleanAsin) || ordersPayload?.product || {};
   const trafficPayload = resultMap.get_asin_traffic;
   const trafficList = getList(trafficPayload);
-  const trafficData = trafficList.find((item) => String(item.asin || '').toUpperCase() === cleanAsin) || trafficList[0] || trafficPayload?.product || trafficPayload || {};
+  const trafficData = trafficList.find((item) => String(item.asin || '').toUpperCase() === cleanAsin) || trafficPayload?.product || {};
   const bsrData = resultMap.get_asin_bsr || {};
   const keywordsPayload = resultMap.get_asin_keywords || {};
   const keywordsList = getList(keywordsPayload);
@@ -427,18 +446,153 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
   const keywordCountTrends = getTrendRows(resultMap.get_asin_keyword_count_trends);
   const parentKeywordsPayload = resultMap.get_parent_asin_keywords;
   const parentKeywordList = getList(parentKeywordsPayload);
-  const variationsData = resultMap.get_asin_variations || {};
-  const rawChildren = variationsData.childAsins || variationsData.children || [];
-  const childAsins = getList(rawChildren).map((child) => typeof child === 'string' ? child : child.asin).filter(Boolean);
+  const parentKeywordTerms = [...new Set(parentKeywordList.map((item) => String(item.searchTerm || item.keyword || '').trim()).filter(Boolean))].slice(0, 100);
+  if (parentKeywordTerms.length) {
+    await runTool(
+      'get_keyword_info',
+      { keywords: parentKeywordTerms, country: cleanCountry },
+      '补充父体核心词的 ABA 周搜索量与关键词市场指标，完成核心词表的搜索需求列。',
+    );
+  }
+  const keywordInfoList = getList(resultMap.get_keyword_info);
+  const keywordInfoByTerm = new Map(keywordInfoList.map((item) => [String(item.searchTerm || item.keyword || '').trim().toLowerCase(), item]));
   const adOverviewData = resultMap.get_parent_asin_ad_overview || {};
   const adCampaignsData = resultMap.get_parent_asin_ad_campaigns || {};
   const adCampaignsList = getList(adCampaignsData);
+  const parentTrafficTrends = getTrendRows(resultMap.get_parent_asin_traffic_trends);
 
   const numberOrNull = (value) => {
     if (value === null || value === undefined || value === '') return null;
     const number = Number(value);
     return Number.isFinite(number) ? number : null;
   };
+  const infoByAsin = new Map(infoList.map((item) => [String(item.asin || '').toUpperCase(), item]));
+  const ordersByAsin = new Map(orderList.map((item) => [String(item.asin || '').toUpperCase(), item]));
+  const trafficByAsin = new Map(trafficList.map((item) => [String(item.asin || '').toUpperCase(), item]));
+  const variationRows = getList(variationsData.variationDistribution || variationsData.variationAttributes);
+  const variationByAsin = new Map(variationRows
+    .filter((item) => item?.asin)
+    .map((item) => [String(item.asin).toUpperCase(), item]));
+  const variantRows = queriedChildAsins.map((childAsin) => {
+    const info = infoByAsin.get(childAsin) || null;
+    const order = ordersByAsin.get(childAsin) || null;
+    const traffic = trafficByAsin.get(childAsin) || null;
+    const listedChild = getList(rawChildren).find((item) => String(typeof item === 'string' ? item : item?.asin || '').toUpperCase() === childAsin);
+    const distribution = variationByAsin.get(childAsin) || {};
+    const attributes = Array.isArray(distribution.attributes)
+      ? Object.fromEntries(distribution.attributes.filter((item) => item?.dimension).map((item) => [item.dimension, item.value]))
+      : {};
+    const dimensions = (typeof listedChild === 'object' && listedChild?.dimensions)
+      || (typeof listedChild === 'object' && listedChild?.variationAttributes)
+      || distribution.dimensions
+      || attributes;
+    const organic = numberOrNull(traffic?.organicTraffic ?? traffic?.organic ?? traffic?.naturalTraffic);
+    const advertising = numberOrNull(traffic?.advertisingTraffic ?? traffic?.adTraffic ?? traffic?.advertising);
+    const total = numberOrNull(traffic?.totalTraffic ?? traffic?.total)
+      ?? (organic !== null && advertising !== null ? organic + advertising : null);
+    const rawOrders = order?.orders ?? order?.last30daysOrders ?? order?.ordersLast30d ?? null;
+    const dataGaps = [];
+    if (!info || (!info.title && info.price == null && !info.brand)) dataGaps.push('商品信息');
+    if (!traffic || total === null) dataGaps.push('7天流量');
+    if (!order || rawOrders === null || rawOrders === '') dataGaps.push('30天订单');
+    return {
+      asin: childAsin,
+      title: info?.title || '',
+      dimensions,
+      color: dimensions.color || dimensions.Color || dimensions.颜色 || Object.values(dimensions).filter(Boolean).join(' / ') || '',
+      price: numberOrNull(info?.price ?? (typeof listedChild === 'object' ? listedChild?.price : null)),
+      totalTraffic: total,
+      organicTraffic: organic,
+      adTraffic: advertising,
+      last30dOrders: rawOrders,
+      hasInfo: Boolean(info && (info.title || info.price != null || info.brand)),
+      hasTraffic: Boolean(traffic && total !== null),
+      hasOrders: Boolean(order && rawOrders !== null),
+      dataGaps,
+    };
+  });
+  const variantTrafficTotals = {
+    total: variantRows.reduce((sum, row) => sum + (row.totalTraffic ?? 0), 0),
+    organic: variantRows.reduce((sum, row) => sum + (row.organicTraffic ?? 0), 0),
+    advertising: variantRows.reduce((sum, row) => sum + (row.adTraffic ?? 0), 0),
+  };
+  const parentTrafficDistribution = (Array.isArray(adOverviewData.trafficDistribution) ? adOverviewData.trafficDistribution : [])
+    .filter((row) => row?.source && !['total', 'all'].includes(String(row.source).toLowerCase()) && numberOrNull(row.traffic) !== null);
+  const parentOrganicRows = parentTrafficDistribution.filter((row) => ['organic', 'natural', 'or'].includes(String(row.source).toLowerCase()));
+  const parentAdRows = parentTrafficDistribution.filter((row) => !['organic', 'natural', 'or'].includes(String(row.source).toLowerCase()));
+  const parentOverviewTotal = parentTrafficDistribution.length
+    ? parentTrafficDistribution.reduce((sum, row) => sum + (numberOrNull(row.traffic) || 0), 0)
+    : null;
+  const parentOverviewOrganic = parentTrafficDistribution.length
+    ? parentOrganicRows.reduce((sum, row) => sum + (numberOrNull(row.traffic) || 0), 0)
+    : null;
+  const parentOverviewAd = parentTrafficDistribution.length
+    ? parentAdRows.reduce((sum, row) => sum + (numberOrNull(row.traffic) || 0), 0)
+    : null;
+  const parentTotalTraffic = parentOverviewTotal ?? (variantRows.some((row) => row.totalTraffic !== null) ? variantTrafficTotals.total : null);
+  const parentOrganicTraffic = parentOverviewOrganic ?? (variantRows.some((row) => row.organicTraffic !== null) ? variantTrafficTotals.organic : null);
+  const parentAdTraffic = parentOverviewAd ?? (variantRows.some((row) => row.adTraffic !== null) ? variantTrafficTotals.advertising : null);
+  const parentOrganicRatio = parentTotalTraffic > 0 && parentOrganicTraffic !== null ? parentOrganicTraffic / parentTotalTraffic : null;
+  const parentAdRatio = parentTotalTraffic > 0 && parentAdTraffic !== null ? parentAdTraffic / parentTotalTraffic : null;
+  const searchTermCounts = Array.isArray(parentKeywordsPayload?.searchTermCount) ? parentKeywordsPayload.searchTermCount : [];
+  const naturalKeywordCount = numberOrNull(searchTermCounts.find((item) => ['organic', 'natural', 'or'].includes(String(item.type).toLowerCase()))?.count);
+  const advertisingKeywordCount = numberOrNull(searchTermCounts.find((item) => ['advertising', 'ad', 'paid'].includes(String(item.type).toLowerCase()))?.count)
+    ?? numberOrNull(adOverviewData.keywordCount);
+  const parentKeywordTotal = numberOrNull(parentKeywordsPayload?.total ?? parentKeywordsPayload?.searchTermCount?.find?.((item) => item.type === 'all')?.count)
+    ?? parentKeywordList.length;
+  const parentDeepDiveKeywords = parentKeywordList.map((keyword) => {
+    const keywordAsins = Array.isArray(keyword.asins) ? keyword.asins : [];
+    const traffic = keyword.trafficSummary?.traffic || keyword.traffic || {};
+    const childOrganic = keywordAsins.reduce((sum, item) => sum + (numberOrNull(item.trafficSummary?.traffic?.organic) || 0), 0);
+    const childAd = keywordAsins.reduce((sum, item) => sum + (numberOrNull(item.trafficSummary?.traffic?.advertising) || 0), 0);
+    const childTotal = keywordAsins.reduce((sum, item) => sum + (numberOrNull(item.trafficSummary?.traffic?.total) || 0), 0);
+    const total = numberOrNull(traffic.total ?? keyword.totalTraffic) ?? childTotal;
+    const organic = numberOrNull(traffic.organic ?? traffic.organicTraffic) ?? childOrganic;
+    const advertising = numberOrNull(traffic.advertising ?? traffic.advertisingTraffic) ?? childAd;
+    const rankObservations = keywordAsins.flatMap((item) => (Array.isArray(item.ranks) ? item.ranks : []).map((rank) => ({
+      asin: item.asin,
+      position: String(rank.position || '').toUpperCase(),
+      page: numberOrNull(rank.page),
+      pageRank: numberOrNull(rank.pageRank),
+      totalRank: numberOrNull(rank.totalRank),
+      rankTime: rank.rankTime || '',
+    })));
+    const searchInfo = keyword.searchTermInfo || {};
+    const keywordInfo = keywordInfoByTerm.get(String(keyword.searchTerm || keyword.keyword || '').trim().toLowerCase()) || {};
+    return {
+      searchTerm: keyword.searchTerm || keyword.keyword || '',
+      searchTermZh: keyword.searchTermZh || null,
+      totalTraffic: total,
+      organicTraffic: organic,
+      adTraffic: advertising,
+      trafficRatio: numberOrNull(traffic.trafficRatio?.total ?? keyword.trafficRatio?.total)
+        ?? (parentTotalTraffic > 0 && total !== null ? total / parentTotalTraffic : null),
+      asinCount: numberOrNull(keyword.asinCount) ?? keywordAsins.length,
+      weeklySearchVolume: numberOrNull(keyword.weeklySearchVolume ?? keyword.searchVolume ?? searchInfo.weeklySearchVolume ?? searchInfo.searchVolume ?? searchInfo.searchVolumeWeekly ?? keywordInfo.weeklySearchVolume ?? keywordInfo.abaReport?.weeklySearchVolume),
+      searchFrequencyRank: numberOrNull(keyword.searchFrequencyRank ?? keywordInfo.abaReport?.searchFrequencyRank),
+      competitiveDifficulty: numberOrNull(keywordInfo.competitiveDifficulty),
+      rankObservations,
+      topAsin: [...keywordAsins].sort((left, right) => (numberOrNull(right.trafficSummary?.traffic?.total) || 0) - (numberOrNull(left.trafficSummary?.traffic?.total) || 0))[0]?.asin || '',
+    };
+  }).sort((left, right) => (right.totalTraffic || 0) - (left.totalTraffic || 0));
+  const moduleChecks = [
+    ['商品信息', 'get_asin_info'],
+    ['30天订单', 'get_asin_orders_last_30_days'],
+    ['7天流量', 'get_asin_traffic'],
+    ['BSR排名', 'get_asin_bsr'],
+    ['父体关键词', 'get_parent_asin_keywords'],
+    ['ABA 周搜索量', 'get_keyword_info'],
+    ['父体广告', 'get_parent_asin_ad_overview'],
+  ].map(([label, name]) => ({ label, name, status: manifestMap.get(name)?.status || 'AVAILABLE' }));
+  const parentDiagnostics = [];
+  const topVariant = [...variantRows].sort((left, right) => (right.totalTraffic || 0) - (left.totalTraffic || 0))[0] || null;
+  if (parentAdRatio !== null && parentAdRatio >= 0.8) parentDiagnostics.push(`父体广告流量占比 ${Math.round(parentAdRatio * 100)}%，流量对广告依赖较高。`);
+  if (topVariant?.totalTraffic > 0 && variantTrafficTotals.total > 0 && topVariant.totalTraffic / variantTrafficTotals.total >= 0.5) {
+    parentDiagnostics.push(`流量集中在 ${topVariant.asin}${topVariant.color ? `（${topVariant.color}）` : ''}，约占子体流量 ${Math.round(topVariant.totalTraffic / (variantTrafficTotals.total || 1) * 100)}%。`);
+  }
+  if (parentOrganicTraffic === 0 && naturalKeywordCount === 0) parentDiagnostics.push('当前父体返回的自然流量和自然关键词均为 0；请结合统计周期和商品状态复核。');
+  if (unqueriedChildAsins.length) parentDiagnostics.push(`该父体共有 ${unqueriedChildAsins.length} 个子体超过单次批量上限，未纳入本次子体明细。`);
+  const pendingChildRows = variantRows.filter((row) => row.dataGaps.length).map((row) => ({ asin: row.asin, missing: row.dataGaps }));
   const totalKeywordsCount = numberOrNull(keywordsPayload.total ?? keywordsPayload.searchTermCount) ?? keywordsList.length;
   const price = numberOrNull(productInfo.price);
   const stars = numberOrNull(productInfo.stars);
@@ -460,6 +614,51 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
   const rawBsrPath = bsrData.amzCategoryPath;
   const bsrCategory = (Array.isArray(rawBsrPath) ? rawBsrPath.join(' › ') : rawBsrPath) || categoryTree.browseName?.translated
     || categoryTree.browseName?.original || internalCategoryName || '—';
+  const parentDeepDive = {
+    parentAsin: variationsData.parentAsin || adOverviewData.scope?.parentAsin || cleanAsin,
+    inputAsin: cleanAsin,
+    childCount: numberOrNull(variationsData.childCount) ?? childAsins.length,
+    childRows: variantRows.map((row) => ({
+      ...row,
+      parentTrafficShare: variantTrafficTotals.total > 0 && row.totalTraffic !== null ? row.totalTraffic / variantTrafficTotals.total : null,
+      parentAdTrafficShare: numberOrNull(adOverviewData.topVariations?.find?.((item) => String(item.asin).toUpperCase() === row.asin)?.shareOfAdTraffic),
+    })),
+    traffic: {
+      totalTraffic: parentTotalTraffic,
+      organicTraffic: parentOrganicTraffic,
+      adTraffic: parentAdTraffic,
+      organicRatio: parentOrganicRatio,
+      adRatio: parentAdRatio,
+      childTrafficTotal: variantTrafficTotals.total,
+      source: parentTrafficDistribution.length ? 'get_parent_asin_ad_overview' : 'get_asin_traffic 子体合计',
+      period: adOverviewData.period || null,
+      distribution: parentTrafficDistribution,
+    },
+    trafficTrends: parentTrafficTrends,
+    keywords: parentDeepDiveKeywords,
+    keywordCount: parentKeywordTotal,
+    naturalKeywordCount,
+    advertisingKeywordCount,
+    bsr: { rank: numberOrNull(mainRank?.rank ?? mainRank?.bsr), category: bsrCategory, asin: cleanAsin },
+    topVariant: topVariant?.asin || '',
+    completeness: {
+      modules: moduleChecks,
+      completeModules: moduleChecks.filter((item) => item.status === 'SUCCESS').length,
+      totalModules: moduleChecks.length,
+      childCount: childAsins.length,
+      queriedChildCount: queriedChildAsins.length,
+      infoCount: variantRows.filter((row) => row.hasInfo).length,
+      trafficCount: variantRows.filter((row) => row.hasTraffic).length,
+      orderCount: variantRows.filter((row) => row.hasOrders).length,
+      pendingChildren: pendingChildRows,
+      unqueriedAsins: unqueriedChildAsins,
+    },
+    diagnostics: parentDiagnostics,
+    warnings: [
+      ...(Array.isArray(adOverviewData.warnings) ? adOverviewData.warnings : []),
+      ...(Array.isArray(adCampaignsData.warnings) ? adCampaignsData.warnings : []),
+    ],
+  };
 
   const formattedKeywords = keywordsList.map((keyword) => {
     const traffic = keyword.trafficSummary?.traffic || keyword.traffic || {};
@@ -531,7 +730,7 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
     radar,
     pipelineStats: {
       totalTools: toolsCatalog.length,
-      autoRunCount: jobs.length + 1,
+      autoRunCount: executedCount + failedCount,
       executedCount,
       failedCount,
       standbyCount: manifestList.filter((item) => item.status === 'AVAILABLE').length,
@@ -594,21 +793,14 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
     },
     variations: {
       parentAsin: variationsData.parentAsin || cleanAsin,
-      childCount: childAsins.length,
-      childAsins: childAsins.map((childAsin) => {
-        const source = getList(rawChildren).find((item) => (typeof item === 'string' ? item : item.asin) === childAsin);
-        return typeof source === 'string' ? { asin: source, dimensions: {}, price: null } : {
-          asin: childAsin,
-          dimensions: source?.dimensions || source?.variationAttributes || {},
-          price: numberOrNull(source?.price),
-        };
-      }),
+      childCount: parentDeepDive.childCount,
+      childAsins: parentDeepDive.childRows,
     },
     adOverview: {
       active: campaignsCount == null ? null : campaignsCount > 0,
       campaignsCount,
       keywordsCount,
-      parentKeywordCount: parentKeywordsPayload == null ? null : numberOrNull(parentKeywordsPayload.total ?? parentKeywordsPayload.searchTermCount) ?? parentKeywordList.length,
+      parentKeywordCount: parentKeywordsPayload == null ? null : parentKeywordTotal,
       parentKeywords: parentKeywordList.map((keyword) => ({
         searchTerm: keyword.searchTerm || keyword.keyword || '',
         searchTermZh: keyword.searchTermZh || null,
@@ -617,9 +809,16 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
         asins: Array.isArray(keyword.asins) ? keyword.asins : [],
       })),
       campaigns: adCampaignsList.slice(0, 20),
+      trafficDistribution: parentTrafficDistribution,
+      topVariations: Array.isArray(adOverviewData.topVariations) ? adOverviewData.topVariations : [],
+      keywordTiers: Array.isArray(adOverviewData.keywordTiers) ? adOverviewData.keywordTiers : [],
+      period: adOverviewData.period || null,
+      scope: adOverviewData.scope || null,
+      warnings: parentDeepDive.warnings,
       adChanges: [],
       infoChanges: [],
     },
+    parentDeepDive,
     quota: {
       totalAvailable: numberOrNull(quotaData?.totalAvailable),
       weeklyRemaining: numberOrNull(quotaData?.weekly?.remaining),

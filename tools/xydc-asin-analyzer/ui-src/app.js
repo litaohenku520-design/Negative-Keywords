@@ -68,7 +68,10 @@ let state = {
   activeAsin: '',
   data: null,
   asinQueryError: null,
-  asinSubTab: 'research', // 'overview' | 'matrix62' | 'traffic' | 'trends' | 'keywords' | 'variations' | 'ads'
+  asinSubTab: 'parent', // 'parent' | 'research' | 'overview' | 'matrix62' | 'traffic' | 'trends' | 'keywords' | 'variations' | 'ads'
+  parentKeywordTrend: null,
+  parentKeywordTrendTerm: '',
+  parentKeywordTrendError: '',
   manifestFilterCategory: 'ALL',
   inspectingToolName: null,
   kwSearchQuery: '',
@@ -164,8 +167,12 @@ async function trigger62AsinDeepDive(asin, country = state.country) {
   state.loadingMsg = `正在调用西柚 MCP 查询 ASIN ${cleanAsin} 的商品详情和竞品指标...`;
   state.activeAsin = cleanAsin;
   state.country = country;
+  state.asinSubTab = 'parent';
   state.data = null;
   state.asinQueryError = null;
+  state.parentKeywordTrend = null;
+  state.parentKeywordTrendTerm = '';
+  state.parentKeywordTrendError = '';
   state.cogs = 0;
   state.shippingCost = 0;
   render();
@@ -311,6 +318,13 @@ async function triggerBreakoutScan(country = state.country) {
 }
 
 async function triggerDirectToolExecution(toolName, argsObj) {
+  const directArgs = argsObj || {};
+  if (toolName === 'get_parent_asin_keyword_traffic_trends') {
+    state.parentKeywordTrend = null;
+    state.parentKeywordTrendTerm = Array.isArray(directArgs.keywords) ? directArgs.keywords[0] || '' : '';
+    state.parentKeywordTrendError = '';
+    state.asinSubTab = 'parent';
+  }
   state.toolExecuting = true;
   render();
 
@@ -337,6 +351,11 @@ async function triggerDirectToolExecution(toolName, argsObj) {
     }
     const resultData = res?.structuredContent?.mcpExecution?.result || res?.structuredContent || res;
 
+    if (toolName === 'get_parent_asin_keyword_traffic_trends') {
+      state.parentKeywordTrend = resultData;
+      state.parentKeywordTrendError = '';
+    }
+
     if (state.data) {
       const item = ensureExecutionManifest().find((m) => m.name === toolName);
       if (item) {
@@ -353,6 +372,7 @@ async function triggerDirectToolExecution(toolName, argsObj) {
     state.toolExecutionResult = { success: true, data: resultData, time: new Date().toLocaleTimeString() };
     showToast(`MCP 原生工具 ${toolName} 执行成功`);
   } catch (err) {
+    if (toolName === 'get_parent_asin_keyword_traffic_trends') state.parentKeywordTrendError = err.message || String(err);
     if (state.data) {
       const item = ensureExecutionManifest().find((m) => m.name === toolName);
       if (item) {
@@ -494,6 +514,182 @@ function renderResearch(data) {
     <section class="xy-observations"><h3>广告位置观测明细</h3><p>${escapeHtml(data.asin)} · ${escapeHtml(data.country)} · ${rows.length} 条观测</p>
     ${rows.length ? `<div><table><thead><tr>${['搜索词','位置','总排名','页码','页内排名','采集时间'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '当前返回的关键词中没有广告排名观测。'}</section></div>`;
 }
+
+function extractTrendRows(value) {
+  const queue = [value];
+  const seen = new Set();
+  const rowKeys = ['date', 'day', 'month', 'week', 'startDate', 'weekStartDate', 'startWeek', 'snapshotDate', 'timestamp', 'cycleDate', 'dateRange'];
+  const childKeys = ['dailyTrends', 'trendData', 'trends', 'trendList', 'points', 'periods', 'days', 'daily', 'months', 'records', 'rows', 'list', 'items', 'series', 'data', 'result'];
+  while (queue.length) {
+    const current = queue.shift();
+    if (!current || typeof current !== 'object' || seen.has(current)) continue;
+    seen.add(current);
+    if (Array.isArray(current)) {
+      const rows = current.filter((item) => item && typeof item === 'object' && !Array.isArray(item));
+      if (rows.some((item) => rowKeys.some((key) => item[key] != null))) return rows;
+      queue.push(...current);
+      continue;
+    }
+    if (rowKeys.some((key) => current[key] != null)) return [current];
+    childKeys.forEach((key) => { if (current[key] && typeof current[key] === 'object') queue.push(current[key]); });
+  }
+  return [];
+}
+
+function renderParentDeepDive(data) {
+  const report = data.parentDeepDive;
+  if (!report) {
+    return `<section class="panel-card" style="padding: 24px; display: grid; gap: 10px; color: #475569;">
+      <strong style="font-size: 15px; color: #0f172a;">这条缓存记录还没有父体深挖数据</strong>
+      <span style="font-size: 12px; line-height: 1.7;">重新查询 ASIN 后，插件会读取变体、批量补齐子体价格/订单/流量，并生成父体关键词和趋势图。旧缓存不会用空值伪装成完整报告。</span>
+      <div><button class="btn btn-primary btn-sm" id="btnRefreshParentDeepDive">重新查询并生成父体报告</button></div>
+    </section>`;
+  }
+
+  const traffic = report.traffic || {};
+  const completeness = report.completeness || {};
+  const variants = Array.isArray(report.childRows) ? report.childRows : [];
+  const keywords = Array.isArray(report.keywords) ? report.keywords : [];
+  const trendRows = Array.isArray(report.trafficTrends) ? report.trafficTrends : [];
+  const totalVariantsTraffic = variants.reduce((sum, row) => sum + (Number.isFinite(Number(row.totalTraffic)) ? Number(row.totalTraffic) : 0), 0);
+  const topVariants = [...variants].filter((row) => row.totalTraffic != null && Number.isFinite(Number(row.totalTraffic)))
+    .sort((a, b) => Number(b.totalTraffic) - Number(a.totalTraffic)).slice(0, 8);
+  const topKeywords = keywords.filter((row) => row.totalTraffic != null && Number.isFinite(Number(row.totalTraffic))).slice(0, 8);
+  const maxVariantTraffic = Math.max(1, ...topVariants.map((row) => Number(row.totalTraffic) || 0));
+  const maxKeywordTraffic = Math.max(1, ...topKeywords.map((row) => Number(row.totalTraffic) || 0));
+  const currency = CURRENCY_BY_COUNTRY[data.country] || 'USD';
+  const orderText = (value) => value == null || value === '' ? '—' : Number.isFinite(Number(value)) ? fmtNum(value) : escapeHtml(value);
+  const periodText = traffic.period?.startDate && traffic.period?.endDate
+    ? `${traffic.period.startDate} 至 ${traffic.period.endDate}`
+    : '西柚最近可用周期';
+  const metricCard = (label, value, caption, color = '#0f172a') => `<div style="background:#fff; border:1px solid var(--border); border-radius:10px; padding:14px 16px; min-width:0; box-shadow:var(--shadow-sm);">
+    <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(label)}</div><div style="font-size:21px; font-weight:850; color:${color}; margin-top:4px; overflow-wrap:anywhere;">${value}</div><div style="font-size:10.5px; color:var(--text-dim); margin-top:4px;">${escapeHtml(caption || '')}</div>
+  </div>`;
+  const moduleStatuses = (completeness.modules || []).map((item) => `<span style="display:inline-flex; align-items:center; gap:5px; padding:4px 8px; border-radius:999px; background:${item.status === 'SUCCESS' ? '#ecfdf5' : item.status === 'ERROR' ? '#fef2f2' : '#f8fafc'}; color:${item.status === 'SUCCESS' ? '#047857' : item.status === 'ERROR' ? '#b91c1c' : '#64748b'}; border:1px solid ${item.status === 'SUCCESS' ? '#a7f3d0' : item.status === 'ERROR' ? '#fecaca' : '#e2e8f0'}; font-size:10.5px;"><b>${item.status === 'SUCCESS' ? '✓' : item.status === 'ERROR' ? '!' : '·'}</b>${escapeHtml(item.label)}</span>`).join('');
+  const bars = (rows, getLabel, getValue, maxValue, color) => rows.length ? rows.map((row) => {
+    const value = Number(getValue(row)) || 0;
+    const width = Math.max(value > 0 ? 2 : 0, Math.min(100, value / maxValue * 100));
+    return `<div style="display:grid; grid-template-columns:minmax(110px, 1.2fr) minmax(90px, 2fr) 60px; gap:9px; align-items:center; font-size:11px;">
+      <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#334155;" title="${escapeHtml(getLabel(row))}">${escapeHtml(getLabel(row))}</span>
+      <span style="height:9px; background:#f1f5f9; border-radius:999px; overflow:hidden;"><i style="display:block; width:${width}%; height:100%; border-radius:inherit; background:${color};"></i></span>
+      <strong style="text-align:right; color:#0f172a; font-family:var(--font-mono);">${fmtNum(value)}</strong>
+    </div>`;
+  }).join('') : '<div style="padding:24px 12px; text-align:center; color:var(--text-muted); font-size:12px;">西柚 MCP 暂未返回可绘制数据</div>';
+  const rankText = (row) => (row.rankObservations || []).slice(0, 3).map((rank) => {
+    const place = rank.totalRank != null ? `#${fmtNum(rank.totalRank)}` : rank.page != null && rank.pageRank != null ? `P${rank.page}-${rank.pageRank}` : '有排名';
+    const time = rank.rankTime ? ` · ${String(rank.rankTime).replace('T', ' ').slice(5, 16)}` : '';
+    return `${rank.asin || ''} ${rank.position || ''} ${place}${time}`.trim();
+  }).join('；');
+  const pendingRows = completeness.pendingChildren || [];
+  const trendPoints = extractTrendRows(state.parentKeywordTrend);
+
+  return `<div style="display:flex; flex-direction:column; gap:14px;">
+    <section class="panel-card" style="padding:16px 18px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+      <div><div style="font-size:16px; font-weight:850; color:#0f172a;">父体深挖报告 <span class="badge badge-cyan">${escapeHtml(data.country || 'US')} 站</span></div>
+      <div style="font-size:11px; color:var(--text-muted); margin-top:5px;">输入 ASIN ${escapeHtml(report.inputAsin || data.asin)} · 父体 ${escapeHtml(report.parentAsin || '—')} · 结果更新时间 ${escapeHtml(data.analyzedAt || '—')}</div></div>
+      <button class="btn btn-secondary btn-sm" id="btnRefreshParentDeepDive">重新查询</button>
+    </section>
+
+    <section style="display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px;">
+      ${metricCard('父体 7 天总流量', fmtNum(traffic.totalTraffic), periodText, '#0284c7')}
+      ${metricCard('自然流量', `${fmtNum(traffic.organicTraffic)} · ${fmtPct(traffic.organicRatio)}`, '父体自然流量占比', '#059669')}
+      ${metricCard('广告流量', `${fmtNum(traffic.adTraffic)} · ${fmtPct(traffic.adRatio)}`, '父体广告流量占比', '#ea580c')}
+      ${metricCard('父体子体数', fmtNum(report.childCount), `本次明细 ${fmtNum(completeness.queriedChildCount)} 个`, '#7c3aed')}
+      ${metricCard('关键词覆盖', fmtNum(report.keywordCount), `自然 ${fmtNum(report.naturalKeywordCount)} · 广告 ${fmtNum(report.advertisingKeywordCount)}`, '#2563eb')}
+      ${metricCard('输入 ASIN 大类 BSR', report.bsr?.rank == null ? '—' : `#${fmtNum(report.bsr.rank)}`, report.bsr?.category || '西柚未返回类目', '#e11d48')}
+    </section>
+
+    <section class="panel-card" style="padding:14px 16px; display:flex; flex-direction:column; gap:10px;">
+      <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center;">
+        <strong style="font-size:12px; color:#0f172a;">数据完整度 · 核心模块 ${fmtNum(completeness.completeModules)} / ${fmtNum(completeness.totalModules)}</strong>
+        <span style="font-size:10.5px; color:var(--text-muted);">子体信息 ${fmtNum(completeness.infoCount)}/${fmtNum(completeness.childCount)} · 流量 ${fmtNum(completeness.trafficCount)}/${fmtNum(completeness.childCount)} · 订单 ${fmtNum(completeness.orderCount)}/${fmtNum(completeness.childCount)}</span>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px;">${moduleStatuses || '<span style="color:var(--text-muted);font-size:11px;">暂无模块状态</span>'}</div>
+    </section>
+
+    ${report.diagnostics?.length || report.warnings?.length ? `<section style="display:grid; gap:7px;">
+      ${(report.diagnostics || []).map((item) => `<div style="border:1px solid #fed7aa; background:#fff7ed; color:#9a3412; border-radius:8px; padding:10px 13px; font-size:11.5px; line-height:1.55;">${escapeHtml(item)}</div>`).join('')}
+      ${(report.warnings || []).map((item) => `<div style="border:1px solid #fde68a; background:#fffbeb; color:#92400e; border-radius:8px; padding:10px 13px; font-size:11.5px; line-height:1.55;">西柚返回提示：${escapeHtml(typeof item === 'string' ? item : JSON.stringify(item))}</div>`).join('')}
+    </section>` : ''}
+
+    <section style="display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); gap:12px;">
+      ${renderTrendPanel('父体自然与广告流量走势', 'get_parent_asin_traffic_trends · 近 30 天', trendRows, [
+        { label:'自然流量', color:'#059669', value:(row)=>trendMetric(row,'organic') },
+        { label:'广告流量', color:'#f97316', value:(row)=>trendMetric(row,'advertising') },
+      ], { height:230, emptyLabel:'西柚 MCP 暂未返回可绘制的父体历史点' })}
+      <section class="panel-card" style="padding:16px; min-width:0;">
+        <div style="font-size:13.5px; font-weight:750; color:#0f172a;">子体流量贡献 TOP 8</div>
+        <div style="font-size:10.5px; color:var(--text-muted); margin:3px 0 12px;">按 get_asin_traffic 返回的近 7 天子体流量排序 · 子体合计 ${fmtNum(totalVariantsTraffic)}</div>
+        <div style="display:flex; flex-direction:column; gap:10px;">${bars(topVariants, (row)=>`${row.asin}${row.color ? ` · ${row.color}` : ''}`, (row)=>row.totalTraffic, maxVariantTraffic, '#3b82f6')}</div>
+      </section>
+      <section class="panel-card" style="padding:16px; min-width:0;">
+        <div style="font-size:13.5px; font-weight:750; color:#0f172a;">核心关键词流量 TOP 8</div>
+        <div style="font-size:10.5px; color:var(--text-muted); margin:3px 0 12px;">父体反查词 · 搜索词流量不等同于广告花费或销量</div>
+        <div style="display:flex; flex-direction:column; gap:10px;">${bars(topKeywords, (row)=>row.searchTerm, (row)=>row.totalTraffic, maxKeywordTraffic, '#8b5cf6')}</div>
+      </section>
+      <section class="panel-card" style="padding:16px; min-width:0; display:grid; grid-template-columns:190px 1fr; gap:12px; align-items:center;">
+        <div style="text-align:center;">${traffic.organicRatio == null ? '<div style="padding:28px 8px; color:var(--text-muted); font-size:11px;">暂无流量结构</div>' : renderDonutSvg(traffic.organicRatio)}<div style="font-size:10.5px; color:var(--text-muted);">父体自然 / 广告流量比例</div></div>
+        <div style="display:grid; gap:9px; font-size:11.5px;">
+          ${(traffic.distribution || []).map((row)=>`<div style="display:flex; justify-content:space-between; gap:10px; border-bottom:1px solid var(--border-subtle); padding-bottom:6px;"><span>${escapeHtml(String(row.source).toUpperCase())}</span><strong>${fmtNum(row.traffic)} · ${fmtPct(row.shareOfTotalTraffic)}</strong></div>`).join('') || '<span style="color:var(--text-muted);">暂无位置拆分数据</span>'}
+          <div style="font-size:10px; line-height:1.5; color:var(--text-dim);">流量结构来自西柚父体概览；不代表 Seller Central 广告展示、点击或花费数据。</div>
+        </div>
+      </section>
+    </section>
+
+    <section class="panel-card" style="padding:16px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+        <div><div style="font-size:13.5px; font-weight:800; color:#0f172a;">全部子体明细 (${fmtNum(variants.length)} / ${fmtNum(report.childCount)})</div><div style="font-size:10.5px; color:var(--text-muted); margin-top:3px;">价格与颜色来自商品和变体数据；流量占比按本次已读取子体流量计算。</div></div>
+      </div>
+      <div style="overflow:auto; max-height:420px; border:1px solid var(--border); border-radius:8px;">
+        <table style="width:100%; min-width:900px; border-collapse:collapse; font-size:11.5px;">
+          <thead style="position:sticky; top:0; background:#f8fafc; z-index:1;"><tr style="text-align:left; color:var(--text-muted); border-bottom:1px solid var(--border);">${['子体 ASIN','颜色 / 变体','价格','近 7 天流量','子体占比','自然流量','广告流量','近 30 天订单','数据状态'].map((label)=>`<th style="padding:9px 10px; white-space:nowrap;">${label}</th>`).join('')}</tr></thead>
+          <tbody>${variants.map((row)=>`<tr style="border-bottom:1px solid var(--border-subtle); background:${row.asin === report.inputAsin ? '#fffaf5' : '#fff'};">
+            <td style="padding:9px 10px; font-family:var(--font-mono); font-weight:700;">${escapeHtml(row.asin)}${row.asin === report.inputAsin ? ' <span class="badge badge-orange">输入</span>' : ''}</td>
+            <td style="padding:9px 10px;">${escapeHtml(row.color || '—')}</td><td style="padding:9px 10px;">${fmtPrice(row.price, currency)}</td>
+            <td style="padding:9px 10px; font-weight:750; color:#0284c7;">${fmtNum(row.totalTraffic)}</td><td style="padding:9px 10px;">${fmtPct(row.parentTrafficShare)}</td>
+            <td style="padding:9px 10px; color:#059669;">${fmtNum(row.organicTraffic)}</td><td style="padding:9px 10px; color:#ea580c;">${fmtNum(row.adTraffic)}</td>
+            <td style="padding:9px 10px;">${orderText(row.last30dOrders)}</td><td style="padding:9px 10px;">${row.dataGaps?.length ? `<span style="color:#b45309;">缺 ${escapeHtml(row.dataGaps.join('、'))}</span>` : '<span style="color:#047857;">完整</span>'}</td>
+          </tr>`).join('') || '<tr><td colspan="9" style="padding:20px; text-align:center; color:var(--text-muted);">西柚 MCP 未返回子体数据</td></tr>'}</tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel-card" style="padding:16px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-end; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+        <div><div style="font-size:13.5px; font-weight:800; color:#0f172a;">父体核心词与排名观测 (${fmtNum(keywords.length)} / ${fmtNum(report.keywordCount)})</div><div style="font-size:10.5px; color:var(--text-muted); margin-top:3px;">含 ABA 周搜索量和频率排名；点击“查词位走势”可读取父体最近 30 天分时/逐日位置趋势。</div></div>
+      </div>
+      <div style="overflow:auto; max-height:520px; border:1px solid var(--border); border-radius:8px;">
+        <table style="width:100%; min-width:1040px; border-collapse:collapse; font-size:11.5px;">
+          <thead style="position:sticky; top:0; background:#f8fafc; z-index:1;"><tr style="text-align:left; color:var(--text-muted); border-bottom:1px solid var(--border);">${['搜索词','近 7 天流量','占父体流量','自然 / 广告','ABA 周搜索量','ABA 排名','覆盖子体','最新位置观测','走势'].map((label)=>`<th style="padding:9px 10px; white-space:nowrap;">${label}</th>`).join('')}</tr></thead>
+          <tbody>${keywords.map((row)=>`<tr style="border-bottom:1px solid var(--border-subtle);">
+            <td style="padding:9px 10px; font-weight:650;">${escapeHtml(row.searchTerm)}${row.searchTermZh ? `<div style="font-size:10px; color:var(--text-dim); margin-top:2px;">${escapeHtml(row.searchTermZh)}</div>` : ''}</td>
+            <td style="padding:9px 10px; font-weight:750; color:#0284c7;">${fmtNum(row.totalTraffic)}</td><td style="padding:9px 10px;">${fmtPct(row.trafficRatio)}</td>
+            <td style="padding:9px 10px; white-space:nowrap;"><span style="color:#059669;">${fmtNum(row.organicTraffic)}</span> / <span style="color:#ea580c;">${fmtNum(row.adTraffic)}</span></td>
+            <td style="padding:9px 10px;">${fmtNum(row.weeklySearchVolume)}</td><td style="padding:9px 10px;">${fmtNum(row.searchFrequencyRank)}</td><td style="padding:9px 10px;">${fmtNum(row.asinCount)}</td>
+            <td style="padding:9px 10px; max-width:360px; white-space:normal; color:#475569;">${escapeHtml(rankText(row) || '暂无排名记录')}</td>
+            <td style="padding:9px 10px;"><button class="btn btn-secondary btn-sm parent-keyword-trend-btn" data-keyword="${escapeHtml(row.searchTerm)}">查词位走势</button></td>
+          </tr>`).join('') || '<tr><td colspan="9" style="padding:20px; text-align:center; color:var(--text-muted);">西柚 MCP 未返回父体关键词</td></tr>'}</tbody>
+        </table>
+      </div>
+    </section>
+
+    ${state.parentKeywordTrendTerm ? `<section class="panel-card" style="padding:16px; display:flex; flex-direction:column; gap:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;"><div><div style="font-size:13.5px; font-weight:800; color:#0f172a;">“${escapeHtml(state.parentKeywordTrendTerm)}” 词位走势</div><div style="font-size:10.5px; color:var(--text-muted); margin-top:3px;">父体范围 · 西柚 MCP 最近 30 天查询</div></div><span class="badge ${state.parentKeywordTrendError ? 'badge-rose' : 'badge-cyan'}">${state.parentKeywordTrendError ? '查询失败' : state.toolExecuting ? '查询中' : '按需查询'}</span></div>
+      ${state.parentKeywordTrendError ? `<div role="alert" style="padding:10px 12px; background:#fef2f2; border:1px solid #fecaca; color:#991b1b; border-radius:7px; font-size:11.5px;">${escapeHtml(state.parentKeywordTrendError)}</div>` : renderTrendPanel('自然与广告流量轨迹', 'get_parent_asin_keyword_traffic_trends', trendPoints, [
+        { label:'自然流量', color:'#059669', value:(row)=>trendMetric(row,'organic') },
+        { label:'广告流量', color:'#f97316', value:(row)=>trendMetric(row,'advertising') },
+        { label:'总流量', color:'#2563eb', value:(row)=>trendMetric(row,'totalTraffic') },
+      ], { height:220, emptyLabel:state.toolExecuting ? '正在查询关键词走势…' : '西柚 MCP 暂未返回该词的可绘制历史点' })}
+    </section>` : ''}
+
+    ${pendingRows.length || completeness.unqueriedAsins?.length ? `<section class="panel-card" style="padding:15px 16px; border-color:#fde68a;">
+      <div style="font-size:13px; font-weight:800; color:#92400e;">待补查 ASIN (${fmtNum(pendingRows.length + (completeness.unqueriedAsins || []).length)})</div>
+      <div style="font-size:10.5px; color:#a16207; margin:4px 0 9px;">只列出本次 ASIN 所属父体中缺失的指标；不会将缺失值当成 0。</div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px;">${pendingRows.map((row)=>`<span style="padding:5px 8px; border-radius:6px; background:#fffbeb; border:1px solid #fde68a; font-size:10.5px; color:#92400e;"><b>${escapeHtml(row.asin)}</b> · ${escapeHtml(row.missing.join('、'))}</span>`).join('')}${(completeness.unqueriedAsins || []).map((asin)=>`<span style="padding:5px 8px; border-radius:6px; background:#fef2f2; border:1px solid #fecaca; font-size:10.5px; color:#991b1b;"><b>${escapeHtml(asin)}</b> · 超出批量上限</span>`).join('')}</div>
+    </section>` : ''}
+  </div>`;
+}
+
 function renderTabAsin() {
   const d = state.data || {};
   const p = d.product || {};
@@ -682,6 +878,7 @@ function renderTabAsin() {
       <!-- Sub Navigation Bar -->
       <div style="border-bottom: 1px solid var(--border); display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px;">
         ${[
+          { id: 'parent', label: '父体深挖报告' },
           { id: 'research', label: '竞品概览与广告位' }, { id: 'overview', label: '六维雷达与利润测算' },
           { id: 'product', label: '商品详情' },
           { id: 'matrix62', label: `MCP 工具 (${manifest.length})` },
@@ -711,7 +908,7 @@ function renderTabAsin() {
 
       <!-- Subtab Contents -->
       ${
-        state.asinSubTab === 'research' ? renderResearch(d) : state.asinSubTab === 'overview'
+        state.asinSubTab === 'parent' ? renderParentDeepDive(d) : state.asinSubTab === 'research' ? renderResearch(d) : state.asinSubTab === 'overview'
           ? `
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px;">
           <!-- Radar Card -->
@@ -1745,6 +1942,21 @@ function attachEventHandlers() {
     btn.addEventListener('click', () => {
       const a = btn.getAttribute('data-asin');
       if (a) trigger62AsinDeepDive(a, btn.dataset.country || state.country);
+    });
+  });
+  document.getElementById('btnRefreshParentDeepDive')?.addEventListener('click', () => {
+    if (state.activeAsin) trigger62AsinDeepDive(state.activeAsin, state.country);
+  });
+  document.querySelectorAll('.parent-keyword-trend-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const keyword = btn.getAttribute('data-keyword') || '';
+      if (!keyword || !state.activeAsin) return;
+      triggerDirectToolExecution('get_parent_asin_keyword_traffic_trends', {
+        asin: state.activeAsin,
+        country: state.country,
+        keywords: [keyword],
+        cycleFilter: { period: 'last30days' },
+      });
     });
   });
   const btnToggleMatrix = document.getElementById('btnToggleMatrixSubtab');
