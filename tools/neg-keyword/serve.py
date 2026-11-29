@@ -809,6 +809,12 @@ def serve_mode():
                     ))
                 except Exception as e:
                     self._json_response({'error': str(e)}, 500)
+            elif path == '/api/aba-rank/rules':
+                try:
+                    from aba_rank_service import get_aba_rules
+                    self._json_response(get_aba_rules())
+                except Exception as e:
+                    self._json_response({'error': str(e)}, 500)
 
             else:
                 self.send_error(404)
@@ -2094,6 +2100,41 @@ def serve_mode():
                     self._json_response({'ok': True, 'path': str(target)})
                 except Exception as e:
                     self._json_response({'error': str(e)}, 500)
+            elif self.path == '/api/aba-rank/rules/model':
+                content_length = int(self.headers.get('Content-Length', 0))
+                body = self.rfile.read(content_length).decode('utf-8-sig') if content_length else '{}'
+                try:
+                    data = json.loads(body) if body.strip() else {}
+                    from aba_rank_service import save_aba_model_rule
+                    res = save_aba_model_rule(
+                        model=data.get('model', ''),
+                        phrases=data.get('phrases') or [],
+                        old_model=data.get('old_model'),
+                        is_iphone_short=bool(data.get('is_iphone_short', False)),
+                    )
+                    self._json_response(res)
+                except Exception as e:
+                    self._json_response({'error': str(e)}, 400)
+            elif self.path == '/api/aba-rank/rules/delete':
+                content_length = int(self.headers.get('Content-Length', 0))
+                body = self.rfile.read(content_length).decode('utf-8-sig') if content_length else '{}'
+                try:
+                    data = json.loads(body) if body.strip() else {}
+                    from aba_rank_service import delete_aba_model_rule
+                    res = delete_aba_model_rule(data.get('model', ''))
+                    self._json_response(res)
+                except Exception as e:
+                    self._json_response({'error': str(e)}, 400)
+            elif self.path == '/api/aba-rank/rules/excludes':
+                content_length = int(self.headers.get('Content-Length', 0))
+                body = self.rfile.read(content_length).decode('utf-8-sig') if content_length else '{}'
+                try:
+                    data = json.loads(body) if body.strip() else {}
+                    from aba_rank_service import save_exclude_keywords
+                    res = save_exclude_keywords(data.get('exclude_keywords') or [])
+                    self._json_response(res)
+                except Exception as e:
+                    self._json_response({'error': str(e)}, 400)
             # ============ ASIN 智能否定与导出 API ============
             elif self.path == '/api/asin/audit-batch':
                 content_length = int(self.headers.get('Content-Length', 0))

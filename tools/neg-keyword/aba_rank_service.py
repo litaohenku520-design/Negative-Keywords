@@ -2,8 +2,9 @@
 """
 ABA 搜索词排名统计与一键周更服务
 ================================
-- 支持读取 ABA搜索词.xlsx（或前端上传的 xlsx）
+- 支持读取 ABA搜索词.xlsx（或前端上传/拖拽导入的 xlsx）
 - 按 aba_model_rules.json 匹配公司机型并过滤非手机品类词
+- 支持在前端可视化编辑/新增机型及其识别匹配词
 - 自动将当前 SearchTermRank 旧数据归档至「上周数据」
 - 自动生成「搜索词详细排名分布」并按 RankVolCurve 逐词插值计算预估搜索量
 - 自动更新「SearchTermRank」并按新热度指数（全词预估总搜索量/1000）自动降序排列
@@ -60,6 +61,10 @@ DEFAULT_RANK_DIR = get_default_rank_dir()
 DEFAULT_SOURCE_PATH = DEFAULT_RANK_DIR / "ABA搜索词.xlsx"
 DEFAULT_TARGET_PATH = DEFAULT_RANK_DIR / "suanpot美国搜索词排名.xlsx"
 
+
+def get_default_target_path() -> Path:
+    return DEFAULT_TARGET_PATH
+
 BUCKETS = [
     ("1-10000", 1, 10000),
     ("10001-30000", 10001, 30000),
@@ -73,6 +78,113 @@ BUCKETS = [
 def _load_rules() -> dict[str, Any]:
     with open(RULES_FILE, "r", encoding="utf-8") as f:
         return json.load(f)
+
+
+def _save_rules(rules: dict[str, Any]) -> None:
+    BACKUPS_DIR.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    if RULES_FILE.exists():
+        shutil.copy2(RULES_FILE, BACKUPS_DIR / f"aba_model_rules_{ts}.json")
+    with open(RULES_FILE, "w", encoding="utf-8") as f:
+        json.dump(rules, f, ensure_ascii=False, indent=2)
+
+
+def get_aba_rules() -> dict[str, Any]:
+    """返回按机型聚合的匹配词列表与排除词配置。"""
+    rules = _load_rules()
+    models: list[str] = list(rules.get("models") or [])
+    phrase_to_model: dict[str, str] = rules.get("phrase_to_model") or {}
+
+    model_phrases: dict[str, list[str]] = {m: [] for m in models}
+    for ph, m in phrase_to_model.items():
+        if m not in model_phrases:
+            model_phrases[m] = []
+            models.append(m)
+        model_phrases[m].append(ph)
+
+    items = [
+        {
+            "model": m,
+            "phrases": sorted(model_phrases.get(m, [])),
+            "phraseCount": len(model_phrases.get(m, [])),
+        }
+        for m in models
+    ]
+    return {
+        "models": items,
+        "excludeKeywords": list(rules.get("exclude_keywords") or []),
+        "iphoneOnlyShort": list(rules.get("iphone_only_short") or []),
+        "samsungOnlyShort": list(rules.get("samsung_only_short") or []),
+    }
+
+
+def save_aba_model_rule(
+    model: str,
+    phrases: list[str],
+    old_model: str | None = None,
+    is_iphone_short: bool = False,
+) -> dict[str, Any]:
+    """新增或更新单个机型的识别匹配词。"""
+    model_clean = (model or "").strip()
+    if not model_clean:
+        raise ValueError("机型名称不能为空")
+
+    rules = _load_rules()
+    models: list[str] = list(rules.get("models") or [])
+    phrase_to_model: dict[str, str] = dict(rules.get("phrase_to_model") or {})
+
+    target_remove = old_model.strip() if old_model and old_model.strip() else model_clean
+    if old_model and old_model.strip() and old_model.strip() != model_clean:
+        models = [model_clean if m == old_model.strip() else m for m in models]
+
+    if model_clean not in models:
+        models.append(model_clean)
+
+    # Remove old phrases belonging to target_remove or model_clean
+    phrase_to_model = {
+        ph: m for ph, m in phrase_to_model.items()
+        if m not in (target_remove, model_clean)
+    }
+
+    clean_phrases = []
+    for ph in phrases:
+        p = re.sub(r"\s+", " ", str(ph or "").lower().strip())
+        if p:
+            phrase_to_model[p] = model_clean
+            clean_phrases.append(p)
+
+    if is_iphone_short:
+        ip_short = set(rules.get("iphone_only_short") or [])
+        ip_short.update(clean_phrases)
+        rules["iphone_only_short"] = sorted(ip_short)
+
+    rules["models"] = models
+    rules["phrase_to_model"] = phrase_to_model
+    _save_rules(rules)
+    return get_aba_rules()
+
+
+def delete_aba_model_rule(model: str) -> dict[str, Any]:
+    """删除一个机型及其匹配词。"""
+    model_clean = (model or "").strip()
+    if not model_clean:
+        raise ValueError("机型名称不能为空")
+    rules = _load_rules()
+    rules["models"] = [m for m in (rules.get("models") or []) if m != model_clean]
+    rules["phrase_to_model"] = {
+        ph: m for ph, m in (rules.get("phrase_to_model") or {}).items() if m != model_clean
+    }
+    _save_rules(rules)
+    return get_aba_rules()
+
+
+def save_exclude_keywords(exclude_keywords: list[str]) -> dict[str, Any]:
+    """更新非手机排除词列表。"""
+    rules = _load_rules()
+    cleaned = sorted({str(x).lower().strip() for x in exclude_keywords if str(x).strip()})
+    rules["exclude_keywords"] = cleaned
+    _save_rules(rules)
+    return get_aba_rules()
 
 
 def _normalize_kw(kw: str) -> str:
@@ -94,7 +206,6 @@ def _compile_matcher(rules: dict[str, Any]):
     iphone_short = set(rules.get("iphone_only_short") or [])
     samsung_short = set(rules.get("samsung_only_short") or [])
 
-    # Sort longest-first; prefer specific "pro max"/"pro" over bare "iphone 18"
     sorted_phrases = sorted(
         phrase_to_model.keys(),
         key=lambda p: (len(p), "pro max" in p or "ultra" in p),
@@ -179,6 +290,17 @@ def _excel_recalc(path: Path) -> bool:
         return False
 
 
+def _find_model_end_row(ws) -> int:
+    """找到 SearchTermRank 中连续机型区的最后一行（遇到空行或底部统计表头停止）。"""
+    last = 1
+    for r in range(2, ws.max_row + 1):
+        v = ws.cell(r, 1).value
+        if not v or str(v).startswith("头部波动") or str(v) == "排名区间":
+            break
+        last = r
+    return last
+
+
 def get_aba_rank_state(
     target_path: str | None = None,
     source_path: str | None = None,
@@ -191,9 +313,10 @@ def get_aba_rank_state(
 
     wb = openpyxl.load_workbook(t_path, data_only=True)
     ws = wb["SearchTermRank"]
+    end_row = _find_model_end_row(ws)
 
     ranks = []
-    for r in range(2, 133):
+    for r in range(2, end_row + 1):
         tp = ws.cell(r, 1).value
         if not tp:
             continue
@@ -229,7 +352,7 @@ def get_aba_rank_state(
             matched_terms += 1
         elif st:
             unmatched_terms += 1
-        if len(detail_preview) < 300:
+        if len(detail_preview) < 400:
             detail_preview.append({
                 "row": r - 1,
                 "abaRank": ws_det.cell(r, 2).value,
@@ -261,6 +384,63 @@ def get_aba_rank_state(
     }
 
 
+def _write_search_term_rank_formulas(ws, r: int, end_row: int, lw_end_row: int) -> None:
+    """为 SearchTermRank 第 r 行写入统一、动态范围的公式。"""
+    ws[f"J{r}"].value = f"=X{r}/1000"
+    ws[f"J{r}"].number_format = "0.0"
+    ws[f"K{r}"].value = f"=SUM(B{r}:G{r})"
+    ws[f"L{r}"].value = (
+        f'=IF(J{r}=0,"",SUMPRODUCT(($J$2:$J${end_row}>J{r})*1+($J$2:$J${end_row}=J{r})*($I$2:$I${end_row}<I{r})*1)+1)'
+    )
+    ws[f"M{r}"].value = (
+        f'=IFERROR(VLOOKUP(A{r},上周数据!$A$2:$K${lw_end_row},10,FALSE),'
+        f'IFERROR(VLOOKUP(H{r},上周数据!$H$2:$K${lw_end_row},3,FALSE),0))'
+    )
+    ws[f"N{r}"].value = (
+        f'=IFERROR(VLOOKUP(A{r},上周数据!$A$2:$K${lw_end_row},11,FALSE),'
+        f'IFERROR(VLOOKUP(H{r},上周数据!$H$2:$K${lw_end_row},4,FALSE),0))'
+    )
+    ws[f"O{r}"].value = (
+        f'=IF(M{r}=0,0,SUMPRODUCT((上周数据!$J$2:$J${lw_end_row}>M{r})*1+'
+        f'(上周数据!$J$2:$J${lw_end_row}=M{r})*(上周数据!$I$2:$I${lw_end_row}<'
+        f'IFERROR(VLOOKUP(A{r},上周数据!$A$2:$K${lw_end_row},9,FALSE),'
+        f'IFERROR(VLOOKUP(H{r},上周数据!$H$2:$K${lw_end_row},2,FALSE),999999)))*1)+1)'
+    )
+    ws[f"P{r}"].value = (
+        f'=IF(J{r}=0,"—",IF(M{r}=0,"New",IF(O{r}=0,"—",'
+        f'IF(O{r}-L{r}>0,"↑"&(O{r}-L{r}),IF(O{r}-L{r}<0,"↓"&ABS(O{r}-L{r}),"—")))))'
+    )
+    ws[f"Q{r}"].value = f"=B{r}*100+C{r}*21+D{r}*10+E{r}*7+F{r}*5+G{r}*3"
+    ws[f"R{r}"].value = (
+        f'=IF($T$20=1,'
+        f'IFERROR(IF(ISNUMBER(I{r}),IF(I{r}<=10000,V{r}/107000*100,IF(I{r}<=30000,V{r}/21000*21,IF(I{r}<=50000,V{r}/10000*10,IF(I{r}<=70000,V{r}/6800*7,IF(I{r}<=100000,V{r}/4600*5,IF(I{r}<=200000,V{r}/2800*3,0)))))),0),0),'
+        f'IFERROR(IF(ISNUMBER(I{r}),IF(I{r}<=10000,W{r}/107000*100,IF(I{r}<=30000,W{r}/21000*21,IF(I{r}<=50000,W{r}/10000*10,IF(I{r}<=70000,W{r}/6800*7,IF(I{r}<=100000,W{r}/4600*5,IF(I{r}<=200000,W{r}/2800*3,0)))))),0),0))'
+    )
+    ws[f"V{r}"].value = (
+        f'=IF(OR(NOT(ISNUMBER(I{r})),I{r}<=0),0,'
+        f'IFERROR(IF(INDEX(真实aba搜索量数据!$C$2:$C$111,MATCH(TRIM(H{r}),真实aba搜索量数据!$A$2:$A$111,0))=0,'
+        f'ROUND(26932000*I{r}^(-0.7534),0),'
+        f'INDEX(真实aba搜索量数据!$C$2:$C$111,MATCH(TRIM(H{r}),真实aba搜索量数据!$A$2:$A$111,0))),'
+        f'ROUND(26932000*I{r}^(-0.7534),0)))'
+    )
+    ws[f"W{r}"].value = (
+        f'=IF(OR(NOT(ISNUMBER(I{r})),I{r}<=0),0,'
+        f'IFERROR(IF(I{r}<INDEX(RankVolCurve!$A$2:$A$89,1),'
+        f'EXP(LN(INDEX(RankVolCurve!$B$2:$B$89,1))+(LN(I{r})-LN(INDEX(RankVolCurve!$A$2:$A$89,1)))/(LN(INDEX(RankVolCurve!$A$2:$A$89,2))-LN(INDEX(RankVolCurve!$A$2:$A$89,1)))*(LN(INDEX(RankVolCurve!$B$2:$B$89,2))-LN(INDEX(RankVolCurve!$B$2:$B$89,1)))),'
+        f'IF(I{r}>=INDEX(RankVolCurve!$A$2:$A$89,COUNT(RankVolCurve!$A$2:$A$89)),'
+        f'INDEX(RankVolCurve!$B$2:$B$89,COUNT(RankVolCurve!$A$2:$A$89)),'
+        f'EXP(LN(INDEX(RankVolCurve!$B$2:$B$89,MATCH(I{r},RankVolCurve!$A$2:$A$89,1)))+'
+        f'(LN(I{r})-LN(INDEX(RankVolCurve!$A$2:$A$89,MATCH(I{r},RankVolCurve!$A$2:$A$89,1))))/'
+        f'(LN(INDEX(RankVolCurve!$A$2:$A$89,MATCH(I{r},RankVolCurve!$A$2:$A$89,1)+1))-LN(INDEX(RankVolCurve!$A$2:$A$89,MATCH(I{r},RankVolCurve!$A$2:$A$89,1))))*'
+        f'(LN(INDEX(RankVolCurve!$B$2:$B$89,MATCH(I{r},RankVolCurve!$A$2:$A$89,1)+1))-LN(INDEX(RankVolCurve!$B$2:$B$89,MATCH(I{r},RankVolCurve!$A$2:$A$89,1))))))),'
+        f'ROUND(26932000*I{r}^-0.7534,0)))'
+    )
+    ws[f"X{r}"].value = f"=ROUND(SUMIF(搜索词详细排名分布!$D:$D,A{r},搜索词详细排名分布!$H:$H),0)"
+    ws[f"X{r}"].number_format = "#,##0"
+    ws[f"Y{r}"].value = f'=IF(X{r}=0,"",SUMPRODUCT(($X$2:$X${end_row}>X{r})*1)+1)'
+    ws[f"Z{r}"].value = f'=IF(OR(L{r}="",Y{r}=""),"—",IF(Y{r}-L{r}=0,"一致",IF(Y{r}-L{r}>0,"热度偏高"&(Y{r}-L{r}),"热度偏低"&ABS(Y{r}-L{r}))))'
+
+
 def import_aba_and_update(
     source_path: str | None = None,
     target_path: str | None = None,
@@ -290,7 +470,6 @@ def import_aba_and_update(
     if not header:
         raise ValueError("ABA 搜索词文件为空")
 
-    # Find rank & keyword column indices
     rank_idx = 0
     kw_idx = 1
     for idx, col in enumerate(header):
@@ -343,13 +522,14 @@ def import_aba_and_update(
     # 3. Read current cached values for 上周数据 archive + RankVolCurve
     wb_val = openpyxl.load_workbook(t_path, data_only=True)
     ws_val = wb_val["SearchTermRank"]
+    old_end_row = _find_model_end_row(ws_val)
     ws_rv = wb_val["RankVolCurve"]
     rv = sorted(
         [(int(ws_rv.cell(r, 1).value), float(ws_rv.cell(r, 2).value)) for r in range(2, ws_rv.max_row + 1) if ws_rv.cell(r, 1).value]
     )
 
     last_week_rows = []
-    for r in range(2, 133):
+    for r in range(2, old_end_row + 1):
         tp = ws_val.cell(r, 1).value
         if not tp:
             continue
@@ -361,7 +541,7 @@ def import_aba_and_update(
 
     # 4. Match ABA items using rules
     rules = _load_rules()
-    all_models: list[str] = rules.get("models") or []
+    all_models: list[str] = list(dict.fromkeys(rules.get("models") or []))
     match_kw = _compile_matcher(rules)
 
     det_rows = []
@@ -402,6 +582,7 @@ def import_aba_and_update(
         rr = 2 + idx
         for c, val in enumerate(row_vals, 1):
             ws_lw.cell(rr, c).value = val
+    lw_end_row = max(2, 1 + len(last_week_rows))
 
     # 5b. Write new 搜索词详细排名分布
     ws_det = wb["搜索词详细排名分布"]
@@ -449,6 +630,13 @@ def import_aba_and_update(
 
     ws = wb["SearchTermRank"]
     ws["G1"].value = "100001-200000"
+    new_end_row = 1 + len(sorted_models)
+
+    # If model count grew, shift the bottom summary block (row 139+) down first?
+    # Better: only insert rows before row 134 if new_end_row >= 139, otherwise rows 133-138 are blank buffer.
+    if new_end_row > 137:
+        ws.insert_rows(138, new_end_row - 137)
+
     for idx, m in enumerate(sorted_models):
         r = 2 + idx
         b = model_buckets[m]
@@ -458,8 +646,13 @@ def import_aba_and_update(
             ws.cell(r, 2 + bi).value = b[bi]
         ws.cell(r, 8).value = best_kw
         ws.cell(r, 9).value = best_rk
-        ws[f"J{r}"].value = f"=X{r}/1000"
-        ws[f"J{r}"].number_format = "0.0"
+        _write_search_term_rank_formulas(ws, r, new_end_row, lw_end_row)
+
+    # Clear extra rows if models shrank
+    if old_end_row > new_end_row:
+        for r in range(new_end_row + 1, old_end_row + 1):
+            for c in range(1, 27):
+                ws.cell(r, c).value = None
 
     wb.save(t_path)
 
