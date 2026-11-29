@@ -25,11 +25,11 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     label: '白昼连续主力',
     hoursLabel: '03:00–14:59 (12h)',
     hours: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
-    t3Base: 1.08,
-    t6Base: 1.03,
+    t3Base: 1.13,
+    t6Base: 0.92,
     color: '#15803d',
     bgColor: '#dcfce7',
-    note: '贡献 58% 订单 / ROAS 1.73，留空间给「提高和降低」自由竞抢',
+    note: 'v34 提档 +0.05（11/27 实测 ROAS 2.05 / CPC $0.88）；第6档新品收紧至 0.92',
   },
   {
     key: 'afternoon',
@@ -37,10 +37,10 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     hoursLabel: '15:00–17:59 (3h)',
     hours: [15, 16, 17],
     t3Base: 1.02,
-    t6Base: 0.98,
+    t6Base: 0.88,
     color: '#0284c7',
     bgColor: '#e0f2fe',
-    note: '温和回调 -5.6%，守住 17:00 全天最高曝光(53k impr/ROAS 1.74)',
+    note: '锁死 1.02（第6档收紧 0.88），守住 17:00 曝光峰并严防 CPC 虚高',
   },
   {
     key: 'evening',
@@ -48,10 +48,10 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     hoursLabel: '18:00–20:59 (3h)',
     hours: [18, 19, 20],
     t3Base: 0.90,
-    t6Base: 0.87,
+    t6Base: 0.78,
     color: '#b45309',
     bgColor: '#fef3c7',
-    note: '温和回调 -11.8%，兼顾 20:00(ROAS 1.53) 与防 18–19 点虚耗',
+    note: '锁死 0.90（第6档收紧 0.78），兼顾 20:00 承接与防 18–19 点虚耗',
   },
   {
     key: 'night',
@@ -59,10 +59,10 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     hoursLabel: '21:00–02:59 (6h)',
     hours: [21, 22, 23, 0, 1, 2],
     t3Base: 0.75,
-    t6Base: 0.75,
+    t6Base: 0.68,
     color: '#475569',
     bgColor: '#e2e8f0',
-    note: '跨 00:00 预算重置点零跳变，比例保底 ≥0.65 不失温断流',
+    note: '跨 00:00 预算重置点零跳变，第6档收紧 0.68（周日 0.65）保底不失温',
   },
 ];
 
@@ -259,7 +259,7 @@ export const DaypartingV33Panel: React.FC = () => {
       baseMultiplier: round2((selectedTier === 6 ? d.t6Base : d.t3Base * tierObj.prop) * discount),
     }));
     const context = {
-      source: csvName ? '本地解析的 Amazon Sponsored Products 分时 CSV 汇总' : 'v33 内置倍率参数，尚无 CSV 实测数据',
+      source: csvName ? '本地解析的 Amazon Sponsored Products 分时 CSV 汇总' : 'v34 黑五实测优化版内置倍率参数，尚无 CSV 实测数据',
       dateRange: '未从 CSV 汇总中提取日期，不能据此判断覆盖天数',
       timezone: '未确认；hour 按源 CSV 的小时字段处理，不推断为美西或北京时区',
       metricDefinitions: { cpc: 'spend / clicks', cvrPct: 'orders / clicks × 100', roas: 'sales / spend' },
@@ -294,7 +294,7 @@ export const DaypartingV33Panel: React.FC = () => {
       detail: {
         moduleKey: 'dayparting',
         context: JSON.stringify(context),
-        sourceLabel: csvName ? `${csvName} · ${csvMatchedRows} 条` : 'v33 倍率参数',
+        sourceLabel: csvName ? `${csvName} · ${csvMatchedRows} 条` : 'v34 倍率参数',
         hasUploadedData: Boolean(csvName),
       },
     }));
@@ -332,8 +332,8 @@ export const DaypartingV33Panel: React.FC = () => {
       <Alert
         type="info"
         showIcon
-        message="v33 亚马逊算法协同分时调价系统（跨零点 4 维度 + 比例式 6 档）"
-        description="全天仅在 03:00 / 15:00 / 18:00 / 21:00 平滑切换 4 次，跨越 00:00 零点不跳变；前 5 档采用比例系数 (×1.055 / ×1.028 / ×1.00 / ×0.972 / ×0.91)，周日统一 ×0.95，周一至周六同频。"
+        message="v34 黑五实测优化版分时调价系统（03–14 白昼提档 1.13 + 第6档新品收紧）"
+        description="基于 11/27 黑五首日 ROAS 2.06 / CPC $0.88 实测：① 03–14 白昼主力从 1.08 提至 1.13（+0.05）；② 第6档新品组整体收紧至 0.92 / 0.88 / 0.78 / 0.68 止血；③ 15–17(1.02)、18–20(0.90)、21–02(0.75) 锁死不动，周日统一 ×0.95。"
       />
 
       <Row gutter={[12, 12]}>
@@ -415,7 +415,7 @@ export const DaypartingV33Panel: React.FC = () => {
       >
         {!hourlyPerf ? (
           <Text type="secondary">
-            上传亚马逊「商品推广_广告活动_报告」分时段 CSV，即可按 v33 四大维度自动汇总展示点击、花费、CPC、订单、CVR 与 ROAS。
+            上传亚马逊「商品推广_广告活动_报告」分时段 CSV，即可按 v34 四大维度自动汇总展示点击、花费、CPC、订单、CVR 与 ROAS。
           </Text>
         ) : (
           <Space direction="vertical" size={8} style={{ width: '100%' }}>
@@ -427,8 +427,8 @@ export const DaypartingV33Panel: React.FC = () => {
               pagination={false}
               dataSource={dimPerfRows}
               columns={[
-                { title: 'v33 维度时段', dataIndex: 'label', key: 'label' },
-                { title: 'v33基准', dataIndex: 'mult', key: 'mult', render: (v: number) => v.toFixed(2) },
+                { title: 'v34 维度时段', dataIndex: 'label', key: 'label' },
+                { title: 'v34基准', dataIndex: 'mult', key: 'mult', render: (v: number) => v.toFixed(2) },
                 { title: '点击', dataIndex: 'clk', key: 'clk' },
                 { title: '花费($)', dataIndex: 'spd', key: 'spd', render: (v: number) => `$${v.toFixed(2)}` },
                 { title: '花费占比', dataIndex: 'spdShare', key: 'spdShare', render: (v: number) => `${v.toFixed(1)}%` },
