@@ -131,6 +131,15 @@ function RootApp() {
   const [aiInput, setAiInput] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiMessages, setAiMessages] = useState<Array<{ role: 'user' | 'assistant'; content: string; model?: string }>>([]);
+  const [aiModuleContexts, setAiModuleContexts] = useState<Record<string, {
+    context: string;
+    sourceLabel: string;
+    hasUploadedData: boolean;
+    storeId: string;
+  }>>({});
+  const activeStoreIdRef = useRef(activeStoreId);
+  const aiRequestIdRef = useRef(0);
+  activeStoreIdRef.current = activeStoreId;
 
   const selectModule = (key: ModuleKey) => {
     setActiveKey(key);
@@ -192,7 +201,16 @@ function RootApp() {
       if (Array.isArray(st?.stores)) {
         setStores(st.stores);
         const sid = st.active_store_id || st.stores[0]?.id || 'default';
-        setActiveStoreId(sid);
+        if (sid !== activeStoreIdRef.current) {
+          activeStoreIdRef.current = sid;
+          aiRequestIdRef.current += 1;
+          setActiveStoreId(sid);
+          setAiModuleContexts({});
+          setAiMessages([]);
+          setAiInput('');
+          setAiLoading(false);
+          setStoreVersion((v) => v + 1);
+        }
         setGlobalStoreState({ activeStoreId: sid, stores: st.stores });
       }
     } catch {
@@ -210,7 +228,12 @@ function RootApp() {
       });
       if (Array.isArray(res?.stores)) setStores(res.stores);
       const nextId = res?.active_store_id || targetId;
+      aiRequestIdRef.current += 1;
       setActiveStoreId(nextId);
+      setAiModuleContexts({});
+      setAiMessages([]);
+      setAiInput('');
+      setAiLoading(false);
       setGlobalStoreState({ activeStoreId: nextId, stores: res?.stores });
       setStoreVersion((v) => v + 1);
       message.success(`全局已切换到店铺「${res?.active_store?.name || nextId}」，各模块数据已按店铺隔离加载`);
@@ -241,7 +264,12 @@ function RootApp() {
       });
       if (Array.isArray(res?.stores)) setStores(res.stores);
       const nextId = res?.active_store_id || sid;
+      aiRequestIdRef.current += 1;
       setActiveStoreId(nextId);
+      setAiModuleContexts({});
+      setAiMessages([]);
+      setAiInput('');
+      setAiLoading(false);
       setGlobalStoreState({ activeStoreId: nextId, stores: res?.stores });
       setStoreVersion((v) => v + 1);
       setNewStoreOpen(false);
@@ -334,12 +362,57 @@ function RootApp() {
     };
   }, [loadGlobalStores]);
 
+  useEffect(() => {
+    const handleAiModuleContext = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        moduleKey: string;
+        context: string;
+        sourceLabel?: string;
+        hasUploadedData?: boolean;
+      }>).detail;
+      if (!detail?.moduleKey || !detail.context) return;
+      setAiModuleContexts((previous) => ({
+        ...previous,
+        [detail.moduleKey]: {
+          context: detail.context.slice(0, 8000),
+          sourceLabel: detail.sourceLabel || '当前模块摘要',
+          hasUploadedData: Boolean(detail.hasUploadedData),
+          storeId: activeStoreIdRef.current,
+        },
+      }));
+    };
+    window.addEventListener('discover-amzn:ai-context', handleAiModuleContext);
+    return () => window.removeEventListener('discover-amzn:ai-context', handleAiModuleContext);
+  }, []);
+
   const currentStoreObj = stores.find((s) => s.id === activeStoreId);
   const activeModObj = MODULES.find((m) => m.key === activeKey);
+  const moduleAiContext = aiModuleContexts[activeKey];
+  const activeAiContext = moduleAiContext?.storeId === activeStoreId ? moduleAiContext : undefined;
+
+  const aiQuickPrompts = activeKey === 'dayparting'
+    ? activeAiContext?.hasUploadedData
+      ? [
+        '对比 CSV 实测表现与当前倍率，找出值得复核的时段',
+        '按四个时段比较 ROAS、CVR 和样本量，提出小步调整建议',
+        '检查当前档位、折扣和周日系数是否与实测数据冲突',
+      ]
+      : [
+        '审查当前 v33 7×24 倍率矩阵的主要风险',
+        '说明六档策略和四个时段的适用条件',
+        '告诉我还需要哪些数据才能做实测优化',
+      ]
+    : [
+      `分析当前「${activeModObj?.label || activeKey}」的数据与核心问题`,
+      '检查当前店铺配置与规则是否有错误或遗漏',
+      '给出下一步可执行的优化行动清单',
+    ];
 
   const sendAiMessage = useCallback(async (overrideText?: string) => {
     const content = (overrideText ?? aiInput).trim();
     if (!content || aiLoading || !window.__MCP_API_FETCH__) return;
+    const requestId = ++aiRequestIdRef.current;
+    const requestStoreId = activeStoreId;
     const nextMsgs = [...aiMessages, { role: 'user' as const, content }];
     setAiMessages(nextMsgs);
     if (!overrideText) setAiInput('');
@@ -354,20 +427,24 @@ function RootApp() {
           storeName: currentStoreObj?.name || activeStoreId,
           marketplace: currentStoreObj?.marketplace || 'US',
           messages: nextMsgs,
+          extraContext: activeAiContext?.context || '',
         }),
         timeoutMs: 60000,
       });
       if (res?.error) throw new Error(res.error);
+      if (requestId !== aiRequestIdRef.current || requestStoreId !== activeStoreIdRef.current) return;
       setAiMessages((prev) => [
         ...prev,
         { role: 'assistant', content: res?.reply || '（无返回内容）', model: res?.model },
       ]);
     } catch (err: any) {
-      message.error(`Gemini 助手请求失败: ${err?.message || err}`);
+      if (requestId === aiRequestIdRef.current && requestStoreId === activeStoreIdRef.current) {
+        message.error(`Gemini 助手请求失败: ${err?.message || err}`);
+      }
     } finally {
-      setAiLoading(false);
+      if (requestId === aiRequestIdRef.current) setAiLoading(false);
     }
-  }, [activeKey, activeModObj?.label, activeStoreId, aiInput, aiLoading, aiMessages, currentStoreObj?.marketplace, currentStoreObj?.name]);
+  }, [activeKey, activeModObj?.label, activeAiContext?.context, activeStoreId, aiInput, aiLoading, aiMessages, currentStoreObj?.marketplace, currentStoreObj?.name]);
 
   if (!ready || !mcpAppRef.current) {
     return <div style={{ padding: 24, color: '#888' }}>正在启动 Discover amzn 工作台...</div>;
@@ -631,7 +708,7 @@ function RootApp() {
               }
               if (mod.key === 'dayparting') {
                 return (
-                  <div key={mod.key} style={{ display: visible ? 'block' : 'none' }}>
+                  <div key={`${mod.key}-${storeVersion}`} style={{ display: visible ? 'block' : 'none' }}>
                     <DaypartingV33Panel />
                   </div>
                 );
@@ -742,11 +819,7 @@ function RootApp() {
           styles={{ body: { display: 'flex', flexDirection: 'column', padding: 12, gap: 10 } }}
         >
           <Flex gap={6} wrap="wrap">
-            {[
-              `分析当前「${activeModObj?.label || activeKey}」的数据与核心问题`,
-              '检查当前店铺配置与规则是否有错误或遗漏',
-              '给出下一步可执行的优化行动清单',
-            ].map((q) => (
+            {aiQuickPrompts.map((q) => (
               <Button
                 key={q}
                 size="small"
@@ -757,6 +830,17 @@ function RootApp() {
                 {q}
               </Button>
             ))}
+          </Flex>
+
+          <Flex align="center" gap={6} wrap="wrap">
+            <Text type="secondary" style={{ fontSize: 11 }}>
+              发送时会附上当前模块和店铺的可用摘要；分时 CSV 只发送本地汇总指标，不发送原始行。
+            </Text>
+            {activeKey === 'dayparting' && (
+              <Tag color={activeAiContext?.hasUploadedData ? 'green' : 'default'} style={{ margin: 0 }}>
+                {activeAiContext?.hasUploadedData ? `实测摘要：${activeAiContext.sourceLabel}` : '尚无分时 CSV 实测摘要'}
+              </Tag>
+            )}
           </Flex>
 
           <div
@@ -774,7 +858,7 @@ function RootApp() {
           >
             {aiMessages.length === 0 ? (
               <Text type="secondary" style={{ fontSize: 12 }}>
-                已关联当前模块「{activeModObj?.label}」与店铺「{currentStoreObj?.name || activeStoreId}」。你可以直接提问、粘贴数据/搜索词让我检查，或点击上方快捷指令开始。
+                当前会话关联模块「{activeModObj?.label}」和店铺「{currentStoreObj?.name || activeStoreId}」。你可以直接提问、粘贴数据/搜索词；分时 CSV 会先在本地汇总，再把小时和时段指标交给 Gemini 分析。
               </Text>
             ) : (
               aiMessages.map((m, idx) => (

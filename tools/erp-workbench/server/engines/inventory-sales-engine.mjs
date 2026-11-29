@@ -522,6 +522,55 @@ function writeInventoryWorkbook(result) {
   adSheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
   adSheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
   adSheet.columns = Array.from({ length: 14 }, (_, idx) => ({ width: idx < 5 ? 22 : 15 }));
+
+  const addDataSheet = (name, headers, rows) => {
+    const ws = wb.addWorksheet(name);
+    ws.addRow(headers);
+    for (const row of rows) ws.addRow(row);
+    ws.views = [{ state: 'frozen', ySplit: 1 }];
+    ws.autoFilter = { from: 'A1', to: `${String.fromCharCode(64 + headers.length)}1` };
+    ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+    ws.columns = headers.map((header, index) => ({ header, width: index < 4 ? 22 : 15 }));
+    return ws;
+  };
+  const productModel = (row) => String(row.msku || '').split('-')[0].trim() || row.sku || row.asin || '未知';
+  const modelGroups = new Map();
+  for (const row of result.rows) {
+    const model = productModel(row);
+    const group = modelGroups.get(model) || { model, products: new Set(), sales: 0, revenue: 0, adSales: 0, adRevenue: 0, spend: 0, fbaAvailable: 0, fbaTotal: 0 };
+    group.adSales += Number(row.adSales || 0); group.adRevenue += Number(row.adRevenue || 0); group.spend += Number(row.adSpend || 0);
+    const identity = row.asin || row.msku || row.sku || row.key;
+    if (!group.products.has(identity)) {
+      group.products.add(identity); group.sales += Number(row.totalSales || 0); group.revenue += Number(row.totalRevenue || 0);
+      group.fbaAvailable += Number(row.fbaAvailable || 0); group.fbaTotal += Number(row.fbaTotal || 0);
+    }
+    modelGroups.set(model, group);
+  }
+  addDataSheet('机型总览', ['机型', '商品数', '总销量', '总销售额', '广告销量', '广告销售额', '广告花费', 'ACOS', 'ROAS', 'FBA可售', 'FBA总库存'], [...modelGroups.values()].map((row) => [row.model, row.products.size, row.sales, row.revenue, row.adSales, row.adRevenue, row.spend, row.adRevenue ? row.spend / row.adRevenue : 0, row.spend ? row.adRevenue / row.spend : 0, row.fbaAvailable, row.fbaTotal]));
+  addDataSheet('库存预警', ['ASIN', 'MSKU', 'SKU', '品名', 'FBA可售', '日均销量', '可售天数', '在途数量', '预计到货', '风险', '货件编号'], result.rows.filter((row) => ['danger', 'warning', 'noSales'].includes(row.alertLevel)).map((row) => [row.asin, row.msku, row.sku, row.productName, row.fbaAvailable, row.avgDailySales, row.fbaDays, row.fbaInTransit, row.estimatedArrivalDate, row.alertLevel, row.shipmentId]));
+  const restockRows = result.rows.map((row) => {
+    const avg = Number(row.avgDailySales || 0); const days = Number(row.fbaDays || 0); const transitDays = Number(row.transitDays || 7); const transit = Number(row.fbaInTransit || 0);
+    const safety = Math.ceil(avg * transitDays * 1.5);
+    const action = days <= 15 && avg > 0 ? '紧急补货' : days <= 30 && avg > 0 ? '建议补货' : days <= 60 && avg > 0 ? '可补货' : '无需补货';
+    const suggested = action === '紧急补货' ? Math.ceil(avg * 30 - transit) : action === '建议补货' ? Math.ceil(avg * transitDays * 1.5 - transit) : action === '可补货' ? Math.ceil(avg * transitDays - transit) : 0;
+    return { row, safety, action, suggested: Math.max(0, suggested) };
+  }).filter(({ action, suggested }) => suggested > 0 || action !== '无需补货');
+  addDataSheet('补货建议', ['ASIN', 'MSKU', 'SKU', '品名', '可售天数', '日均销量', '在途数量', '在途天数', '安全库存', '建议补货量', '补货建议', '货运方式', '预计到货'], restockRows.map(({ row, safety, action, suggested }) => [row.asin, row.msku, row.sku, row.productName, row.fbaDays, row.avgDailySales, row.fbaInTransit, row.transitDays, safety, suggested, action, row.shippingMethod, row.estimatedArrivalDate]));
+  addDataSheet('库存周转分析', ['ASIN', 'MSKU', 'SKU', '品名', 'FBA总库存', '日均销量', '可售天数', '半年周转率', '风险'], result.rows.map((row) => [row.asin, row.msku, row.sku, row.productName, row.fbaTotal, row.avgDailySales, row.fbaDays, row.inventoryTurnoverRate, row.alertLevel]));
+  addDataSheet('SKU效率矩阵', ['ASIN', 'MSKU', 'SKU', '品名', '效率评分', '等级', '总销量', '估算利润', '广告花费', '可售天数', '风险'], result.rows.map((row) => {
+    const profit = Number(row.totalRevenue || 0) - Number(row.adSpend || 0) - Number(row.adSales || 0) * 5;
+    const turnover = Number(row.fbaDays || 0) > 0 ? 365 / Number(row.fbaDays) : 0;
+    const score = (Number(row.totalSales || 0) * 0.3 + Math.max(0, profit) * 0.5 + Math.min(turnover, 10) * 0.2) / 100;
+    return [row.asin, row.msku, row.sku, row.productName, Number(score.toFixed(2)), score >= 8 ? 'S' : score >= 5 ? 'A' : score >= 3 ? 'B' : 'C', row.totalSales, Number(profit.toFixed(2)), row.adSpend, row.fbaDays, row.alertLevel];
+  }));
+  addDataSheet('广告效率分析', ['ASIN', 'MSKU', 'SKU', '品名', '效率评分', '评级', '广告花费', '广告销售额', 'ACOS', 'ROAS', 'CTR', 'CPC'], result.rows.filter((row) => Number(row.adSpend || 0) > 0).map((row) => {
+    const acos = Number(row.adRevenue || 0) > 0 ? Number(row.adSpend || 0) / Number(row.adRevenue) : 0;
+    const roas = Number(row.adSpend || 0) > 0 ? Number(row.adRevenue || 0) / Number(row.adSpend) : 0;
+    const score = acos > 0 ? 50 / acos * 0.4 + Number(row.adCTR || 0) * 100 * 0.003 + Math.min(roas, 10) * 0.6 : 0;
+    return [row.asin, row.msku, row.sku, row.productName, Number(score.toFixed(2)), score >= 8 ? '优秀' : score >= 5 ? '良好' : score >= 3 ? '一般' : '差', row.adSpend, row.adRevenue, acos, roas, row.adCTR, row.adCPC];
+  }));
+  addDataSheet('产品分析列表', ['ASIN', 'MSKU', 'SKU', '品名', '销量', '销售额', 'FBA可售', 'FBA总库存', '广告销量', '广告销售额', '广告花费', '可售天数', '预警'], result.rows.map((row) => [row.asin, row.msku, row.sku, row.productName, row.totalSales, row.totalRevenue, row.fbaAvailable, row.fbaTotal, row.adSales, row.adRevenue, row.adSpend, row.fbaDays, row.alertLevel]));
   return wb.xlsx.writeFile(exportPath).then(() => exportPath);
 }
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Card, Row, Col, Statistic, Tag, Select, Switch, Button, Table, Space,
   Typography, Alert, Upload, message, Tooltip, Segmented,
@@ -136,10 +136,17 @@ export const DaypartingV33Panel: React.FC = () => {
   const [discount, setDiscount] = useState<number>(1.0);
   const [sundayEnabled, setSundayEnabled] = useState<boolean>(true);
   const [onlyUpPrefix, setOnlyUpPrefix] = useState<boolean>(true);
-  const [hourlyPerf, setHourlyPerf] = useState<Record<number, HourlyPerf> | null>(null);
+  const [csvAggregates, setCsvAggregates] = useState<{
+    all: Record<number, HourlyPerf>;
+    up: Record<number, HourlyPerf>;
+    allMatched: number;
+    upMatched: number;
+  } | null>(null);
   const [csvName, setCsvName] = useState<string>('');
 
   const tierObj = V33_TIERS.find((t) => t.idx === selectedTier) ?? V33_TIERS[2];
+  const hourlyPerf = csvAggregates ? (onlyUpPrefix ? csvAggregates.up : csvAggregates.all) : null;
+  const csvMatchedRows = csvAggregates ? (onlyUpPrefix ? csvAggregates.upMatched : csvAggregates.allMatched) : 0;
 
   const matrixRows = useMemo(() => {
     return WEEK_ROWS.map((dayName, dayIdx) => {
@@ -175,26 +182,41 @@ export const DaypartingV33Panel: React.FC = () => {
         message.warning('CSV 行数不足');
         return;
       }
-      const map: Record<number, HourlyPerf> = {};
-      for (let h = 0; h < 24; h++) map[h] = { impr: 0, clk: 0, spd: 0, ord: 0, sal: 0 };
-      let matched = 0;
+      const createEmptyHourly = (): Record<number, HourlyPerf> => {
+        const map: Record<number, HourlyPerf> = {};
+        for (let h = 0; h < 24; h++) map[h] = { impr: 0, clk: 0, spd: 0, ord: 0, sal: 0 };
+        return map;
+      };
+      const all = createEmptyHourly();
+      const up = createEmptyHourly();
+      let allMatched = 0;
+      let upMatched = 0;
       for (let i = 1; i < lines.length; i++) {
         const r = parseCsvLine(lines[i]);
         if (r.length < 22) continue;
-        const camp = r[5] || '';
-        if (onlyUpPrefix && !camp.startsWith('UP-')) continue;
         const hr = parseInt((r[2] || '0').split(':')[0], 10);
         if (Number.isNaN(hr) || hr < 0 || hr > 23) continue;
-        map[hr].impr += parseInt(r[13] || '0', 10) || 0;
-        map[hr].clk += parseInt(r[14] || '0', 10) || 0;
-        map[hr].spd += parseFloat((r[16] || '0').replace(/[$,]/g, '')) || 0;
-        map[hr].ord += parseInt(r[18] || '0', 10) || 0;
-        map[hr].sal += parseFloat((r[21] || '0').replace(/[$,]/g, '')) || 0;
-        matched++;
+        const values = {
+          impr: parseInt(r[13] || '0', 10) || 0,
+          clk: parseInt(r[14] || '0', 10) || 0,
+          spd: parseFloat((r[16] || '0').replace(/[$,]/g, '')) || 0,
+          ord: parseInt(r[18] || '0', 10) || 0,
+          sal: parseFloat((r[21] || '0').replace(/[$,]/g, '')) || 0,
+        };
+        for (const key of Object.keys(values) as Array<keyof HourlyPerf>) {
+          all[hr][key] += values[key];
+        }
+        allMatched++;
+        if ((r[5] || '').startsWith('UP-')) {
+          for (const key of Object.keys(values) as Array<keyof HourlyPerf>) {
+            up[hr][key] += values[key];
+          }
+          upMatched++;
+        }
       }
-      setHourlyPerf(map);
       setCsvName(file.name);
-      message.success(`已解析 ${file.name}（匹配 ${matched} 条小时记录）`);
+      setCsvAggregates({ all, up, allMatched, upMatched });
+      message.success(`已解析 ${file.name}（识别 ${allMatched} 条小时记录）`);
     };
     reader.readAsText(file, 'utf-8');
     return false;
@@ -229,6 +251,54 @@ export const DaypartingV33Panel: React.FC = () => {
       };
     });
   }, [hourlyPerf]);
+
+  useEffect(() => {
+    const currentDimensions = V33_DIMENSIONS.map((d) => ({
+      name: d.label,
+      hours: d.hours,
+      baseMultiplier: round2((selectedTier === 6 ? d.t6Base : d.t3Base * tierObj.prop) * discount),
+    }));
+    const context = {
+      source: csvName ? '本地解析的 Amazon Sponsored Products 分时 CSV 汇总' : 'v33 内置倍率参数，尚无 CSV 实测数据',
+      dateRange: '未从 CSV 汇总中提取日期，不能据此判断覆盖天数',
+      timezone: '未确认；hour 按源 CSV 的小时字段处理，不推断为美西或北京时区',
+      metricDefinitions: { cpc: 'spend / clicks', cvrPct: 'orders / clicks × 100', roas: 'sales / spend' },
+      csvMatchedRows,
+      filter: onlyUpPrefix ? '仅包含广告活动名称以 UP- 开头的行' : '包含全部广告活动行',
+      selectedTier: { number: selectedTier, name: tierObj.name, coefficient: tierObj.prop },
+      discount,
+      sundayMultiplierEnabled: sundayEnabled,
+      dimensions: currentDimensions,
+      dimensionPerformance: hourlyPerf ? dimPerfRows.map((row) => ({
+        period: row.label,
+        clicks: row.clk,
+        spend: round2(row.spd),
+        spendSharePct: round2(row.spdShare),
+        cpc: round2(row.cpc),
+        orders: row.ord,
+        cvrPct: round2(row.cvr),
+        sales: round2(row.sal),
+        roas: round2(row.roas),
+      })) : [],
+      hourlyPerformance: hourlyPerf ? Object.entries(hourlyPerf).map(([hour, perf]) => ({
+        hour: Number(hour),
+        impressions: perf.impr,
+        clicks: perf.clk,
+        spend: round2(perf.spd),
+        orders: perf.ord,
+        sales: round2(perf.sal),
+      })) : [],
+    };
+
+    window.dispatchEvent(new CustomEvent('discover-amzn:ai-context', {
+      detail: {
+        moduleKey: 'dayparting',
+        context: JSON.stringify(context),
+        sourceLabel: csvName ? `${csvName} · ${csvMatchedRows} 条` : 'v33 倍率参数',
+        hasUploadedData: Boolean(csvName),
+      },
+    }));
+  }, [csvName, csvMatchedRows, onlyUpPrefix, selectedTier, tierObj.name, tierObj.prop, discount, sundayEnabled, hourlyPerf, dimPerfRows]);
 
   const matrixColumns = useMemo(() => {
     const cols: Array<Record<string, unknown>> = [

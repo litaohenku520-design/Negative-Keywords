@@ -9,7 +9,7 @@ import {
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import { loadConfig, previewFileHeaders, saveConfig, saveUploadedFile, scanReportFiles } from './engines/file-io.mjs';
+import { loadConfig, previewFileHeaders, saveConfig, saveUploadedFile, scanReportFiles, STORE_ID } from './engines/file-io.mjs';
 import { analyzeNegKeywords, getRulesSummary } from './engines/neg-keyword-engine.mjs';
 import { loadRoasPresets, runRoasMerge } from './engines/roas-merge-engine.mjs';
 import { analyzeInventorySales, clearInventorySalesResult, loadInventorySalesResult } from './engines/inventory-sales-engine.mjs';
@@ -21,7 +21,7 @@ const APP_URI = 'ui://upbestks-erp-workbench/app.html';
 const APP_HTML_PATH = path.join(__dirname, 'dist', 'app.html');
 
 function buildStatePayload(initialTab = 'neg') {
-  const config = loadConfig();
+  const config = { ...loadConfig(), currentStore: STORE_ID };
   const scanned = scanReportFiles();
   const rulesSummary = getRulesSummary('', 40);
   const roasPresets = loadRoasPresets();
@@ -258,7 +258,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     }
 
     if (name === 'workbench_get_state') {
-      const config = loadConfig();
+      const config = { ...loadConfig(), currentStore: STORE_ID };
       const scanned = scanReportFiles(args.extraDirs || []);
       const payload = {
         config,
