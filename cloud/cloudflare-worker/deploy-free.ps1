@@ -82,6 +82,7 @@ try {
     }
 
     $settings = [ordered]@{
+        DISCOVER_CLOUD_PROVIDER = 'http'
         DISCOVER_CLOUD_URL = $cloudUrl
         DISCOVER_CLOUD_TOKEN = $syncToken
         DISCOVER_CLOUD_SYNC_INTERVAL = '300'
@@ -115,4 +116,5 @@ finally {
     $syncToken = $null
     $previousApiToken = $null
 }
+
 

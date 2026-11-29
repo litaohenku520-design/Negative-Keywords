@@ -36,5 +36,6 @@ Worker 兼容 `shell/cloud_sync.py` 的接口：
 - `GET /api/v1/stores/{store}/modules/{module}/files/{path}`
 - `PUT /api/v1/stores/{store}/modules/{module}/files/{path}`
 
-Google Drive 中的 `Discover amzn 数据备份` 文件夹用于保存人工/阶段性完整快照；它不是实时同步端。GitHub 保存代码，不保存 `.env`、令牌或店铺经营数据。
+如果要把实时同步数据直接存进 Google Drive，可改用 [../google-apps-script/](../google-apps-script/README.md) 中的 Apps Script 后端。Google Drive 的 Discover amzn 数据备份文件夹继续保存人工/阶段性 ZIP 快照。GitHub 保存代码，不保存 .env、令牌或店铺经营数据。
+
 

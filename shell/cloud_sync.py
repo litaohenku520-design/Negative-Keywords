@@ -1,6 +1,7 @@
 """Conflict-safe file synchronization between Discover amzn and its cloud store."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -176,6 +177,11 @@ class CloudSyncWorker:
     def __init__(self, get_store_state: Callable[[], dict]):
         self.base_url = os.environ.get("DISCOVER_CLOUD_URL", "").strip().rstrip("/")
         self.token = os.environ.get("DISCOVER_CLOUD_TOKEN", "").strip()
+        self.provider = os.environ.get("DISCOVER_CLOUD_PROVIDER", "http").strip().lower()
+        self._state_namespace = (
+            hashlib.sha256(f"{self.provider}:{self.base_url}".encode("utf-8")).hexdigest()[:16]
+            if self.provider == "google-apps-script" else ""
+        )
         self.interval = max(30, int(os.environ.get("DISCOVER_CLOUD_SYNC_INTERVAL", "300") or 300))
         self.get_store_state = get_store_state
         self._stop = threading.Event()
@@ -239,6 +245,9 @@ class CloudSyncWorker:
         version: str | None = None,
         content_sha256: str | None = None,
     ):
+        if self.provider == "google-apps-script":
+            return self._request_google_apps_script(method, url, body, version, content_sha256)
+
         headers = {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}
         if body is not None:
             headers["Content-Type"] = "application/octet-stream"
@@ -254,11 +263,55 @@ class CloudSyncWorker:
             detail = exc.read(2048).decode("utf-8", errors="replace")
             raise RuntimeError(f"云端返回 HTTP {exc.code}: {detail}") from exc
 
+    def _request_google_apps_script(
+        self,
+        method: str,
+        url: str,
+        body: bytes | None,
+        version: str | None,
+        content_sha256: str | None,
+    ):
+        """Apps Script only accepts doGet/doPost; send the existing API operation as JSON POST."""
+        api_path = urllib.parse.urlsplit(url).path
+        payload: dict = {"method": method.upper(), "path": api_path, "token": self.token}
+        if body is not None:
+            payload["bodyBase64"] = base64.b64encode(body).decode("ascii")
+            payload["expectedVersion"] = version or "0"
+            payload["contentSha256"] = content_sha256 or ""
+        request = urllib.request.Request(
+            self.base_url,
+            data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=45) as response:
+                raw = response.read()
+        except urllib.error.HTTPError as exc:
+            detail = exc.read(2048).decode("utf-8", errors="replace")
+            raise RuntimeError(f"Google Drive 返回 HTTP {exc.code}: {detail}") from exc
+        try:
+            parsed = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise RuntimeError("Google Drive 后端没有返回有效 JSON；请确认 Web App 部署为“任何人可访问”") from exc
+        status = int(parsed.get("status", 200))
+        if status >= 400:
+            detail = str(parsed.get("error") or "Google Drive 请求失败")
+            raise RuntimeError(f"云端返回 HTTP {status}: {detail[:300]}")
+        if method.upper() == "GET" and "bodyBase64" in parsed:
+            try:
+                content = base64.b64decode(parsed["bodyBase64"], validate=True)
+            except (ValueError, TypeError) as exc:
+                raise RuntimeError("Google Drive 返回的文件内容编码无效") from exc
+            return status, {"x-discover-version": str(parsed.get("version") or "")}, content
+        return status, {}, raw
+
     def _base_path(self, store_id: str, module: str) -> str:
-        return (
-            f"{self.base_url}/api/v1/stores/{urllib.parse.quote(store_id, safe='')}"
+        path = (
+            f"/api/v1/stores/{urllib.parse.quote(store_id, safe='')}"
             f"/modules/{urllib.parse.quote(module, safe='')}/files"
         )
+        return path if self.provider == "google-apps-script" else f"{self.base_url}{path}"
 
     def _manifest(self, store_id: str, module: str) -> dict[str, dict]:
         _, _, raw = self._request("GET", self._base_path(store_id, module))
@@ -266,7 +319,8 @@ class CloudSyncWorker:
         return {item["path"]: item for item in parsed.get("files", []) if isinstance(item, dict) and isinstance(item.get("path"), str)}
 
     def _store_manifests(self, store_id: str) -> dict[str, dict[str, dict]] | None:
-        url = f"{self.base_url}/api/v1/stores/{urllib.parse.quote(store_id, safe='')}/manifest"
+        path = f"/api/v1/stores/{urllib.parse.quote(store_id, safe='')}/manifest"
+        url = path if self.provider == "google-apps-script" else f"{self.base_url}{path}"
         try:
             _, _, raw = self._request("GET", url)
         except RuntimeError as exc:
@@ -286,7 +340,9 @@ class CloudSyncWorker:
         return result
 
     def _remote_stores(self) -> set[str]:
-        _, _, raw = self._request("GET", f"{self.base_url}/api/v1/stores")
+        path = "/api/v1/stores"
+        url = path if self.provider == "google-apps-script" else f"{self.base_url}{path}"
+        _, _, raw = self._request("GET", url)
         parsed = json.loads(raw.decode("utf-8"))
         return {_safe_id(value) for value in parsed.get("stores", []) if isinstance(value, str)}
 
@@ -377,7 +433,7 @@ class CloudSyncWorker:
                         remote_files = self._manifest(store_id, module)
                     else:
                         remote_files = remote_manifests.get(module, {})
-                    state_prefix = f"{store_id}/{module}/"
+                    state_prefix = f"{self._state_namespace + '/' if self._state_namespace else ''}{store_id}/{module}/"
                     all_paths = set(local_files) | set(remote_files)
                     for relative in sorted(all_paths):
                         local_path = local_files.get(relative)
@@ -480,3 +536,4 @@ class CloudSyncWorker:
                     raise ValueError("无效的本地同步文件路径")
                 return candidate
         raise ValueError("找不到本地同步目录映射")
+
