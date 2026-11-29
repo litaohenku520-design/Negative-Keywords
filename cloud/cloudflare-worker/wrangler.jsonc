@@ -4,11 +4,16 @@
   "main": "src/index.js",
   "compatibility_date": "2026-11-29",
   "workers_dev": true,
-  "r2_buckets": [
-    { "binding": "DATA", "bucket_name": "discover-amzn-data" }
+  "d1_databases": [
+    {
+      "binding": "DATA",
+      "database_name": "discover-amzn-data",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
   ],
   "vars": {
-    "MAX_FILE_MB": "25",
-    "MAX_TOTAL_GB": "8"
+    "MAX_FILE_MB": "10",
+    "MAX_TOTAL_MB": "400"
   }
 }

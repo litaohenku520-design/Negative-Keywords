@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "db:create": "wrangler d1 create discover-amzn-data --binding DATA --update-config",
+    "db:migrate": "wrangler d1 migrations apply discover-amzn-data --remote",
     "deploy": "wrangler deploy",
     "dev": "wrangler dev"
   },

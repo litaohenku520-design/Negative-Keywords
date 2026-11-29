@@ -1,5 +1,7 @@
 const FILE_PATH_LIMIT = 300;
 const STORE_LIMIT = 500;
+const MAX_MANIFEST_FILES = 8000;
+const CHUNK_BYTES = 1024 * 1024;
 
 function json(value, status = 200, headers = {}) {
   return new Response(JSON.stringify(value), {
@@ -38,93 +40,30 @@ function decodePart(value) {
   return decoded;
 }
 
-function fileKey(store, moduleName, relative) {
+function fileIdentity(store, moduleName, relative) {
   safeSegment(store, 'store');
   safeSegment(moduleName, 'module');
   const parts = relative.split('/').map(decodePart);
   if (!parts.length || parts.length > FILE_PATH_LIMIT) throw new Error('Invalid file path');
-  return `${store}/${moduleName}/${parts.join('/')}`;
+  const path = parts.join('/');
+  const identityBytes = new TextEncoder().encode(`${store}/${moduleName}/${path}`).byteLength;
+  if (identityBytes > 480) throw new Error('File path is too long');
+  return { store, moduleName, path };
 }
 
-function versionOf(object) {
-  return object?.customMetadata?.version || (object?.etag ? `etag:${object.etag}` : '');
+function expectedVersion(request) {
+  return (request.headers.get('if-match') || '').replace(/^"|"$/g, '');
 }
 
-function manifestItem(object, prefix) {
-  return {
-    path: object.key.slice(prefix.length),
-    version: versionOf(object),
-    size: object.size,
-    modifiedAt: object.uploaded?.toISOString?.() || null,
-  };
-}
-
-async function listObjects(bucket, options = {}, maxItems = 10000) {
-  const objects = [];
-  let cursor;
-  do {
-    const page = await bucket.list({ ...options, limit: 1000, cursor, include: ['customMetadata'] });
-    objects.push(...page.objects);
-    if (objects.length > maxItems) throw Object.assign(new Error('Object count limit exceeded'), { status: 507 });
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor);
-  return objects;
-}
-
-async function moduleManifest(bucket, store, moduleName) {
-  safeSegment(store, 'store');
-  safeSegment(moduleName, 'module');
-  const prefix = `${store}/${moduleName}/`;
-  const objects = await listObjects(bucket, { prefix });
-  return objects.map((object) => manifestItem(object, prefix));
-}
-
-async function storeManifest(bucket, store) {
-  safeSegment(store, 'store');
-  const prefix = `${store}/`;
-  const objects = await listObjects(bucket, { prefix });
-  const modules = {};
-  for (const object of objects) {
-    const rest = object.key.slice(prefix.length);
-    const slash = rest.indexOf('/');
-    if (slash < 1) continue;
-    const moduleName = rest.slice(0, slash);
-    if (!/^[A-Za-z0-9_-]{1,80}$/.test(moduleName)) continue;
-    (modules[moduleName] ||= []).push(manifestItem(object, `${prefix}${moduleName}/`));
-  }
-  return modules;
-}
-
-async function bucketUsage(bucket, replacingKey, maxObjects = 10000) {
-  let total = 0;
-  let replacedSize = 0;
-  let objectCount = 0;
-  let cursor;
-  do {
-    const page = await bucket.list({ limit: 1000, cursor });
-    for (const object of page.objects) {
-      objectCount += 1;
-      total += object.size;
-      if (object.key === replacingKey) replacedSize = object.size;
-    }
-    if (objectCount > maxObjects) return { total, replacedSize, objectCount, capped: true };
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor);
-  return { total, replacedSize, objectCount, capped: false };
-}
-
-function sha256Bytes(value) {
-  const hex = value.slice('sha256:'.length);
-  if (!/^[a-f0-9]{64}$/i.test(hex)) return null;
-  const bytes = new Uint8Array(32);
-  for (let index = 0; index < bytes.length; index += 1) {
-    bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
-  }
-  return bytes.buffer;
+function safeVersion(value) {
+  return /^sha256:[a-f0-9]{64}$/i.test(value);
 }
 
 async function readBodyLimited(request, maxBytes) {
-  if (!request.body) return new ArrayBuffer(0);
+  const declaredLength = Number(request.headers.get('content-length') || 0);
+  if (declaredLength > maxBytes) throw Object.assign(new Error('File size limit reached'), { status: 413 });
+  if (!request.body) return new Uint8Array();
+
   const reader = request.body.getReader();
   const chunks = [];
   let total = 0;
@@ -135,42 +74,95 @@ async function readBodyLimited(request, maxBytes) {
       total += value.byteLength;
       if (total > maxBytes) {
         await reader.cancel();
-        throw Object.assign(new Error('Payload exceeds file limit'), { status: 413 });
+        throw Object.assign(new Error('File size limit reached'), { status: 413 });
       }
       chunks.push(value);
     }
   } finally {
     reader.releaseLock();
   }
+
   const body = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) {
     body.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return body.buffer;
+  return body;
+}
+
+async function sha256Version(body) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', body));
+  const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `sha256:${hex}`;
+}
+
+function rowToManifest(row) {
+  return {
+    path: row.path,
+    version: row.version,
+    size: Number(row.size),
+    modifiedAt: row.modified_at,
+  };
+}
+
+async function listStoreFiles(db, store, moduleName = null) {
+  const statement = moduleName
+    ? db.prepare(`
+        SELECT module, path, version, size, modified_at
+        FROM sync_files
+        WHERE store = ? AND module = ?
+        ORDER BY path
+        LIMIT ?
+      `).bind(store, moduleName, MAX_MANIFEST_FILES + 1)
+    : db.prepare(`
+        SELECT module, path, version, size, modified_at
+        FROM sync_files
+        WHERE store = ?
+        ORDER BY module, path
+        LIMIT ?
+      `).bind(store, MAX_MANIFEST_FILES + 1);
+  const result = await statement.all();
+  if ((result.results || []).length > MAX_MANIFEST_FILES) {
+    throw Object.assign(new Error('Manifest is too large; reduce the number of synced files'), { status: 507 });
+  }
+  return result.results || [];
+}
+
+async function storeManifest(db, store) {
+  safeSegment(store, 'store');
+  const rows = await listStoreFiles(db, store);
+  const modules = {};
+  for (const row of rows) {
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(row.module)) continue;
+    (modules[row.module] ||= []).push(rowToManifest(row));
+  }
+  return modules;
+}
+
+function errorResponse(error) {
+  if (error?.status) return json({ error: error.message }, error.status);
+  const message = String(error?.message || '');
+  if (/free tier|daily limit|database is full|SQLITE_FULL|storage limit/i.test(message)) {
+    return json({ error: 'Cloudflare D1 free storage or daily quota is full; data was not overwritten. Check the D1 usage dashboard.' }, 507);
+  }
+  return json({ error: 'Storage backend unavailable' }, 503);
 }
 
 async function handle(request, env) {
   const url = new URL(request.url);
   if (request.method === 'GET' && url.pathname === '/healthz') {
-    return json({ status: 'ok', service: 'discover-amzn-storage' });
+    return json({ status: 'ok', service: 'discover-amzn-storage', database: 'd1-free' });
   }
   if (!authorized(request, env.DISCOVER_STORAGE_TOKEN)) return json({ error: 'Unauthorized' }, 401);
 
   if (request.method === 'GET' && url.pathname === '/api/v1/stores') {
-    const prefixes = new Set();
-    let cursor;
-    do {
-      const page = await env.DATA.list({ delimiter: '/', limit: 1000, cursor });
-      for (const prefix of page.delimitedPrefixes || []) {
-        const store = prefix.slice(0, -1);
-        if (/^[A-Za-z0-9_-]{1,80}$/.test(store)) prefixes.add(store);
-      }
-      if (prefixes.size > STORE_LIMIT) return json({ error: 'Store count limit exceeded' }, 507);
-      cursor = page.truncated ? page.cursor : undefined;
-    } while (cursor);
-    return json({ stores: [...prefixes].sort() });
+    const result = await env.DATA.prepare(`
+      SELECT DISTINCT store FROM sync_files ORDER BY store LIMIT ?
+    `).bind(STORE_LIMIT + 1).all();
+    const stores = (result.results || []).map((row) => row.store).filter((value) => /^[A-Za-z0-9_-]{1,80}$/.test(value));
+    if (stores.length > STORE_LIMIT) return json({ error: 'Store count limit exceeded' }, 507);
+    return json({ stores });
   }
 
   const aggregate = url.pathname.match(/^\/api\/v1\/stores\/([^/]+)\/manifest$/);
@@ -178,12 +170,13 @@ async function handle(request, env) {
     try {
       return json({ modules: await storeManifest(env.DATA, decodeURIComponent(aggregate[1])) });
     } catch (error) {
-      return json({ error: error.status === 507 ? error.message : 'Invalid store' }, error.status || 400);
+      return errorResponse(error.status ? error : Object.assign(error, { status: 400 }));
     }
   }
 
   const route = url.pathname.match(/^\/api\/v1\/stores\/([^/]+)\/modules\/([^/]+)\/files(?:\/(.*))?$/);
   if (!route) return json({ error: 'Not found' }, 404);
+
   let store;
   let moduleName;
   try {
@@ -196,65 +189,155 @@ async function handle(request, env) {
   }
 
   if (request.method === 'GET' && !route[3]) {
-    try { return json({ files: await moduleManifest(env.DATA, store, moduleName) }); }
-    catch (error) { return json({ error: error.status === 507 ? error.message : 'Invalid path' }, error.status || 400); }
+    try {
+      const rows = await listStoreFiles(env.DATA, store, moduleName);
+      return json({ files: rows.map(rowToManifest) });
+    } catch (error) {
+      return errorResponse(error);
+    }
   }
 
-  let key;
+  let identity;
   if (route[3]) {
-    try { key = fileKey(store, moduleName, route[3].split('/').join('/')); }
-    catch { return json({ error: 'Invalid file path' }, 400); }
+    try {
+      identity = fileIdentity(store, moduleName, route[3]);
+    } catch {
+      return json({ error: 'Invalid file path' }, 400);
+    }
   }
 
-  if (request.method === 'GET' && key) {
-    const object = await env.DATA.get(key);
-    if (!object) return json({ error: 'File not found' }, 404);
-    return new Response(object.body, {
+  if (request.method === 'GET' && identity) {
+    const file = await env.DATA.prepare(`
+      SELECT version, size, content_type, chunk_count
+      FROM sync_files WHERE store = ? AND module = ? AND path = ?
+    `).bind(identity.store, identity.moduleName, identity.path).first();
+    if (!file) return json({ error: 'File not found' }, 404);
+
+    let chunkNumber = 0;
+    const stream = new ReadableStream({
+      async pull(controller) {
+        if (chunkNumber >= Number(file.chunk_count)) {
+          controller.close();
+          return;
+        }
+        try {
+          const row = await env.DATA.prepare(`
+            SELECT body FROM sync_file_chunks
+            WHERE store = ? AND module = ? AND path = ? AND chunk_number = ?
+          `).bind(identity.store, identity.moduleName, identity.path, chunkNumber).first();
+          if (!row) throw new Error('Stored file chunk is missing');
+          const bytes = Array.isArray(row.body) ? Uint8Array.from(row.body) : new Uint8Array(row.body);
+          controller.enqueue(bytes);
+          chunkNumber += 1;
+        } catch (error) {
+          controller.error(error);
+        }
+      },
+    });
+
+    return new Response(stream, {
       status: 200,
       headers: {
-        'content-type': object.httpMetadata?.contentType || 'application/octet-stream',
-        'content-length': String(object.size),
-        'etag': object.httpEtag,
-        'x-discover-version': versionOf(object),
+        'content-type': file.content_type || 'application/octet-stream',
+        'content-length': String(file.size),
+        'etag': JSON.stringify(file.version),
+        'x-discover-version': file.version,
         'cache-control': 'no-store',
         'x-content-type-options': 'nosniff',
       },
     });
   }
 
-  if (request.method === 'PUT' && key) {
-    const length = Number(request.headers.get('content-length') || 0);
-    const maxFileBytes = Math.min(25, Number(env.MAX_FILE_MB) || 25) * 1024 * 1024;
-    if (length > maxFileBytes) return json({ error: `File exceeds ${Math.floor(maxFileBytes / 1024 / 1024)} MB limit` }, 413);
-    const expected = (request.headers.get('if-match') || '').replace(/^"|"$/g, '');
+  if (request.method === 'PUT' && identity) {
+    const maxFileBytes = Math.min(10, Number(env.MAX_FILE_MB) || 10) * 1024 * 1024;
+    const maxTotalBytes = Math.min(400, Number(env.MAX_TOTAL_MB) || 400) * 1024 * 1024;
+    const expected = expectedVersion(request);
     if (!expected) return json({ error: 'If-Match required' }, 428);
-    const current = await env.DATA.head(key);
-    const currentVersion = current ? versionOf(current) : '0';
-    if (currentVersion !== expected) return json({ error: 'Version conflict', currentVersion }, 409);
+
     const claimedVersion = request.headers.get('x-discover-content-sha256') || '';
-    const checksum = sha256Bytes(claimedVersion);
-    if (!checksum) return json({ error: 'A valid X-Discover-Content-SHA256 header is required' }, 400);
+    if (!safeVersion(claimedVersion)) return json({ error: 'A valid X-Discover-Content-SHA256 header is required' }, 400);
+
+    const current = await env.DATA.prepare(`
+      SELECT version, size FROM sync_files WHERE store = ? AND module = ? AND path = ?
+    `).bind(identity.store, identity.moduleName, identity.path).first();
+    const currentVersion = current?.version || '0';
+    if (currentVersion === claimedVersion) {
+      return json({ path: route[3], version: claimedVersion, size: Number(current.size) });
+    }
+    if (currentVersion !== expected) return json({ error: 'Version conflict', currentVersion }, 409);
+
     let body;
     try {
       body = await readBodyLimited(request, maxFileBytes);
     } catch (error) {
-      if (error.status === 413) return json({ error: `File exceeds ${Math.floor(maxFileBytes / 1024 / 1024)} MB limit` }, 413);
-      throw error;
+      return errorResponse(error);
     }
-    const maxTotalBytes = Math.min(8, Number(env.MAX_TOTAL_GB) || 8) * 1024 * 1024 * 1024;
-    const usage = await bucketUsage(env.DATA, key);
-    if (usage.capped || usage.total - usage.replacedSize + body.byteLength > maxTotalBytes) {
-      return json({ error: `Dedicated bucket limit reached (${Math.floor(maxTotalBytes / 1024 / 1024 / 1024)} GB)` }, 507);
+    if (await sha256Version(body) !== claimedVersion) {
+      return json({ error: 'Payload checksum does not match X-Discover-Content-SHA256' }, 422);
     }
-    const onlyIf = current ? { etagMatches: current.etag } : { etagDoesNotMatch: '*' };
-    const object = await env.DATA.put(key, body, {
-      onlyIf,
-      sha256: checksum,
-      customMetadata: { version: claimedVersion },
-      httpMetadata: { contentType: request.headers.get('content-type') || 'application/octet-stream' },
-    });
-    if (!object) return json({ error: 'Version conflict', currentVersion: versionOf(await env.DATA.head(key)) || '0' }, 409);
-    return json({ path: route[3], version: claimedVersion, size: body.byteLength }, 200, { etag: object.httpEtag });
+
+    const usage = await env.DATA.prepare('SELECT COALESCE(SUM(size), 0) AS total FROM sync_files').first();
+    const nextTotal = Number(usage?.total || 0) - Number(current?.size || 0) + body.byteLength;
+    if (nextTotal > maxTotalBytes) {
+      return json({ error: 'Dedicated free database limit reached (400 MB)' }, 507);
+    }
+
+    const chunkCount = Math.ceil(body.byteLength / CHUNK_BYTES);
+    const modifiedAt = new Date().toISOString();
+    const contentType = request.headers.get('content-type') || 'application/octet-stream';
+    const statements = [
+      env.DATA.prepare(`
+        INSERT INTO sync_files (store, module, path, version, size, content_type, modified_at, chunk_count)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(store, module, path) DO UPDATE SET
+          version = excluded.version,
+          size = excluded.size,
+          content_type = excluded.content_type,
+          modified_at = excluded.modified_at,
+          chunk_count = excluded.chunk_count
+        WHERE sync_files.version = ?
+      `).bind(
+        identity.store, identity.moduleName, identity.path, claimedVersion,
+        body.byteLength, contentType, modifiedAt, chunkCount, expected,
+      ),
+      env.DATA.prepare(`
+        DELETE FROM sync_file_chunks
+        WHERE store = ? AND module = ? AND path = ?
+          AND EXISTS (
+            SELECT 1 FROM sync_files
+            WHERE store = ? AND module = ? AND path = ? AND version = ?
+          )
+      `).bind(
+        identity.store, identity.moduleName, identity.path,
+        identity.store, identity.moduleName, identity.path, claimedVersion,
+      ),
+    ];
+
+    for (let chunkNumber = 0; chunkNumber < chunkCount; chunkNumber += 1) {
+      const start = chunkNumber * CHUNK_BYTES;
+      const part = body.subarray(start, Math.min(start + CHUNK_BYTES, body.byteLength));
+      statements.push(env.DATA.prepare(`
+        INSERT INTO sync_file_chunks (store, module, path, chunk_number, body)
+        SELECT ?, ?, ?, ?, ?
+        WHERE EXISTS (
+          SELECT 1 FROM sync_files
+          WHERE store = ? AND module = ? AND path = ? AND version = ?
+        )
+      `).bind(
+        identity.store, identity.moduleName, identity.path, chunkNumber, part,
+        identity.store, identity.moduleName, identity.path, claimedVersion,
+      ));
+    }
+
+    const results = await env.DATA.batch(statements);
+    const changed = Number(results[0]?.meta?.changes || 0);
+    if (!changed) {
+      const latest = await env.DATA.prepare(`
+        SELECT version FROM sync_files WHERE store = ? AND module = ? AND path = ?
+      `).bind(identity.store, identity.moduleName, identity.path).first();
+      return json({ error: 'Version conflict', currentVersion: latest?.version || '0' }, 409);
+    }
+    return json({ path: route[3], version: claimedVersion, size: body.byteLength });
   }
 
   return json({ error: 'Method not allowed' }, 405, { allow: 'GET, PUT' });
@@ -265,7 +348,7 @@ export default {
     try {
       return await handle(request, env);
     } catch (error) {
-      return json({ error: 'Internal server error' }, 500);
+      return errorResponse(error);
     }
   },
 };

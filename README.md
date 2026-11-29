@@ -21,7 +21,7 @@
 - ROAS 上传目录和 Excel 导出目录不纳入 Git，避免把原始广告数据推送到仓库。
 
 ## 云端数据同步
-- 免费额度部署优先使用 [`cloud/cloudflare-worker/`](cloud/cloudflare-worker/README.md)：Workers Free 提供 API，R2 Standard 保存数据，不需要 VPS 或自有域名。专用桶上限为 8 GB，单文件上限 25 MB。R2 需要先开通订阅；Cloudflare 可能要求账单资料或付款方式，超出免费额度会按用量收费。
+- 免费部署使用 [`cloud/cloudflare-worker/`](cloud/cloudflare-worker/README.md)：Cloudflare Workers Free + D1 Free 承载同步 API 和数据，不使用 R2 或付费 VPS。单文件上限 10 MB、同步数据上限 400 MB；免费日额度达到上限时请求会停止，不会自动转入付费计划。
 - 如需自有 Linux 服务器，可用 [`cloud/storage-server/`](cloud/storage-server/README.md) 中的 Docker Compose 服务、TLS 反向代理和持久数据卷。
 - Discover amzn 使用 `shell/cloud_sync.py` 按店铺、模块同步本地 JSON、Excel、CSV 与配置，后台默认每 5 分钟同步一次，也可在侧边栏立即同步。每个文件使用 SHA-256 版本和并发检查；遇到两端同时修改时保留原文件并报告冲突，不自动覆盖；删除不会传播。
 - 广告侦察 Excel 生成脚本位于 `tools/ad-scout/server/generate_ad_report.py`，依赖安装清单为 `requirements-report.txt`；脚本从当前店铺数据目录读取广告与销售源文件，并将 JSON/Excel 结果写回该店铺目录。
