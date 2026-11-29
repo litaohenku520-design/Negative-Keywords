@@ -1,7 +1,7 @@
 import { App } from '@modelcontextprotocol/ext-apps';
 import { TOOLS_METADATA } from './default_data.js';
 
-const app = new App({ name: '西柚洞察·全维亚马逊跨境情报总台', version: '3.0.0' }, {});
+const app = new App({ name: '西柚洞察·全维亚马逊跨境情报总台', version: '3.1.0' }, {});
 
 // Formatters
 const fmtNum = (n) => (n == null || !Number.isFinite(Number(n)) ? '—' : Number(n).toLocaleString());
@@ -68,6 +68,13 @@ let state = {
   activeAsin: '',
   data: null,
   asinQueryError: null,
+  asinSupplement: null,
+  monthlyKeywordData: null,
+  officialSupplementAsin: '',
+  officialSupplementRecord: null,
+  supplementLoading: false,
+  supplementSaving: false,
+  supplementError: '',
   asinSubTab: 'parent', // 'parent' | 'research' | 'overview' | 'matrix62' | 'traffic' | 'trends' | 'keywords' | 'variations' | 'ads'
   parentKeywordTrend: null,
   parentKeywordTrendTerm: '',
@@ -75,6 +82,8 @@ let state = {
   manifestFilterCategory: 'ALL',
   inspectingToolName: null,
   kwSearchQuery: '',
+  keywordPage: 1,
+  keywordPageSize: 100,
   cogs: 0,
   shippingCost: 0,
 
@@ -169,6 +178,7 @@ async function trigger62AsinDeepDive(asin, country = state.country) {
   state.country = country;
   state.asinSubTab = 'parent';
   state.data = null;
+  state.monthlyKeywordData = null;
   state.asinQueryError = null;
   state.parentKeywordTrend = null;
   state.parentKeywordTrendTerm = '';
@@ -191,6 +201,11 @@ async function trigger62AsinDeepDive(asin, country = state.country) {
     }
     if (res?.structuredContent?.data) {
       state.data = res.structuredContent.data;
+      state.asinSupplement = res.structuredContent.supplement || null;
+      state.officialSupplementAsin = cleanAsin;
+      state.officialSupplementRecord = res.structuredContent.supplement || null;
+      state.supplementError = '';
+      state.keywordPage = 1;
       if (res.structuredContent.history) state.history = res.structuredContent.history;
       const stats = state.data.pipelineStats || {};
       if (state.data.dataStatus === 'NO_PRODUCT') {
@@ -210,6 +225,118 @@ async function trigger62AsinDeepDive(asin, country = state.country) {
   } finally {
     state.loading = false;
     render();
+  }
+}
+
+async function triggerMonthlyKeywordAnalysis() {
+  if (!state.activeAsin) { showToast('请先查询 ASIN'); return; }
+  const asin = state.activeAsin;
+  const country = state.country;
+  state.loading = true;
+  state.loadingMsg = `正在读取 ${asin} 近三个月完整关键词库…此查询会消耗西柚点数`;
+  render();
+  try {
+    const res = await app.callServerTool({
+      name: 'load_monthly_asin_keywords',
+      arguments: { asin, country, user_task: `查询 ASIN ${asin} 在 ${country} 站点的西柚竞品信息` },
+    });
+    if (res?.isError || res?.structuredContent?.error) throw new Error(res?.structuredContent?.error || res?.content?.[0]?.text || '月度关键词查询失败');
+    const data = res?.structuredContent?.monthlyKeywordData;
+    if (!data) throw new Error('西柚 MCP 未返回月度关键词数据');
+    state.monthlyKeywordData = data;
+    showToast(`已加载 ${fmtNum(data.loadedCount)} 个三个月关键词 · 消耗 ${fmtNum(data.costCredits)} 点`);
+  } catch (err) {
+    showToast(`月度关键词加载失败：${err.message || '查询失败'}`);
+  } finally {
+    state.loading = false;
+    render();
+  }
+}
+
+async function loadOfficialSupplement() {
+  const asin = String(document.getElementById('officialSupplementAsin')?.value || '').trim().toUpperCase();
+  const country = String(document.getElementById('officialSupplementCountry')?.value || state.country).trim().toUpperCase();
+  if (!/^[A-Z0-9]{10}$/.test(asin)) {
+    state.supplementError = '请输入 10 位标准 ASIN。';
+    const error = document.getElementById('supplementError');
+    if (error) { error.textContent = state.supplementError; error.style.display = 'block'; }
+    return;
+  }
+  state.officialSupplementAsin = asin;
+  state.country = country;
+  const globalCountrySelect = document.getElementById('countrySelect');
+  if (globalCountrySelect) globalCountrySelect.value = country;
+  state.supplementLoading = true;
+  state.supplementError = '';
+  const button = document.getElementById('btnLoadAsinSupplement');
+  if (button) { button.disabled = true; button.textContent = '读取中…'; }
+  try {
+    const res = await app.callServerTool({ name: 'manage_asin_supplement', arguments: { action: 'get', asin, country } });
+    if (res?.isError || res?.structuredContent?.error) throw new Error(res?.structuredContent?.error || res?.content?.[0]?.text || '读取补录记录失败');
+    const record = res?.structuredContent?.record || null;
+    state.officialSupplementRecord = record;
+    if (state.activeAsin === asin && state.country === country) state.asinSupplement = record;
+    document.querySelectorAll('.supplement-field').forEach((field) => { field.value = record?.fields?.[field.dataset.field] || ''; });
+    const status = document.getElementById('supplementRecordStatus');
+    if (status) {
+      status.textContent = record ? `已保存 · ${record.updatedAt || ''}` : '尚无补录记录';
+      status.style.color = record ? '#047857' : '#64748b';
+    }
+    const error = document.getElementById('supplementError');
+    if (error) error.style.display = 'none';
+    showToast(record ? `已读取 ${asin} 的补录记录` : `${asin} 暂无补录记录`);
+  } catch (err) {
+    state.supplementError = err.message || '读取补录记录失败';
+    const error = document.getElementById('supplementError');
+    if (error) { error.textContent = state.supplementError; error.style.display = 'block'; }
+  } finally {
+    state.supplementLoading = false;
+    if (button) { button.disabled = false; button.textContent = '读取已存记录'; }
+  }
+}
+
+async function saveOfficialSupplement() {
+  const asin = String(document.getElementById('officialSupplementAsin')?.value || '').trim().toUpperCase();
+  const country = String(document.getElementById('officialSupplementCountry')?.value || state.country).trim().toUpperCase();
+  if (!/^[A-Z0-9]{10}$/.test(asin)) {
+    state.supplementError = '请输入 10 位标准 ASIN。';
+    const error = document.getElementById('supplementError');
+    if (error) { error.textContent = state.supplementError; error.style.display = 'block'; }
+    return;
+  }
+  const fields = {};
+  document.querySelectorAll('.supplement-field').forEach((field) => { fields[field.dataset.field] = field.value; });
+  state.officialSupplementAsin = asin;
+  state.country = country;
+  const globalCountrySelect = document.getElementById('countrySelect');
+  if (globalCountrySelect) globalCountrySelect.value = country;
+  state.supplementSaving = true;
+  const button = document.getElementById('btnSaveAsinSupplement');
+  const status = document.getElementById('supplementRecordStatus');
+  if (button) { button.disabled = true; button.textContent = '保存中…'; }
+  if (status) status.textContent = '正在写入插件后端…';
+  try {
+    const res = await app.callServerTool({ name: 'manage_asin_supplement', arguments: { action: 'save', asin, country, fields } });
+    if (res?.isError || res?.structuredContent?.error) throw new Error(res?.structuredContent?.error || res?.content?.[0]?.text || '保存补录记录失败');
+    const record = res?.structuredContent?.record || null;
+    state.officialSupplementRecord = record;
+    if (state.activeAsin === asin && state.country === country) state.asinSupplement = record;
+    state.supplementError = '';
+    if (status) {
+      status.textContent = record ? `已保存 · ${record.updatedAt || ''}` : '已保存';
+      status.style.color = '#047857';
+    }
+    const error = document.getElementById('supplementError');
+    if (error) error.style.display = 'none';
+    showToast(`已将 ${asin} 补录保存到插件后端`);
+  } catch (err) {
+    state.supplementError = err.message || '保存补录记录失败';
+    if (status) { status.textContent = '保存失败'; status.style.color = '#b91c1c'; }
+    const error = document.getElementById('supplementError');
+    if (error) { error.textContent = state.supplementError; error.style.display = 'block'; }
+  } finally {
+    state.supplementSaving = false;
+    if (button) { button.disabled = false; button.textContent = '保存 ASIN 补录到插件后端'; }
   }
 }
 
@@ -456,6 +583,7 @@ function renderNavbar() {
 function renderMainTabs() {
   const tabs = [
     { id: 'asin', label: '🎯 ASIN 竞品分析', badge: 'MCP 实时查询' },
+    { id: 'official', label: '🌐 西柚官网补录', badge: '在线操作' },
     { id: 'compare', label: '⚔️ 多竞品攻防PK', badge: '词库交集' },
     { id: 'keyword', label: '🔍 关键词与ABA', badge: '大盘拓词' },
     { id: 'category', label: '📈 类目大盘与竞争', badge: '市场体量' },
@@ -497,8 +625,75 @@ function renderMainTabs() {
 // -----------------------------------------------------------------------------
 // Tab 1: ASIN 62-Tool Holographic Penetration Cockpit
 // -----------------------------------------------------------------------------
+function renderOfficialWorkspace() {
+  const asin = state.officialSupplementAsin || state.activeAsin || '';
+  const country = state.country || 'US';
+  const record = state.officialSupplementRecord?.asin === asin && state.officialSupplementRecord?.country === country
+    ? state.officialSupplementRecord
+    : state.asinSupplement?.asin === asin && state.asinSupplement?.country === country ? state.asinSupplement : null;
+  const fields = record?.fields || {};
+  const input = (key, label, placeholder = '') => `<label style="display:grid; gap:5px; font-size:11px; color:#475569;">${escapeHtml(label)}<input class="supplement-field" data-field="${key}" type="text" value="${escapeHtml(fields[key] || '')}" placeholder="${escapeHtml(placeholder)}" style="width:100%; min-width:0; border:1px solid var(--border); border-radius:7px; padding:8px 9px; color:#0f172a; background:#fff;"></label>`;
+  const textarea = (key, label, placeholder = '') => `<label style="display:grid; gap:5px; font-size:11px; color:#475569;">${escapeHtml(label)}<textarea class="supplement-field" data-field="${key}" rows="4" placeholder="${escapeHtml(placeholder)}" style="width:100%; min-width:0; resize:vertical; border:1px solid var(--border); border-radius:7px; padding:8px 9px; color:#0f172a; background:#fff; font:inherit;">${escapeHtml(fields[key] || '')}</textarea></label>`;
+  const siteUrl = 'https://www.xydc.com/';
+
+  return `<div style="padding:18px 20px; display:flex; flex-direction:column; gap:14px;">
+    <section class="panel-card" style="padding:16px 18px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+      <div><div style="font-size:17px; font-weight:850; color:#0f172a;">西柚官网 · ASIN 信息补录</div>
+        <div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">在官网查询或核对商品信息，再把需要补充的字段保存到 Discover amzn 插件后端。手工数据与西柚 MCP 原始结果分开展示。</div></div>
+      <a class="btn btn-primary btn-sm" href="${siteUrl}" target="_blank" rel="noopener noreferrer">在新标签打开西柚官网 ↗</a>
+    </section>
+
+    <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr)); gap:14px; align-items:start;">
+      <section class="panel-card" style="overflow:hidden;">
+        <div style="padding:12px 15px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+          <div><strong style="font-size:13px; color:#0f172a;">西柚洞察官网</strong><div style="font-size:10.5px; color:var(--text-muted); margin-top:2px;">${siteUrl}</div></div>
+          <button type="button" id="btnCopySupplementAsin" class="btn btn-secondary btn-sm">复制 ASIN</button>
+        </div>
+        <iframe title="西柚洞察官网" src="${siteUrl}" loading="lazy" referrerpolicy="no-referrer" style="width:100%; height:640px; display:block; border:0; background:#fff;"></iframe>
+        <div style="padding:9px 12px; border-top:1px solid var(--border); background:#f8fafc; color:var(--text-muted); font-size:10.5px; line-height:1.5;">如果官网要求登录或此窗口没有显示，请使用上方按钮在新标签打开；登录状态由浏览器官网页面管理。</div>
+      </section>
+
+      <section class="panel-card" style="padding:15px; display:flex; flex-direction:column; gap:11px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div><strong style="font-size:13px; color:#0f172a;">人工补录商品字段</strong><div style="font-size:10.5px; color:var(--text-muted); margin-top:3px;">按 ASIN + 站点单独保存，重复保存会更新该记录。</div></div>
+          <span id="supplementRecordStatus" style="font-size:10.5px; color:${record ? '#047857' : '#64748b'};">${record ? `已保存 · ${escapeHtml(record.updatedAt || '')}` : '尚无补录记录'}</span>
+        </div>
+        <div style="display:grid; grid-template-columns:minmax(0,1fr) 112px auto; gap:7px; align-items:end;">
+          <label style="display:grid; gap:5px; font-size:11px; color:#475569;">ASIN<input id="officialSupplementAsin" type="text" value="${escapeHtml(asin)}" placeholder="输入 10 位 ASIN" style="width:100%; min-width:0; border:1px solid var(--border); border-radius:7px; padding:8px 9px; font-family:var(--font-mono); font-weight:700;"></label>
+          <label style="display:grid; gap:5px; font-size:11px; color:#475569;">站点<select id="officialSupplementCountry" style="width:100%; border:1px solid var(--border); border-radius:7px; padding:8px 6px; background:#fff; color:#0f172a;">${['US','CA','UK','DE','FR','IT','ES','JP'].map(code=>`<option value="${code}" ${country===code?'selected':''}>${code}</option>`).join('')}</select></label>
+          <button type="button" id="btnLoadAsinSupplement" class="btn btn-secondary btn-sm" ${state.supplementLoading ? 'disabled' : ''}>读取已存记录</button>
+        </div>
+        <div id="supplementError" role="alert" style="display:${state.supplementError ? 'block' : 'none'}; color:#991b1b; background:#fef2f2; border:1px solid #fecaca; border-radius:7px; padding:8px 10px; font-size:11px;">${escapeHtml(state.supplementError)}</div>
+        <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;">
+          ${input('brand','品牌','官网品牌')}${input('title','商品标题','官网商品标题')}
+          ${input('price','价格','如 42.00')}${input('stars','评分','如 4.8')}
+          ${input('ratings','评价数','如 34484')}${input('bsr','BSR 排名','如 #1')}
+        </div>
+        ${input('category','类目路径','补录官网显示的类目')}
+        ${textarea('productFacts','卖点 / 规格 / 变体补充','可记录规格、变体、商品要点或官网未被 MCP 返回的细节')}
+        ${textarea('notes','补录备注','注明需复核的字段或数据口径')}
+        ${input('sourceUrl','来源页面链接','粘贴西柚官网商品/报告页面 URL')}
+        <button type="button" id="btnSaveAsinSupplement" class="btn btn-primary" ${state.supplementSaving ? 'disabled' : ''}>${state.supplementSaving ? '保存中…' : '保存 ASIN 补录到插件后端'}</button>
+        <div style="font-size:10.5px; color:var(--text-dim); line-height:1.5;">保存位置为插件服务器当前店铺的数据目录；补录记录标记为“手工补录”，不会覆盖西柚 MCP 原始数据。</div>
+      </section>
+    </div>
+  </div>`;
+}
+
 function renderResearch(data) {
   const keywords = data.keywords?.list || [];
+  const organicRanks = keywords.map((kw) => Number(kw.organicRank)).filter((rank) => Number.isFinite(rank) && rank > 0);
+  const rankBuckets = [
+    { label: '自然 Top 3', count: organicRanks.filter((rank) => rank <= 3).length, color: '#059669' },
+    { label: '自然 4–10', count: organicRanks.filter((rank) => rank >= 4 && rank <= 10).length, color: '#0284c7' },
+    { label: '自然 11–20', count: organicRanks.filter((rank) => rank >= 11 && rank <= 20).length, color: '#7c3aed' },
+    { label: '自然 21+', count: organicRanks.filter((rank) => rank > 20).length, color: '#94a3b8' },
+    { label: '未返回自然位', count: Math.max(0, keywords.length - organicRanks.length), color: '#cbd5e1' },
+  ];
+  const maxRankBucket = Math.max(1, ...rankBuckets.map((item) => item.count));
+  const topTrafficKeywords = [...keywords].filter((kw) => Number.isFinite(Number(kw.totalTraffic)))
+    .sort((left, right) => Number(right.totalTraffic) - Number(left.totalTraffic)).slice(0, 10);
+  const maxKeywordTraffic = Math.max(1, ...topTrafficKeywords.map((kw) => Number(kw.totalTraffic) || 0));
   const ranks = keywords.flatMap(kw => (kw.raw?.ranks || [])
     .filter(row => ['sp','sb','sbv','sor'].includes(String(row.position).toLowerCase()))
     .map(row => ({ ...row, term: kw.searchTerm, position: row.position.toUpperCase() })));
@@ -508,11 +703,47 @@ function renderResearch(data) {
   });
   const rows = ranks.map(row => `<tr>${[row.term,row.position,row.totalRank,row.page,row.pageRank,row.rankTime].map(value => `<td>${escapeHtml(String(value ?? '—'))}</td>`).join('')}</tr>`);
   return `<div class="xy-research"><section><h3>子 ASIN 广告位覆盖</h3><p>本次返回 ${keywords.length} 个流量词，各位置按搜索词去重。</p>${bars.join('')}</section>
+    <section><h3>自然排名区间分布</h3><p>基于当前已加载的 ${keywords.length} 个词；统计每个词返回的自然排名位置。</p>${rankBuckets.map((item)=>`<div class="xy-bar"><b>${escapeHtml(item.label)}</b><meter min="0" max="${maxRankBucket}" value="${item.count}" style="accent-color:${item.color};"></meter><span>${fmtNum(item.count)} 词</span></div>`).join('')}<p style="margin-top:8px;">这里统计排名词数量，不代表自然流量份额。</p></section>
+    <section class="xy-observations"><h3>自然排名与搜索流量头部词</h3><p>展示西柚返回流量最高的 10 个搜索词。</p>${topTrafficKeywords.map((kw)=>`<div class="xy-bar"><b title="${escapeHtml(kw.searchTerm)}" style="max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(kw.searchTerm)}</b><meter min="0" max="${maxKeywordTraffic}" value="${Number(kw.totalTraffic)||0}" style="accent-color:#0284c7;"></meter><span>${fmtNum(kw.totalTraffic)}${kw.organicRank==null?'':` · 自然 #${fmtNum(kw.organicRank)}`}</span></div>`).join('')}</section>
     ${renderTrendPanel('自然与广告流量走势','周度观测',data.traffic?.weeklyTrends || [],[
       { label:'自然流量', color:'#047857', value:r=>trendMetric(r,'organic') },
       { label:'广告流量', color:'#d97706', value:r=>trendMetric(r,'advertising') }])}
     <section class="xy-observations"><h3>广告位置观测明细</h3><p>${escapeHtml(data.asin)} · ${escapeHtml(data.country)} · ${rows.length} 条观测</p>
     ${rows.length ? `<div><table><thead><tr>${['搜索词','位置','总排名','页码','页内排名','采集时间'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '当前返回的关键词中没有广告排名观测。'}</section></div>`;
+}
+
+function renderMonthlyKeywordPanel(data) {
+  if (!data || data.asin !== state.activeAsin) {
+    return `<section class="panel-card" style="padding:14px 16px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+      <div><div style="font-size:12.5px; font-weight:750; color:#0f172a;">近三个月关键词历史库</div><div style="font-size:10.5px; color:var(--text-muted); margin-top:3px;">按需加载完整月度关键词和排名观测；会消耗西柚 MCP 点数。</div></div>
+      <button type="button" id="btnLoadMonthlyKeywords" class="btn btn-secondary btn-sm">加载近三个月关键词</button>
+    </section>`;
+  }
+  const countFor = (type) => Number(data.searchTermCount?.find((item) => item.type === type)?.count) || 0;
+  const top = [...(data.list || [])].sort((left, right) => Number(right.totalTraffic) - Number(left.totalTraffic)).slice(0, 10);
+  const maxTraffic = Math.max(1, ...top.map((item) => Number(item.totalTraffic) || 0));
+  const organicRanks = (data.list || []).map((item) => Number(item.organicRank)).filter((rank) => Number.isFinite(rank) && rank > 0);
+  const rankBands = [
+    { label: '自然 Top 3', count: organicRanks.filter((rank) => rank <= 3).length, color: '#059669' },
+    { label: '自然 4–10', count: organicRanks.filter((rank) => rank >= 4 && rank <= 10).length, color: '#0284c7' },
+    { label: '自然 11+', count: organicRanks.filter((rank) => rank > 10).length, color: '#7c3aed' },
+  ];
+  const maxBand = Math.max(1, ...rankBands.map((item) => item.count));
+  const period = data.queryPeriod ? `${data.queryPeriod.startMonth || ''} 至 ${data.queryPeriod.endMonth || ''}` : '西柚返回周期';
+  return `<section class="panel-card" style="padding:14px 16px; display:flex; flex-direction:column; gap:12px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+      <div><div style="font-size:12.5px; font-weight:750; color:#0f172a;">近三个月关键词历史库 · ${escapeHtml(period)}</div><div style="font-size:10.5px; color:var(--text-muted); margin-top:3px;">已载入 ${fmtNum(data.loadedCount)} / ${fmtNum(data.total)} 词 · ${fmtNum(data.pagesLoaded)} 页 · ${fmtNum(data.costCredits)} credits</div></div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;"><button type="button" id="btnExportMonthlyKeywords" class="btn btn-secondary btn-sm">导出完整词库 CSV</button><button type="button" id="btnLoadMonthlyKeywords" class="btn btn-secondary btn-sm">重新加载</button></div>
+    </div>
+    <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); gap:8px;">
+      ${[['月度关键词总数',countFor('all'),'#2563eb'],['自然排名词',countFor('organic'),'#059669'],['广告排名词',countFor('advertising'),'#ea580c']].map(([label,value,color])=>`<div style="background:#f8fafc; border:1px solid var(--border); border-radius:7px; padding:9px 10px;"><div style="font-size:10.5px; color:var(--text-muted);">${label}</div><div style="font-size:17px; font-weight:800; color:${color}; margin-top:3px;">${fmtNum(value)}</div></div>`).join('')}
+    </div>
+    <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:14px;">
+      <div><div style="font-size:11.5px; font-weight:700; color:#334155; margin-bottom:8px;">月度自然排名区间 · 当前已加载词</div><div style="display:flex; flex-direction:column; gap:8px;">${rankBands.map((item)=>`<div style="display:grid; grid-template-columns:85px 1fr 58px; gap:7px; align-items:center; font-size:10.5px;"><span>${item.label}</span><span style="height:8px; border-radius:99px; background:#f1f5f9; overflow:hidden;"><i style="display:block; width:${Math.max(item.count?2:0,item.count/maxBand*100)}%; height:100%; background:${item.color};"></i></span><strong style="text-align:right;">${fmtNum(item.count)}</strong></div>`).join('')}</div></div>
+      <div><div style="font-size:11.5px; font-weight:700; color:#334155; margin-bottom:8px;">三个月总流量头部词</div><div style="display:flex; flex-direction:column; gap:7px;">${top.map((item)=>`<div style="display:grid; grid-template-columns:minmax(90px,1fr) minmax(50px,1.4fr) 72px; gap:7px; align-items:center; font-size:10.5px;"><span title="${escapeHtml(item.searchTerm)}" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(item.searchTerm)}</span><span style="height:7px; border-radius:99px; background:#f1f5f9; overflow:hidden;"><i style="display:block; width:${Math.max(Number(item.totalTraffic)?2:0,Number(item.totalTraffic||0)/maxTraffic*100)}%; height:100%; background:#0284c7;"></i></span><strong style="text-align:right; font-family:var(--font-mono);">${fmtNum(item.totalTraffic)}</strong></div>`).join('')}</div></div>
+    </div>
+    <div style="font-size:10px; color:var(--text-dim);">自然词数与广告词数可能有交集，不能相加当作独立关键词总数。流量为西柚估算指标，不等于 Amazon Ads 曝光或点击。</div>
+  </section>`;
 }
 
 function extractTrendRows(value) {
@@ -699,6 +930,14 @@ function renderTabAsin() {
   const k = d.keywords || { list: [] };
   const v = d.variations || { childAsins: [] };
   const ad = d.adOverview || {};
+  const parentTrafficMix = Array.isArray(ad.trafficDistribution) ? ad.trafficDistribution : [];
+  const parentTrafficMixTotal = parentTrafficMix.reduce((sum, row) => sum + (Number(row.traffic) || 0), 0);
+  const infoChanges = Array.isArray(p.infoChanges) ? p.infoChanges : [];
+  const adChanges = Array.isArray(ad.adChanges) ? ad.adChanges : [];
+  const supplement = state.asinSupplement?.asin === d.asin && state.asinSupplement?.country === d.country ? state.asinSupplement : null;
+  const supplementFields = supplement?.fields || {};
+  const supplementLabels = { brand:'品牌', title:'商品标题', price:'价格', stars:'评分', ratings:'评价数', bsr:'BSR', category:'类目路径', productFacts:'卖点 / 规格 / 变体', notes:'备注', sourceUrl:'来源链接' };
+  const supplementEntries = Object.entries(supplementFields).filter(([, value]) => String(value || '').trim());
   const parentKeywords = Array.isArray(ad.parentKeywords) ? ad.parentKeywords : [];
   const dailyTraffic = Array.isArray(t.dailyTrends) ? t.dailyTrends : [];
   const orderTrends = Array.isArray(s.orderTrends) ? s.orderTrends : [];
@@ -714,6 +953,43 @@ function renderTabAsin() {
       .map((rank) => trendNumber(rank, ['totalRank', 'pageRank', 'rank', 'positionRank'])).filter((rank) => rank != null);
     return { code, count: matched.length, bestRank: rankValues.length ? Math.min(...rankValues) : null };
   });
+  const campaignRows = (Array.isArray(ad.campaigns) ? ad.campaigns : []).map((campaign) => {
+    const variation = (Array.isArray(campaign.variations) ? campaign.variations : []).find((item) => String(item.asin || '').toUpperCase() === String(d.asin || '').toUpperCase());
+    return {
+      id: campaign.id || campaign.campaignId || '',
+      name: campaign.name || campaign.campaignName || campaign.id || '未命名活动',
+      type: String(campaign.type || campaign.campaignType || '').toLowerCase(),
+      traffic: Number(campaign.traffic ?? campaign.totalTraffic) || 0,
+      parentShare: Number(campaign.shareOfParentAdTraffic ?? campaign.trafficShare) || 0,
+      currentAsinTraffic: Number(variation?.traffic) || 0,
+      currentAsinShare: Number(variation?.shareOfCampaignTraffic) || 0,
+    };
+  }).sort((left, right) => right.traffic - left.traffic);
+  const campaignTypeTotals = ['sp','sb','sbv'].map((type) => ({
+    type,
+    label: type.toUpperCase(),
+    count: campaignRows.filter((row) => row.type === type).length,
+    traffic: campaignRows.filter((row) => row.type === type).reduce((sum, row) => sum + row.traffic, 0),
+    color: type === 'sp' ? '#2563eb' : type === 'sb' ? '#7c3aed' : '#db2777',
+  }));
+  const campaignPeriodText = ad.campaignsPeriod?.startDate && ad.campaignsPeriod?.endDate
+    ? `${ad.campaignsPeriod.startDate} 至 ${ad.campaignsPeriod.endDate}` : '西柚近 30 天活动周期';
+  const maxCampaignTypeTraffic = Math.max(1, ...campaignTypeTotals.map((item) => item.traffic));
+  const maxCampaignTraffic = Math.max(1, ...campaignRows.map((row) => row.traffic));
+  const campaignTrendData = Array.isArray(ad.campaignTrends) ? ad.campaignTrends : [];
+  const campaignTrendDates = [...new Set(campaignTrendData.flatMap((campaign) => (campaign.trends || []).map((row) => row.date).filter(Boolean)))].sort();
+  const campaignTrendRows = campaignTrendDates.map((date) => {
+    const row = { date };
+    campaignTrendData.forEach((campaign) => {
+      row[campaign.id] = (campaign.trends || []).find((item) => item.date === date)?.traffic ?? null;
+    });
+    return row;
+  });
+  const campaignTrendSeries = campaignTrendData.map((campaign) => ({
+    label: campaignRows.find((row) => row.id === campaign.id)?.name || `${String(campaign.type || '').toUpperCase()} ${campaign.id}`,
+    color: campaign.type === 'sp' ? '#2563eb' : campaign.type === 'sb' ? '#7c3aed' : '#db2777',
+    value: (row) => trendNumber({ value: row[campaign.id] }, ['value']),
+  }));
   const stats = d.pipelineStats || {};
   const manifest = ensureExecutionManifest();
   const successCount = manifest.filter((item) => item.status === 'SUCCESS').length;
@@ -726,6 +1002,9 @@ function renderTabAsin() {
     const q = state.kwSearchQuery.toLowerCase();
     return (kw.searchTerm || '').toLowerCase().includes(q) || (kw.searchTermZh || '').toLowerCase().includes(q);
   });
+  const keywordPageCount = Math.max(1, Math.ceil(filteredKw.length / state.keywordPageSize));
+  state.keywordPage = Math.min(Math.max(1, state.keywordPage), keywordPageCount);
+  const visibleKeywords = filteredKw.slice((state.keywordPage - 1) * state.keywordPageSize, state.keywordPage * state.keywordPageSize);
 
   // Profit Calculator math
   const price = p.price == null ? 0 : Number(p.price);
@@ -989,6 +1268,18 @@ function renderTabAsin() {
             <div style="font-size: 12px; font-weight: 700; color: #0f172a; margin-bottom: 7px;">商品五点描述 (${bulletPoints.length})</div>
             ${bulletPoints.length ? `<ol style="margin: 0; padding-left: 20px; color: #334155; font-size: 12px; line-height: 1.8;">${bulletPoints.map((text) => `<li style="margin: 5px 0;">${escapeHtml(text)}</li>`).join('')}</ol>` : '<div style="color: var(--text-muted); font-size: 12px;">MCP 未返回五点描述</div>'}
           </div>
+          <div style="background:#f8fafc; border:1px solid var(--border); padding:12px; border-radius:var(--radius-sm);">
+            <div style="font-size:12px; font-weight:700; color:#0f172a; margin-bottom:6px;">近 90 天商品信息变化 · 标题 / 主图</div>
+            <div style="font-size:10.5px; color:var(--text-muted); margin-bottom:8px;">${infoChanges.length ? `西柚返回 ${fmtNum(infoChanges.length)} 条观测` : escapeHtml(p.infoChangeNotice || '当前周期未返回商品标题或主图变化记录')}</div>
+            ${infoChanges.length ? `<div style="display:flex; flex-direction:column; gap:7px;">${infoChanges.slice(0,12).map((item)=>`<div style="display:grid; grid-template-columns:86px minmax(0,1fr); gap:8px; border-top:1px solid var(--border); padding-top:7px; font-size:10.5px;"><strong style="color:#475569;">${escapeHtml(item.date || '—')}</strong><span style="color:#334155;">${escapeHtml(item.previous?.title || '无上一条标题')} → ${escapeHtml(item.current?.title || '无当前标题')}</span></div>`).join('')}</div>` : ''}
+          </div>
+          <div style="background:#f5f3ff; border:1px solid #ddd6fe; padding:12px; border-radius:var(--radius-sm);">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+              <div><div style="font-size:12px; font-weight:750; color:#5b21b6;">官网手工补录 (${fmtNum(supplementEntries.length)} 个字段)</div><div style="font-size:10.5px; color:#6b7280; margin-top:3px;">${supplement ? `保存时间 ${escapeHtml(supplement.updatedAt || '—')} · 来源：手工补录` : '尚无补录字段；原始 MCP 数据不会被改写。'}</div></div>
+              <button type="button" id="btnGoOfficialSupplement" class="btn btn-secondary btn-sm">打开西柚官网补录页</button>
+            </div>
+            ${supplementEntries.length ? `<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:7px;">${supplementEntries.map(([key,value])=>`<div style="background:#fff; border:1px solid #e9d5ff; border-radius:6px; padding:8px 9px;"><div style="font-size:10px; color:#7c3aed;">${escapeHtml(supplementLabels[key] || key)}</div><div style="font-size:11px; color:#1f2937; white-space:pre-wrap; overflow-wrap:anywhere; margin-top:3px;">${key === 'sourceUrl' ? `<a href="${escapeHtml(value)}" target="_blank" rel="noopener noreferrer">${escapeHtml(value)}</a>` : escapeHtml(value)}</div></div>`).join('')}</div>` : ''}
+          </div>
         </div>
       `
           : state.asinSubTab === 'matrix62'
@@ -1083,6 +1374,12 @@ function renderTabAsin() {
         <div style="display: flex; flex-direction: column; gap: 10px;">
           <div style="font-size: 11.5px; color: var(--text-muted); background: #fff7ed; border: 1px solid #fed7aa; padding: 9px 12px; border-radius: 7px;">以下曲线直接使用西柚 MCP 返回的日、周、月历史记录。没有历史点的字段保持空白，不用当前值补造；BSR 图按“排名数值越小越好”倒置纵轴。</div>
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 12px;">
+            ${renderTrendPanel('近 12 个月自然 / 广告流量', 'get_asin_traffic_trends_monthly · 月度流量估算', t.monthlyTrends || [], [
+              { label: '自然流量', color: '#059669', value: (row) => trendMetric(row, 'organic') },
+              { label: '广告流量', color: '#f97316', value: (row) => trendMetric(row, 'advertising') },
+            ], { height: 218 })}
+            ${campaignTrendRows.length ? renderTrendPanel('父体 TOP 广告活动日流量', `get_parent_asin_ad_campaign_trends · ${campaignTrendData.length} 个活动`, campaignTrendRows, campaignTrendSeries, { height: 218 }) : ''}
+            ${t.monthlyDateRangeNotice ? `<div style="grid-column:1/-1; background:#f8fafc; border:1px solid var(--border); border-radius:7px; padding:8px 10px; color:var(--text-muted); font-size:10.5px;">${escapeHtml(t.monthlyDateRangeNotice)}</div>` : ''}
             ${renderTrendPanel('近 30 天自然 / 广告流量', 'get_asin_traffic_trends', dailyTraffic, [
               { label: '自然流量', color: '#059669', value: (row) => trendMetric(row, 'organic') },
               { label: '广告流量', color: '#f97316', value: (row) => trendMetric(row, 'advertising') },
@@ -1121,8 +1418,9 @@ function renderTabAsin() {
           : state.asinSubTab === 'keywords'
           ? `
         <div class="panel-card" style="padding: 20px;">
+          <div style="margin-bottom:12px;">${renderMonthlyKeywordPanel(state.monthlyKeywordData)}</div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
-            <div style="font-size: 14px; font-weight: 700; color: #0f172a;">TOP 核心流量词排位矩阵 (${filteredKw.length})</div>
+            <div><div style="font-size: 14px; font-weight: 700; color: #0f172a;">完整关键词排位矩阵</div><div style="font-size:10.5px; color:var(--text-muted); margin-top:3px;">已加载 ${fmtNum(k.list.length)} / 西柚返回 ${fmtNum(k.totalCount ?? k.list.length)} 个 · 当前筛选 ${fmtNum(filteredKw.length)} 个 · 每页 ${fmtNum(state.keywordPageSize)} 个</div></div>
             <div style="display: flex; gap: 8px; align-items: center;">
               <input id="kwFilterInput" type="text" value="${escapeHtml(state.kwSearchQuery)}" placeholder="搜索关键词..." style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 10px; font-size: 12px; color: #0f172a; outline: none;">
               <button id="btnExportKeywordsCsv" class="btn btn-secondary btn-sm">导出 CSV</button>
@@ -1140,7 +1438,7 @@ function renderTabAsin() {
                 </tr>
               </thead>
               <tbody>
-                ${filteredKw
+                ${visibleKeywords
                   .map(
                     (kw) => `
                   <tr style="border-bottom: 1px solid var(--border-subtle);">
@@ -1158,6 +1456,11 @@ function renderTabAsin() {
                   .join('')}
               </tbody>
             </table>
+          </div>
+          <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-top:12px;">
+            <button type="button" id="btnPrevKeywordPage" class="btn btn-secondary btn-sm" ${state.keywordPage <= 1 ? 'disabled' : ''}>上一页</button>
+            <span style="font-size:11px; color:var(--text-muted);">第 ${fmtNum(state.keywordPage)} / ${fmtNum(keywordPageCount)} 页</span>
+            <button type="button" id="btnNextKeywordPage" class="btn btn-secondary btn-sm" ${state.keywordPage >= keywordPageCount ? 'disabled' : ''}>下一页</button>
           </div>
         </div>
       `
@@ -1186,6 +1489,23 @@ function renderTabAsin() {
           : `
         <div class="panel-card" style="padding: 20px; display: flex; flex-direction: column; gap: 12px;">
           <div style="font-size: 14px; font-weight: 700; color: #0f172a;">父体广告投放全景</div>
+          ${campaignRows.length ? `<section style="background:#fff; border:1px solid var(--border); border-radius:8px; padding:14px 15px; display:flex; flex-direction:column; gap:12px;">
+            <div><div style="font-size:13px; font-weight:750; color:#0f172a;">父体广告活动流量贡献</div><div style="font-size:10.5px; color:var(--text-muted); margin-top:3px;">西柚返回 ${fmtNum(campaignRows.length)} 个父体活动 · ${escapeHtml(campaignPeriodText)} · 当前子体 ${escapeHtml(d.asin)}</div></div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:8px;">${campaignTypeTotals.map((item)=>`<div style="border:1px solid var(--border); background:#f8fafc; border-radius:7px; padding:9px 10px;"><div style="display:flex; justify-content:space-between; gap:8px; font-size:11px;"><strong style="color:${item.color};">${item.label}</strong><span>${fmtNum(item.count)} 个</span></div><div style="height:7px; background:#e2e8f0; border-radius:99px; overflow:hidden; margin:7px 0 5px;"><div style="width:${Math.max(item.traffic?3:0,item.traffic/maxCampaignTypeTraffic*100)}%; height:100%; background:${item.color}; border-radius:99px;"></div></div><div style="font-size:10.5px; color:#475569;">${fmtNum(item.traffic)} 流量 · 类型汇总</div></div>`).join('')}</div>
+            <div style="display:flex; flex-direction:column; gap:9px;">${campaignRows.slice(0,8).map((row)=>`<div style="display:grid; grid-template-columns:minmax(110px,1.2fr) minmax(70px,1.5fr) 82px minmax(100px,.9fr); gap:8px; align-items:center; font-size:10.5px;">
+              <span title="${escapeHtml(row.name)}" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#334155;"><b>${escapeHtml(row.type.toUpperCase() || 'AD')}</b> · ${escapeHtml(row.name)}</span>
+              <span style="height:8px; background:#f1f5f9; border-radius:99px; overflow:hidden;"><i style="display:block; width:${Math.max(row.traffic?2:0,row.traffic/maxCampaignTraffic*100)}%; height:100%; background:#f97316; border-radius:99px;"></i></span>
+              <span style="text-align:right; font-family:var(--font-mono); color:#0f172a;">${fmtNum(row.traffic)}</span>
+              <span style="text-align:right; color:#475569;">${row.parentShare ? `父体 ${fmtPct(row.parentShare)}` : ''}${row.currentAsinTraffic ? ` · 当前子体 ${fmtNum(row.currentAsinTraffic)}` : ''}</span>
+            </div>`).join('')}</div>
+            <div style="font-size:10px; color:var(--text-dim); line-height:1.5;">活动流量是西柚估算/归因指标，不是 Seller Central 的展示、点击、花费或订单；父体活动统计范围不等于当前子体单独投放。</div>
+          </section>` : '<section style="background:#f8fafc; border:1px dashed var(--border); border-radius:7px; padding:14px; color:var(--text-muted); font-size:11px;">西柚 MCP 暂未返回父体广告活动明细。</section>'}
+          <section style="background:#fff; border:1px solid var(--border); border-radius:7px; padding:12px 14px;">
+            <div style="font-size:12px; font-weight:750; color:#0f172a;">近 90 天新增广告活动观测</div>
+            <div style="font-size:10.5px; color:var(--text-muted); margin:3px 0 8px;">${adChanges.length ? `西柚返回 ${fmtNum(adChanges.length)} 个日期点` : '当前周期没有返回新增活动记录'}${ad.adChangeNotice ? ` · ${escapeHtml(ad.adChangeNotice)}` : ''}</div>
+            ${adChanges.some((item)=>Array.isArray(item.added)&&item.added.length) ? `<div style="display:flex; flex-direction:column; gap:6px;">${adChanges.flatMap((item)=>(item.added||[]).map((campaign)=>`<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; border-top:1px solid var(--border-subtle); padding-top:6px; font-size:10.5px;"><span><b>${escapeHtml(String(campaign.campaignType || '').toUpperCase())}</b> · ${escapeHtml(campaign.campaignName || campaign.campaignId || '未命名活动')}</span><span style="color:var(--text-muted);">${escapeHtml(item.date || '')}</span></div>`)).slice(0,20).join('')}</div>` : ''}
+            <div style="font-size:10px; color:var(--text-dim); margin-top:8px;">此工具只记录新观测到的活动；没有新增记录不能证明当前没有投放，也不能推断活动已停止或删除。</div>
+          </section>
           <section style="background: #fff; border: 1px solid var(--border); border-radius: 7px; padding: 14px 15px;">
             <div style="font-size: 13px; font-weight: 750; color: #0f172a;">西柚展示位置代码关键词覆盖</div>
             <div style="font-size: 10.5px; color: var(--text-muted); margin: 3px 0 12px;">来源：get_asin_keywords 返回的 ${fmtNum(k.list.length)} 条关键词 ranks · 展示 MCP 原始位置代码，不额外推断其定义</div>
@@ -1216,6 +1536,19 @@ function renderTabAsin() {
               <div style="font-size: 14px; font-weight: 700; color: ${ad.active == null ? '#64748b' : ad.active ? '#059669' : '#64748b'}; margin-top: 4px;">${ad.active == null ? 'MCP 未返回广告状态' : ad.active ? '✅ 广告活跃投放中' : '⚪ 暂未检测到活动'}</div>
             </div>
           </div>
+          ${parentTrafficMix.length ? `<section style="background:#fff; border:1px solid var(--border); border-radius:7px; padding:13px 14px;">
+            <div style="font-size:12.5px; font-weight:750; color:#0f172a;">父体近 7 天自然 / 广告展示位流量构成</div>
+            <div style="font-size:10px; color:var(--text-muted); margin:3px 0 10px;">来源：get_parent_asin_ad_overview · ${fmtNum(parentTrafficMixTotal)} 父体流量估算</div>
+            <div style="display:flex; flex-direction:column; gap:8px;">${parentTrafficMix.map((row)=>{
+              const source=String(row.source||'').toLowerCase();
+              const label=source==='organic'||source==='natural'?'自然流量':source.toUpperCase()+' 广告';
+              const value=Number(row.traffic)||0;
+              const share=Number(row.shareOfTotalTraffic) || (parentTrafficMixTotal>0?value/parentTrafficMixTotal:0);
+              const color=source==='organic'||source==='natural'?'#059669':source==='sp'?'#2563eb':source==='sb'?'#7c3aed':source==='sbv'?'#db2777':'#f97316';
+              return `<div style="display:grid; grid-template-columns:90px minmax(80px,1fr) 90px 56px; gap:8px; align-items:center; font-size:10.5px;"><span style="color:#334155;">${escapeHtml(label)}</span><span style="height:8px; background:#f1f5f9; border-radius:99px; overflow:hidden;"><i style="display:block; width:${Math.max(value?2:0,share*100)}%; height:100%; background:${color};"></i></span><strong style="text-align:right; font-family:var(--font-mono);">${fmtNum(value)}</strong><span style="text-align:right; color:var(--text-muted);">${fmtPct(share)}</span></div>`;
+            }).join('')}</div>
+            <div style="font-size:10px; color:var(--text-dim); margin-top:8px;">这是父体级估算流量，包含全部变体，不等于当前 ASIN 的广告报表指标。</div>
+          </section>` : ''}
           <div style="font-size: 11px; color: var(--text-muted);">父体关键词：${fmtNum(ad.parentKeywordCount)} 个 · 当前返回 ${parentKeywords.length} 个</div>
           ${parentKeywords.length ? `<div style="overflow-x: auto; border: 1px solid var(--border); border-radius: 6px;">
             <table style="width: 100%; border-collapse: collapse; font-size: 11.5px;">
@@ -1875,6 +2208,8 @@ function render() {
       `
           : state.mainTab === 'asin'
           ? renderTabAsin()
+          : state.mainTab === 'official'
+          ? renderOfficialWorkspace()
           : state.mainTab === 'compare'
           ? renderTabCompare()
           : state.mainTab === 'keyword'
@@ -1914,6 +2249,24 @@ function attachEventHandlers() {
       showToast(`已切换至 ${state.country} 站点`);
     });
   }
+  document.getElementById('officialSupplementCountry')?.addEventListener('change', (e) => {
+    state.country = e.target.value;
+    state.officialSupplementRecord = null;
+    const globalSelect = document.getElementById('countrySelect');
+    if (globalSelect) globalSelect.value = e.target.value;
+  });
+  document.getElementById('btnLoadAsinSupplement')?.addEventListener('click', loadOfficialSupplement);
+  document.getElementById('btnSaveAsinSupplement')?.addEventListener('click', saveOfficialSupplement);
+  document.getElementById('btnCopySupplementAsin')?.addEventListener('click', async () => {
+    const asin = String(document.getElementById('officialSupplementAsin')?.value || state.officialSupplementAsin || state.activeAsin || '').trim().toUpperCase();
+    if (!asin) { showToast('请先输入 ASIN'); return; }
+    try {
+      await navigator.clipboard.writeText(asin);
+      showToast(`已复制 ASIN ${asin}`);
+    } catch {
+      showToast('浏览器未允许剪贴板访问，请手动复制 ASIN');
+    }
+  });
 
   // Tab 1 Handlers
   const btnStart62 = document.getElementById('btnStart62Analysis');
@@ -1946,6 +2299,12 @@ function attachEventHandlers() {
   });
   document.getElementById('btnRefreshParentDeepDive')?.addEventListener('click', () => {
     if (state.activeAsin) trigger62AsinDeepDive(state.activeAsin, state.country);
+  });
+  document.getElementById('btnGoOfficialSupplement')?.addEventListener('click', () => {
+    state.officialSupplementAsin = state.activeAsin;
+    state.officialSupplementRecord = state.asinSupplement;
+    state.mainTab = 'official';
+    render();
   });
   document.querySelectorAll('.parent-keyword-trend-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1992,11 +2351,32 @@ function attachEventHandlers() {
   if (kwFilterInput) {
     kwFilterInput.addEventListener('input', (e) => {
       state.kwSearchQuery = e.target.value;
+      state.keywordPage = 1;
       render();
       const el = document.getElementById('kwFilterInput');
       if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
     });
   }
+  document.getElementById('btnPrevKeywordPage')?.addEventListener('click', () => {
+    state.keywordPage = Math.max(1, state.keywordPage - 1);
+    render();
+  });
+  document.getElementById('btnNextKeywordPage')?.addEventListener('click', () => {
+    state.keywordPage += 1;
+    render();
+  });
+  document.getElementById('btnLoadMonthlyKeywords')?.addEventListener('click', triggerMonthlyKeywordAnalysis);
+  document.getElementById('btnExportMonthlyKeywords')?.addEventListener('click', () => {
+    const rows = state.monthlyKeywordData?.list || [];
+    const quote = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const csv = ['Keyword,KeywordZh,TotalTraffic,OrganicTraffic,AdTraffic,OrganicRank,AdRank', ...rows.map((row) => [row.searchTerm,row.searchTermZh,row.totalTraffic,row.organicTraffic,row.adTraffic,row.organicRank,row.adRank].map(quote).join(','))].join('\n');
+    const url = URL.createObjectURL(new Blob(['\uFEFF',csv], {type:'text/csv;charset=utf-8;'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${state.activeAsin}_monthly_keywords_${state.country}.csv`;
+    document.body.appendChild(link); link.click(); document.body.removeChild(link); URL.revokeObjectURL(url);
+    showToast(`已导出 ${fmtNum(rows.length)} 个三个月关键词`);
+  });
   document.getElementById('cogsSlider')?.addEventListener('input', (e) => {
     state.cogs = parseFloat(e.target.value);
     render();
@@ -2149,8 +2529,14 @@ app.ontoolresult = (result) => {
       state.cogs = 0;
       state.shippingCost = 0;
     }
+    if (sc.activeAsin && state.activeAsin !== sc.activeAsin) state.monthlyKeywordData = null;
     if (sc.activeAsin) state.activeAsin = sc.activeAsin;
     if (sc.country) state.country = sc.country;
+    if (sc.activeAsin) state.officialSupplementAsin = sc.activeAsin;
+    if (Object.prototype.hasOwnProperty.call(sc, 'supplement')) {
+      state.asinSupplement = sc.supplement || null;
+      state.officialSupplementRecord = sc.supplement || null;
+    }
     if (sc.history) state.history = sc.history;
     if (sc.toolsCatalog) state.toolsCatalog = sc.toolsCatalog;
     if (sc.quota) state.quota = sc.quota;

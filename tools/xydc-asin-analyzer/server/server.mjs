@@ -19,6 +19,7 @@ const STORE_ID = process.env.DISCOVER_STORE_ID || 'default';
 const SHARED_DATA_DIR = path.join(__dirname, 'data');
 const CACHE_DIR = process.env.DISCOVER_STORE_DATA_DIR || SHARED_DATA_DIR;
 const CACHE_FILE = path.join(CACHE_DIR, 'asin_cache.json');
+const SUPPLEMENT_FILE = path.join(CACHE_DIR, 'asin_supplements.json');
 const TOOLS_METADATA_FILE = path.join(SHARED_DATA_DIR, 'tools_metadata.json');
 
 const XYDC_ENDPOINT = 'https://mcp.xydc.com/mcp';
@@ -48,6 +49,80 @@ function saveCache(cache) {
 }
 
 let localCache = loadCache();
+
+function loadSupplements() {
+  try {
+    if (fs.existsSync(SUPPLEMENT_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(SUPPLEMENT_FILE, 'utf8'));
+      if (parsed && typeof parsed === 'object' && parsed.records && typeof parsed.records === 'object') return parsed;
+    }
+  } catch (err) {
+    console.error('Error loading ASIN supplements:', err);
+  }
+  return { version: 1, records: {} };
+}
+
+function saveSupplements(supplements) {
+  const tempFile = `${SUPPLEMENT_FILE}.tmp`;
+  fs.writeFileSync(tempFile, JSON.stringify(supplements, null, 2), 'utf8');
+  fs.renameSync(tempFile, SUPPLEMENT_FILE);
+}
+
+const SUPPLEMENT_FIELD_LIMITS = {
+  brand: 200,
+  title: 500,
+  price: 40,
+  stars: 20,
+  ratings: 30,
+  bsr: 80,
+  category: 300,
+  productFacts: 5000,
+  notes: 5000,
+  sourceUrl: 2048,
+};
+
+function supplementKey(asin, country) {
+  return `${String(country).toUpperCase()}_${String(asin).toUpperCase()}`;
+}
+
+function cleanSupplementFields(fields) {
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) throw new Error('补录字段格式无效。');
+  const cleaned = {};
+  for (const [field, limit] of Object.entries(SUPPLEMENT_FIELD_LIMITS)) {
+    if (!Object.prototype.hasOwnProperty.call(fields, field)) continue;
+    const value = String(fields[field] ?? '').trim();
+    if (value.length > limit) throw new Error(`${field} 最多填写 ${limit} 个字符。`);
+    if (field === 'sourceUrl' && value) {
+      let parsed;
+      try { parsed = new URL(value); } catch { throw new Error('来源链接格式无效，请填写 http 或 https 地址。'); }
+      if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('来源链接只允许 http 或 https 地址。');
+    }
+    cleaned[field] = value;
+  }
+  return cleaned;
+}
+
+function getAsinSupplement(asin, country) {
+  const supplements = loadSupplements();
+  return supplements.records[supplementKey(asin, country)] || null;
+}
+
+function putAsinSupplement(asin, country, fields) {
+  const supplements = loadSupplements();
+  const key = supplementKey(asin, country);
+  const existing = supplements.records[key] || {};
+  const record = {
+    asin: String(asin).toUpperCase(),
+    country: String(country).toUpperCase(),
+    createdAt: existing.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    source: 'manual',
+    fields: { ...(existing.fields || {}), ...cleanSupplementFields(fields) },
+  };
+  supplements.records[key] = record;
+  saveSupplements(supplements);
+  return record;
+}
 
 let toolsCatalog = [];
 try {
@@ -183,6 +258,7 @@ function restoreSnapshot(cached) {
   const manifest = new Map((cached.toolsExecutionManifest || []).map(item => [item.name, item]));
   for (const [group, field, tool] of [
     ['traffic','weeklyTrends','get_asin_traffic_trends_weekly'],
+    ['traffic','monthlyTrends','get_asin_traffic_trends_monthly'],
     ['traffic','dailyTrends','get_asin_traffic_trends'],
     ['keywords','keywordCountTrends','get_asin_keyword_count_trends'],
     ['bsr','bsrTrends','get_asin_bsr_trends'],
@@ -273,9 +349,10 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
       const payload = unwrapToolPayload(envelope);
       resultMap[toolName] = payload;
       if (item) {
+        const priorCostCredits = item.status === 'SUCCESS' ? Number(item.costCredits) || 0 : 0;
         item.status = 'SUCCESS';
         item.latency = response.duration;
-        item.costCredits = Number(response.costCredits || envelope?.cost_credits || 0);
+        item.costCredits = priorCostCredits + Number(response.costCredits || envelope?.cost_credits || 0);
         item.data = envelope;
       }
       return payload;
@@ -304,7 +381,7 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
     throw new Error('西柚 MCP 当前不可用：' + (reason || '账户当前不可调用') + '。未发起商品数据查询。');
   }
 
-  const keywordPageSize = 100;
+  const keywordPageSize = 1000;
   const trendEndDate = dateString(0);
   const jobs = [
     {
@@ -315,12 +392,17 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
     {
       name: 'get_asin_keywords',
       args: { asin: cleanAsin, country: cleanCountry, page: 1, page_size: keywordPageSize },
-      intent: '获取该 ASIN 近 7 天流量关键词和自然/广告排名，首批返回最多 ' + keywordPageSize + ' 条。',
+      intent: '获取该 ASIN 近 7 天流量关键词和自然/广告排名，单页最多返回 ' + keywordPageSize + ' 条，后续按总数补齐。',
     },
     {
       name: 'get_asin_traffic_trends_weekly',
       args: { asin: cleanAsin, country: cleanCountry, start_week: dateString(-84), end_week: trendEndDate },
       intent: '获取最近 12 周的自然与广告流量走势，填充 ASIN 历史流量图。',
+    },
+    {
+      name: 'get_asin_traffic_trends_monthly',
+      args: { asin: cleanAsin, country: cleanCountry, start_month: monthString(-11), end_month: monthString(0) },
+      intent: '获取最近 12 个月自然与广告流量和展示位置拆分，为长期流量趋势图提供数据。',
     },
     {
       name: 'get_asin_traffic_trends',
@@ -329,8 +411,8 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
     },
     {
       name: 'get_asin_bsr_trends',
-      args: { asin: cleanAsin, country: cleanCountry, start_date: dateString(-29), end_date: trendEndDate },
-      intent: '获取该 ASIN 最近 30 天每日 BSR 排名，用于生成类目排名趋势图。',
+      args: { asin: cleanAsin, country: cleanCountry, start_date: dateString(-89), end_date: trendEndDate },
+      intent: '获取该 ASIN 最近 90 天每日 BSR 排名，用于生成更长周期的类目排名趋势图。',
     },
     {
       name: 'get_asin_order_trends',
@@ -344,8 +426,18 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
     },
     {
       name: 'get_asin_keyword_count_trends',
-      args: { asins: [cleanAsin], country: cleanCountry, start_date: dateString(-14), end_date: trendEndDate },
-      intent: '获取最近 15 天关键词收录数量变化，填充 ASIN 关键词覆盖趋势图。',
+      args: { asins: [cleanAsin], country: cleanCountry, start_date: dateString(-29), end_date: trendEndDate },
+      intent: '获取最近 30 天关键词收录数量变化，填充 ASIN 关键词覆盖趋势图。',
+    },
+    {
+      name: 'get_asin_info_change_trends',
+      args: { asin: cleanAsin, country: cleanCountry, start_date: dateString(-89), end_date: trendEndDate },
+      intent: '读取最近 90 天已观测到的标题与主图变化，用于商品历史记录。',
+    },
+    {
+      name: 'get_asin_ad_change_trends',
+      args: { asin: cleanAsin, country: cleanCountry, start_date: dateString(-89), end_date: trendEndDate },
+      intent: '读取最近 90 天已观测到的新广告活动，用于广告历史记录与覆盖说明。',
     },
     {
       name: 'get_asin_variations',
@@ -382,6 +474,41 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
       await runTool(job.name, job.args, job.intent);
     }
   }));
+
+  const firstKeywordPayload = resultMap.get_asin_keywords || {};
+  const firstKeywordList = Array.isArray(firstKeywordPayload.list) ? firstKeywordPayload.list : [];
+  const keywordTotalFromResponse = Number(firstKeywordPayload.total ?? firstKeywordPayload.searchTermCount ?? firstKeywordList.length);
+  const keywordPageCount = Number.isFinite(keywordTotalFromResponse)
+    ? Math.min(10, Math.max(1, Math.ceil(keywordTotalFromResponse / keywordPageSize)))
+    : 1;
+  const completeKeywordList = [...firstKeywordList];
+  for (let page = 2; page <= keywordPageCount; page += 1) {
+    const pageData = await runTool(
+      'get_asin_keywords',
+      { asin: cleanAsin, country: cleanCountry, page, page_size: keywordPageSize, sort_field: 'traffic', sort_order: 'desc' },
+      `补齐该 ASIN 近 7 天关键词第 ${page} 页，用于呈现完整关键词覆盖与排名分布。`,
+    );
+    const pageList = Array.isArray(pageData?.list) ? pageData.list : [];
+    if (!pageList.length) break;
+    completeKeywordList.push(...pageList);
+  }
+  if (completeKeywordList.length > firstKeywordList.length) {
+    const uniqueKeywords = [...new Map(completeKeywordList.map((item) => [String(item.searchTerm || item.keyword || '').trim().toLowerCase(), item])).values()];
+    resultMap.get_asin_keywords = { ...firstKeywordPayload, list: uniqueKeywords };
+  }
+
+  const campaignSnapshot = Array.isArray(resultMap.get_parent_asin_ad_campaigns?.campaigns)
+    ? resultMap.get_parent_asin_ad_campaigns.campaigns : [];
+  const chartCampaigns = campaignSnapshot.slice(0, 3)
+    .map((campaign) => ({ id: campaign.id, type: campaign.type }))
+    .filter((campaign) => campaign.id && ['sp', 'sb', 'sbv'].includes(String(campaign.type || '').toLowerCase()));
+  if (chartCampaigns.length) {
+    await runTool(
+      'get_parent_asin_ad_campaign_trends',
+      { asin: cleanAsin, country: cleanCountry, campaigns: chartCampaigns, cycleFilter: { period: 'last30days' } },
+      '获取父体流量贡献最高的前三个广告活动近 30 天日趋势，用于展示活动级流量变化。',
+    );
+  }
 
   const getList = (value) => {
     const queue = [value];
@@ -442,11 +569,16 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
   const keywordsPayload = resultMap.get_asin_keywords || {};
   const keywordsList = getList(keywordsPayload);
   const weeklyTrafficTrends = getTrendRows(resultMap.get_asin_traffic_trends_weekly);
+  const monthlyTrafficTrends = getTrendRows(resultMap.get_asin_traffic_trends_monthly);
   const dailyTrafficTrends = getTrendRows(resultMap.get_asin_traffic_trends);
   const bsrTrends = getTrendRows(resultMap.get_asin_bsr_trends);
   const orderTrends = getTrendRows(resultMap.get_asin_order_trends);
   const infoTrends = getTrendRows(resultMap.get_asin_info_trends);
   const keywordCountTrends = getTrendRows(resultMap.get_asin_keyword_count_trends);
+  const infoChangeData = resultMap.get_asin_info_change_trends || {};
+  const adChangeData = resultMap.get_asin_ad_change_trends || {};
+  const infoChanges = Array.isArray(infoChangeData.trends) ? infoChangeData.trends : [];
+  const adChanges = Array.isArray(adChangeData.trends) ? adChangeData.trends : [];
   const parentKeywordsPayload = resultMap.get_parent_asin_keywords;
   const parentKeywordList = getList(parentKeywordsPayload);
   const parentKeywordTerms = [...new Set(parentKeywordList.map((item) => String(item.searchTerm || item.keyword || '').trim()).filter(Boolean))].slice(0, 100);
@@ -462,6 +594,7 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
   const adOverviewData = resultMap.get_parent_asin_ad_overview || {};
   const adCampaignsData = resultMap.get_parent_asin_ad_campaigns || {};
   const adCampaignsList = getList(adCampaignsData);
+  const adCampaignTrendsData = resultMap.get_parent_asin_ad_campaign_trends || {};
   const parentTrafficTrends = getTrendRows(resultMap.get_parent_asin_traffic_trends);
 
   const numberOrNull = (value) => {
@@ -583,6 +716,8 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
     ['30天订单', 'get_asin_orders_last_30_days'],
     ['7天流量', 'get_asin_traffic'],
     ['BSR排名', 'get_asin_bsr'],
+    ['商品信息变化', 'get_asin_info_change_trends'],
+    ['广告活动变化', 'get_asin_ad_change_trends'],
     ['父体关键词', 'get_parent_asin_keywords'],
     ['ABA 周搜索量', 'get_keyword_info'],
     ['父体广告', 'get_parent_asin_ad_overview'],
@@ -764,6 +899,8 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
       internalCategoryTree: internalCategory,
       categoryName: bsrCategory,
       infoTrends,
+      infoChanges,
+      infoChangeNotice: infoChangeData.dateRangeNotice || '',
     },
     traffic: {
       totalTraffic,
@@ -772,6 +909,8 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
       organicRatio,
       adRatio,
       weeklyTrends: weeklyTrafficTrends,
+      monthlyTrends: monthlyTrafficTrends,
+      monthlyDateRangeNotice: resultMap.get_asin_traffic_trends_monthly?.dateRangeNotice || '',
       dailyTrends: dailyTrafficTrends,
     },
     sales: {
@@ -812,14 +951,17 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
         asins: Array.isArray(keyword.asins) ? keyword.asins : [],
       })),
       campaigns: adCampaignsList.slice(0, 20),
+      campaignTrends: Array.isArray(adCampaignTrendsData.campaigns) ? adCampaignTrendsData.campaigns : [],
+      campaignTrendPeriod: adCampaignTrendsData.period || null,
+      campaignsPeriod: adCampaignsData.period || null,
       trafficDistribution: parentTrafficDistribution,
       topVariations: Array.isArray(adOverviewData.topVariations) ? adOverviewData.topVariations : [],
       keywordTiers: Array.isArray(adOverviewData.keywordTiers) ? adOverviewData.keywordTiers : [],
       period: adOverviewData.period || null,
       scope: adOverviewData.scope || null,
       warnings: parentDeepDive.warnings,
-      adChanges: [],
-      infoChanges: [],
+      adChanges,
+      adChangeNotice: adChangeData.dataCoverageNotice || adChangeData.dateRangeNotice || '',
     },
     parentDeepDive,
     quota: {
@@ -848,6 +990,88 @@ async function aggregateFull62AsinDeepDive(asin, country = 'US', options = {}) {
   }
 
   return resultPayload;
+}
+
+async function aggregateMonthlyAsinKeywords(asin, country = 'US', options = {}) {
+  const cleanAsin = String(asin || '').trim().toUpperCase();
+  const cleanCountry = String(country || 'US').trim().toUpperCase();
+  if (!/^[A-Z0-9]{10}$/.test(cleanAsin)) throw new Error('请输入 10 位标准亚马逊 ASIN。');
+  if (!/^[A-Z]{2}$/.test(cleanCountry)) throw new Error('站点代码无效。');
+
+  const asMonth = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+  const end = new Date();
+  end.setDate(1);
+  const start = new Date(end);
+  start.setMonth(start.getMonth() - 2);
+  const startMonth = options.startMonth || asMonth(start);
+  const endMonth = options.endMonth || asMonth(end);
+  const userTask = options.userTask || `查询 ASIN ${cleanAsin} 的西柚月度关键词历史`;
+  const quotaResponse = await callXiyouMcp('get_account_credit_quota', {
+    user_task: userTask,
+    intent_summary: '读取西柚账户额度，确认可执行月度关键词补充查询。',
+  });
+  const quota = unwrapToolPayload(quotaResponse.data) || {};
+  if (quota.callable === false || quota.accountStatus === 'DISABLED') {
+    throw new Error('西柚 MCP 当前不可调用，未发起月度关键词查询。');
+  }
+
+  const pageSize = 1000;
+  const allRows = [];
+  let total = 0;
+  let searchTermCount = [];
+  let queryPeriod = null;
+  let totalCostCredits = 0;
+  let pagesLoaded = 0;
+  for (let page = 1; page <= 10; page += 1) {
+    const response = await callXiyouMcp('get_asin_keywords_monthly', {
+      asin: cleanAsin,
+      country: cleanCountry,
+      start_month: startMonth,
+      end_month: endMonth,
+      page,
+      page_size: pageSize,
+      sort_field: 'traffic',
+      sort_order: 'desc',
+      user_task: userTask,
+      intent_summary: `获取 ${startMonth} 至 ${endMonth} 的 ASIN 月度关键词第 ${page} 页，用于历史词库和流量结构图。`,
+    });
+    const payload = unwrapToolPayload(response.data) || {};
+    const rows = Array.isArray(payload.list) ? payload.list : [];
+    totalCostCredits += Number(response.costCredits) || 0;
+    pagesLoaded += 1;
+    total = Number(payload.total ?? payload.searchTermCount?.find?.((item) => item.type === 'all')?.count ?? total);
+    searchTermCount = Array.isArray(payload.searchTermCount) ? payload.searchTermCount : searchTermCount;
+    queryPeriod = payload.queryPeriod || queryPeriod;
+    allRows.push(...rows);
+    if (!rows.length || rows.length < pageSize || allRows.length >= total) break;
+  }
+
+  const uniqueRows = [...new Map(allRows.map((item) => [String(item.searchTerm || item.keyword || '').trim().toLowerCase(), item])).values()];
+  return {
+    asin: cleanAsin,
+    country: cleanCountry,
+    queryPeriod,
+    total,
+    loadedCount: uniqueRows.length,
+    pagesLoaded,
+    costCredits: totalCostCredits,
+    searchTermCount,
+    list: uniqueRows.map((item) => {
+      const traffic = item.trafficSummary?.traffic || item.traffic || {};
+      const ranks = Array.isArray(item.ranks) ? item.ranks : [];
+      return {
+        searchTerm: item.searchTerm || item.keyword || '',
+        searchTermZh: item.searchTermZh || null,
+        totalTraffic: Number(traffic.total ?? item.totalTraffic) || 0,
+        organicTraffic: Number(traffic.organic ?? item.organicTraffic) || 0,
+        adTraffic: Number(traffic.advertising ?? item.advertisingTraffic) || 0,
+        organicRank: ranks.find((rank) => rank.position === 'or')?.totalRank ?? ranks.find((rank) => rank.position === 'or')?.pageRank ?? null,
+        adRank: ranks.find((rank) => ['sp','sb','sbv','sor','ac'].includes(String(rank.position || '').toLowerCase()))?.totalRank
+          ?? ranks.find((rank) => ['sp','sb','sbv','sor','ac'].includes(String(rank.position || '').toLowerCase()))?.pageRank ?? null,
+        raw: item,
+      };
+    }),
+  };
 }
 
 // 2. Multi-ASIN Comparison Engine
@@ -1029,7 +1253,7 @@ async function aggregateBreakoutProducts(country = 'US') {
 
 // Server Setup
 const server = new Server(
-  { name: 'xydc-asin-analyzer', version: '2.9.0' },
+  { name: 'xydc-asin-analyzer', version: '3.1.0' },
   { capabilities: { tools: {}, resources: {} } }
 );
 
@@ -1038,13 +1262,13 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: 'open_asin_analyzer',
       title: '打开西柚洞察·全维亚马逊跨境情报总台',
-      description: '打开西柚竞品分析工作台。输入 ASIN 后查询商品详情、销量、流量、关键词、变体和父体广告；62 项 MCP 工具均可在工具箱按需执行。',
+      description: '打开西柚竞品分析工作台。输入 ASIN 后查询完整流量关键词库、月度/周度趋势、变体和父体广告活动；可打开西柚官网并将人工补录字段保存到插件服务器。',
       inputSchema: {
         type: 'object',
         properties: {
           asin: { type: 'string', description: '亚马逊 ASIN' },
           country: { type: 'string', enum: ['US', 'UK', 'DE', 'JP', 'CA', 'FR', 'IT', 'ES'], default: 'US' },
-          tab: { type: 'string', enum: ['asin', 'compare', 'keyword', 'category', 'breakout', 'tools', 'quota'], default: 'asin' },
+          tab: { type: 'string', enum: ['asin', 'official', 'compare', 'keyword', 'category', 'breakout', 'tools', 'quota'], default: 'asin' },
         },
       },
       _meta: {
@@ -1060,7 +1284,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: 'analyze_asin',
       title: '查询 ASIN 商品详情与竞品指标',
-      description: '输入 ASIN 后先检查西柚 MCP 额度，再查询商品详情、近30天订单、近7天流量、BSR、关键词、12周流量与15天关键词数量趋势、变体、父体关键词和父体广告。其余工具可在工具箱按需执行。',
+      description: '输入 ASIN 后先检查西柚 MCP 额度，再查询商品详情、近30天订单、近7天流量、90天 BSR 与信息变化、完整近7天关键词库、日/周/月流量、月订单、变体、父体关键词、父体广告活动及头部活动日趋势。三个月月度关键词库可在关键词页按需分页加载。',
       inputSchema: {
         type: 'object',
         properties: {
@@ -1087,6 +1311,23 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
         required: ['tool_name', 'arguments'],
       },
       _meta: { ui: { visibility: ['app', 'model'] } },
+    },
+    {
+      name: 'load_monthly_asin_keywords',
+      title: '加载 ASIN 月度关键词库',
+      description: '额度检查后分页读取当前 ASIN 最近三个月完整的月度关键词库；由用户按需触发，避免每次分析都额外消耗点数。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          asin: { type: 'string', description: '亚马逊 10 位 ASIN' },
+          country: { type: 'string', default: 'US' },
+          start_month: { type: 'string', description: '开始月份 YYYY-MM；省略时为当前月往前两个月' },
+          end_month: { type: 'string', description: '结束月份 YYYY-MM；省略时为当前月' },
+          user_task: { type: 'string', description: '发起当前查询的原始用户任务' },
+        },
+        required: ['asin'],
+      },
+      _meta: { ui: { visibility: ['app'] } },
     },
     {
       name: 'compare_asins',
@@ -1154,6 +1395,22 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       inputSchema: { type: 'object', properties: {} },
       _meta: { ui: { visibility: ['app', 'model'] } },
     },
+    {
+      name: 'manage_asin_supplement',
+      title: '读取或保存 ASIN 手工补录',
+      description: '按当前店铺在插件服务器数据目录中读取或保存 ASIN 人工补录字段，单独标记来源并与西柚 MCP 原始数据分开。',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['get', 'save'] },
+          asin: { type: 'string', description: '亚马逊 10 位 ASIN' },
+          country: { type: 'string', description: '站点代码，如 US' },
+          fields: { type: 'object', additionalProperties: { type: 'string' } },
+        },
+        required: ['action', 'asin', 'country'],
+      },
+      _meta: { ui: { visibility: ['app', 'model'] } },
+    },
   ],
 }));
 
@@ -1190,6 +1447,28 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
   const { name, arguments: args = {} } = req.params;
 
   try {
+    if (name === 'manage_asin_supplement') {
+      const asin = String(args.asin || '').trim().toUpperCase();
+      const country = String(args.country || '').trim().toUpperCase();
+      if (!/^[A-Z0-9]{10}$/.test(asin)) throw new Error('请输入 10 位标准亚马逊 ASIN。');
+      if (!/^[A-Z]{2}$/.test(country)) throw new Error('站点代码无效。');
+      if (args.action === 'get') {
+        const record = getAsinSupplement(asin, country);
+        return {
+          content: [{ type: 'text', text: record ? '已读取该 ASIN 的人工补录记录。' : '该 ASIN 暂无人工补录记录。' }],
+          structuredContent: { asin, country, record },
+        };
+      }
+      if (args.action === 'save') {
+        const record = putAsinSupplement(asin, country, args.fields || {});
+        return {
+          content: [{ type: 'text', text: `已保存 ${asin} 的人工补录字段。` }],
+          structuredContent: { asin, country, record },
+        };
+      }
+      throw new Error('action 只支持 get 或 save。');
+    }
+
     if (name === 'open_asin_analyzer') {
       let activeData = null;
       let targetAsin = args.asin ? String(args.asin).trim().toUpperCase() : '';
@@ -1213,6 +1492,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         activeAsin: activeData?.asin || targetAsin,
         country: activeData?.country || targetCountry,
         data: activeData,
+        supplement: targetAsin ? getAsinSupplement(targetAsin, targetCountry) : activeData?.asin ? getAsinSupplement(activeData.asin, activeData.country) : null,
         history: localCache.history || [],
         toolsCatalog,
       };
@@ -1235,7 +1515,19 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         : `ASIN ${data.asin} 查询完成：核心数据成功 ${data.pipelineStats.executedCount} 项，失败 ${data.pipelineStats.failedCount} 项，耗时 ${(data.pipelineStats.totalPipelineDuration / 1000).toFixed(1)} 秒。`;
       return {
         content: [{ type: 'text', text: summary }],
-        structuredContent: { activeAsin: data.asin, country: data.country, data, history: localCache.history || [] },
+        structuredContent: { activeAsin: data.asin, country: data.country, data, supplement: getAsinSupplement(data.asin, data.country), history: localCache.history || [] },
+      };
+    }
+
+    if (name === 'load_monthly_asin_keywords') {
+      const monthlyKeywordData = await aggregateMonthlyAsinKeywords(args.asin, args.country || 'US', {
+        startMonth: args.start_month,
+        endMonth: args.end_month,
+        userTask: args.user_task,
+      });
+      return {
+        content: [{ type: 'text', text: `已加载 ${monthlyKeywordData.loadedCount} / ${monthlyKeywordData.total} 个近三个月月度关键词。` }],
+        structuredContent: { monthlyKeywordData },
       };
     }
 
@@ -1313,6 +1605,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
           activeAsin: activeData?.asin || '',
           country: activeData?.country || 'US',
           data: activeData ? restoreSnapshot(activeData) : null,
+          supplement: activeData?.asin ? getAsinSupplement(activeData.asin, activeData.country) : null,
           history: localCache.history || [],
           toolsCatalog,
         },
