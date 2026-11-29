@@ -19,7 +19,7 @@ Cloudflare 的免费计划额度和限制可能变动。D1 超额时同步会报
 .\deploy-free.ps1
 ```
 
-脚本会在本机安全提示输入账户 ID 和 API Token（Token 使用隐藏输入，不写入磁盘），自动创建 D1、执行迁移、部署 Worker、生成 256 位同步密钥，并把 Worker 地址与同步密钥写入仓库根目录 `.env`。脚本不会显示密钥；`.env`、Cloudflare Worker Token 和账号专属 D1 ID 都不会提交到 GitHub。
+脚本会在本机安全提示输入账户 ID 和 API Token（Token 使用隐藏输入，不写入磁盘），自动创建 D1、执行迁移、部署 Worker、生成 256 位同步密钥，并把 Worker 地址与同步密钥写入仓库根目录 `.env`。脚本不会显示密钥；`.env`、Cloudflare Worker Token 和账号专属 D1 ID 都不会提交到 GitHub，D1 部署配置保存在被 Git 忽略的 `wrangler.deploy.jsonc`。
 
 部署完成后重启 Discover amzn，在侧边栏点击“立即同步与备份”，查看连接状态和冲突计数。部署后可以在 Cloudflare 控制台撤销临时 API Token；Worker 的存储密钥保留在 Cloudflare Secret 中。
 
@@ -37,3 +37,4 @@ Worker 兼容 `shell/cloud_sync.py` 的接口：
 - `PUT /api/v1/stores/{store}/modules/{module}/files/{path}`
 
 Google Drive 中的 `Discover amzn 数据备份` 文件夹用于保存人工/阶段性完整快照；它不是实时同步端。GitHub 保存代码，不保存 `.env`、令牌或店铺经营数据。
+

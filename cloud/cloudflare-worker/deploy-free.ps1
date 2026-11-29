@@ -5,6 +5,11 @@ $repoRoot = (Resolve-Path (Join-Path $workerRoot '..\..')).Path
 $nodePath = (Get-Command node -ErrorAction Stop).Source
 $wranglerPath = Join-Path $workerRoot 'node_modules\wrangler\bin\wrangler.js'
 $configPath = Join-Path $workerRoot 'wrangler.jsonc'
+$deployConfigPath = Join-Path $workerRoot 'wrangler.deploy.jsonc'
+
+if (-not (Test-Path -LiteralPath $deployConfigPath)) {
+    Copy-Item -LiteralPath $configPath -Destination $deployConfigPath
+}
 
 if (-not (Test-Path -LiteralPath $wranglerPath)) {
     Push-Location $workerRoot
@@ -43,17 +48,17 @@ try {
     Push-Location $workerRoot
     $pushedLocation = $true
 
-    $config = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $config = Get-Content -LiteralPath $deployConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
     $database = @($config.d1_databases)[0]
     if (-not $database -or $database.database_id -eq '00000000-0000-0000-0000-000000000000') {
-        & $nodePath $wranglerPath d1 create discover-amzn-data --binding DATA --update-config
+        & $nodePath $wranglerPath d1 create discover-amzn-data --binding DATA --update-config --config $deployConfigPath
         if ($LASTEXITCODE -ne 0) { throw 'D1 creation failed. Check the token permissions and account plan.' }
     }
 
-    & $nodePath $wranglerPath d1 migrations apply discover-amzn-data --remote
+    & $nodePath $wranglerPath d1 migrations apply discover-amzn-data --remote --config $deployConfigPath
     if ($LASTEXITCODE -ne 0) { throw 'D1 migration failed; the Worker has not been deployed.' }
 
-    $deployOutput = @(& $nodePath $wranglerPath deploy 2>&1)
+    $deployOutput = @(& $nodePath $wranglerPath deploy --config $deployConfigPath 2>&1)
     $deployExitCode = $LASTEXITCODE
     foreach ($line in $deployOutput) { Write-Host $line }
     if ($deployExitCode -ne 0) { throw 'Worker deployment failed.' }
@@ -67,7 +72,7 @@ try {
 
     $syncToken = (& $nodePath -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))").Trim()
     if ($syncToken -notmatch '^[a-f0-9]{64}$') { throw 'Could not generate the local sync secret.' }
-    $syncToken | & $nodePath $wranglerPath secret put DISCOVER_STORAGE_TOKEN
+    $syncToken | & $nodePath $wranglerPath secret put DISCOVER_STORAGE_TOKEN --config $deployConfigPath
     if ($LASTEXITCODE -ne 0) { throw 'Worker secret upload failed; local sync settings were not changed.' }
 
     $envPath = Join-Path $repoRoot '.env'
@@ -110,3 +115,4 @@ finally {
     $syncToken = $null
     $previousApiToken = $null
 }
+
