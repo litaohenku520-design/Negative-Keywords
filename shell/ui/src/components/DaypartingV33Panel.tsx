@@ -4,6 +4,12 @@ import {
   Typography, Alert, Upload, message, Tooltip, Segmented,
 } from 'antd';
 import { CopyOutlined, UploadOutlined, CheckCircleOutlined } from '@ant-design/icons';
+import {
+  UP_1127_HOURLY,
+  ALL_1127_HOURLY,
+  UP_14D_HOURLY,
+  UP_14D_WEEKDAYS,
+} from './DaypartingPerfData';
 
 const { Text } = Typography;
 
@@ -136,6 +142,7 @@ export const DaypartingV33Panel: React.FC = () => {
   const [discount, setDiscount] = useState<number>(1.0);
   const [sundayEnabled, setSundayEnabled] = useState<boolean>(true);
   const [onlyUpPrefix, setOnlyUpPrefix] = useState<boolean>(true);
+  const [perfDataset, setPerfDataset] = useState<'up1127' | 'all1127' | 'up14d'>('up1127');
   const [csvAggregates, setCsvAggregates] = useState<{
     all: Record<number, HourlyPerf>;
     up: Record<number, HourlyPerf>;
@@ -327,6 +334,56 @@ export const DaypartingV33Panel: React.FC = () => {
     return cols;
   }, []);
 
+  const builtinHourlyRows = useMemo(() => {
+    const src =
+      perfDataset === 'up1127'
+        ? UP_1127_HOURLY
+        : perfDataset === 'all1127'
+          ? ALL_1127_HOURLY
+          : UP_14D_HOURLY;
+    const totalSpd = src.reduce((a, b) => a + b.spd, 0);
+    return src.map((r) => {
+      const dim = getDimForHour(r.h);
+      const mult = round2((selectedTier === 6 ? dim.t6Base : dim.t3Base * tierObj.prop) * discount);
+      return {
+        key: r.h,
+        hourStr: `${String(r.h).padStart(2, '0')}:00`,
+        dimLabel: dim.label,
+        dimColor: dim.color,
+        mult,
+        impr: r.impr,
+        clk: r.clk,
+        spd: r.spd,
+        spdShare: totalSpd > 0 ? (r.spd / totalSpd) * 100 : 0,
+        cpc: r.clk > 0 ? r.spd / r.clk : 0,
+        ord: r.ord,
+        cvr: r.clk > 0 ? (r.ord / r.clk) * 100 : 0,
+        sal: r.sal,
+        roas: r.spd > 0 ? r.sal / r.spd : 0,
+      };
+    });
+  }, [perfDataset, selectedTier, tierObj.prop, discount]);
+
+  const builtinWeekdayRows = useMemo(() => {
+    const totalSpd = UP_14D_WEEKDAYS.reduce((a, b) => a + b.spd, 0);
+    return UP_14D_WEEKDAYS.map((w) => ({
+      key: w.day,
+      day: w.day,
+      days: w.days,
+      impr: w.impr,
+      clk: w.clk,
+      spd: w.spd,
+      spdShare: totalSpd > 0 ? (w.spd / totalSpd) * 100 : 0,
+      dailySpd: w.spd / w.days,
+      ord: w.ord,
+      cpc: w.clk > 0 ? w.spd / w.clk : 0,
+      cvr: w.clk > 0 ? (w.ord / w.clk) * 100 : 0,
+      sal: w.sal,
+      roas: w.spd > 0 ? w.sal / w.spd : 0,
+      ruleNote: w.day === '星期日' ? '周日 ×0.95 控费' : '周一至周六同频',
+    }));
+  }, []);
+
   return (
     <Space direction="vertical" size={14} style={{ width: '100%' }}>
       <Alert
@@ -393,6 +450,94 @@ export const DaypartingV33Panel: React.FC = () => {
           scroll={{ x: 1300 }}
           dataSource={matrixRows}
           columns={matrixColumns}
+        />
+      </Card>
+
+      <Card
+        title="最新 24 小时分时表现（11/27 黑五首日实测 vs 14 天基准）"
+        size="small"
+        extra={
+          <Segmented
+            size="small"
+            value={perfDataset}
+            onChange={(v) => setPerfDataset(v as 'up1127' | 'all1127' | 'up14d')}
+            options={[
+              { label: '11/27 黑五首日 (UPBestKS)', value: 'up1127' },
+              { label: '11/27 黑五首日 (全店)', value: 'all1127' },
+              { label: '11/12–11/25 14天基准 (UP)', value: 'up14d' },
+            ]}
+          />
+        }
+      >
+        <Table
+          size="small"
+          pagination={false}
+          scroll={{ x: 900, y: 360 }}
+          dataSource={builtinHourlyRows}
+          columns={[
+            { title: '小时', dataIndex: 'hourStr', key: 'hourStr', width: 65, fixed: 'left', render: (v: string) => <Text strong>{v}</Text> },
+            {
+              title: '所属维度',
+              dataIndex: 'dimLabel',
+              key: 'dimLabel',
+              width: 120,
+              render: (v: string, r: { dimColor: string }) => <Tag color={r.dimColor}>{v}</Tag>,
+            },
+            { title: `v34倍率(T${selectedTier})`, dataIndex: 'mult', key: 'mult', width: 90, render: (v: number) => v.toFixed(2) },
+            { title: '展示量', dataIndex: 'impr', key: 'impr', width: 80, render: (v: number) => v.toLocaleString() },
+            { title: '点击', dataIndex: 'clk', key: 'clk', width: 65 },
+            { title: '花费($)', dataIndex: 'spd', key: 'spd', width: 85, render: (v: number) => `$${v.toFixed(2)}` },
+            { title: '占比', dataIndex: 'spdShare', key: 'spdShare', width: 65, render: (v: number) => `${v.toFixed(1)}%` },
+            { title: 'CPC', dataIndex: 'cpc', key: 'cpc', width: 70, render: (v: number) => `$${v.toFixed(2)}` },
+            { title: '订单', dataIndex: 'ord', key: 'ord', width: 60 },
+            { title: 'CVR', dataIndex: 'cvr', key: 'cvr', width: 70, render: (v: number) => `${v.toFixed(1)}%` },
+            { title: '销售额($)', dataIndex: 'sal', key: 'sal', width: 85, render: (v: number) => `$${v.toFixed(2)}` },
+            {
+              title: 'ROAS',
+              dataIndex: 'roas',
+              key: 'roas',
+              width: 75,
+              render: (v: number, r: { spd: number }) => (
+                <Text strong style={{ color: r.spd === 0 ? undefined : v >= 2.0 ? '#15803d' : v >= 1.4 ? '#d97706' : '#cf1322' }}>
+                  {v.toFixed(2)}
+                </Text>
+              ),
+            },
+          ]}
+        />
+      </Card>
+
+      <Card
+        title="按星期表现汇总（周一至周日 · 11/12–11/25 完整 14 天 UPBestKS）"
+        size="small"
+        extra={<Tag color="blue">周一至周六同频 · 周日 ×0.95</Tag>}
+      >
+        <Table
+          size="small"
+          pagination={false}
+          scroll={{ x: 860 }}
+          dataSource={builtinWeekdayRows}
+          columns={[
+            { title: '星期', dataIndex: 'day', key: 'day', width: 80, render: (v: string) => <Text strong>{v}</Text> },
+            { title: '天数', dataIndex: 'days', key: 'days', width: 55 },
+            { title: '展示量', dataIndex: 'impr', key: 'impr', width: 90, render: (v: number) => v.toLocaleString() },
+            { title: '点击', dataIndex: 'clk', key: 'clk', width: 65 },
+            { title: '花费($)', dataIndex: 'spd', key: 'spd', width: 85, render: (v: number) => `$${v.toFixed(2)}` },
+            { title: '花费占比', dataIndex: 'spdShare', key: 'spdShare', width: 80, render: (v: number) => `${v.toFixed(1)}%` },
+            { title: '日均花费', dataIndex: 'dailySpd', key: 'dailySpd', width: 85, render: (v: number) => `$${v.toFixed(2)}` },
+            { title: '订单', dataIndex: 'ord', key: 'ord', width: 60 },
+            { title: 'CPC', dataIndex: 'cpc', key: 'cpc', width: 70, render: (v: number) => `$${v.toFixed(2)}` },
+            { title: 'CVR', dataIndex: 'cvr', key: 'cvr', width: 70, render: (v: number) => `${v.toFixed(2)}%` },
+            { title: '销售额($)', dataIndex: 'sal', key: 'sal', width: 90, render: (v: number) => `$${v.toFixed(2)}` },
+            {
+              title: 'ROAS',
+              dataIndex: 'roas',
+              key: 'roas',
+              width: 70,
+              render: (v: number) => <Text strong style={{ color: v >= 1.55 ? '#15803d' : '#d97706' }}>{v.toFixed(2)}</Text>,
+            },
+            { title: '调价规则', dataIndex: 'ruleNote', key: 'ruleNote', width: 120 },
+          ]}
         />
       </Card>
 
