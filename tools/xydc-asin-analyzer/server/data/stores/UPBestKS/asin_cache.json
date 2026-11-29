@@ -8,7 +8,7 @@
       "price": 19.99,
       "score": 33,
       "image": "https://m.media-amazon.com/images/I/91ER5oLMdbL._AC_UY512_.jpg",
-      "analyzedAt": "2026/11/29 08:33:22"
+      "analyzedAt": "2026/11/29 09:03:22"
     },
     {
       "asin": "B0H7R2X98W",
@@ -198753,7 +198753,7 @@
     "US_B0HK31RTP2_full62": {
       "asin": "B0HK31RTP2",
       "country": "US",
-      "analyzedAt": "2026/11/29 08:33:22",
+      "analyzedAt": "2026/11/29 09:03:22",
       "dataStatus": "SUCCESS",
       "errors": [],
       "overallScore": 33,
@@ -198772,7 +198772,7 @@
         "failedCount": 0,
         "standbyCount": 46,
         "totalCostCredits": 43,
-        "totalPipelineDuration": 2355
+        "totalPipelineDuration": 1926
       },
       "toolsExecutionManifest": [
         {
@@ -198856,7 +198856,7 @@
           "summary": "查询当前 MCP Token 所属账户的额度：当前套餐、账户状态、月额度与周额度（上限、已用、剩余、状态、重置时间）、额度包汇总、能否调用以及单次最多可用额度。本工具免费，不消耗额度。",
           "fullDesc": "查询当前 MCP Token 所属账户的额度：当前套餐、账户状态、月额度与周额度（上限、已用、剩余、状态、重置时间）、额度包汇总、能否调用以及单次最多可用额度。本工具免费，不消耗额度。\n\nUse when:\n    用户想知道还剩多少额度、额度什么时候重置、额度包还剩多少和何时到期、为什么工具调用被拒（周额度、月额度用完、额度包不足或账户停用），或在批量调用前确认额度是否充足。\n\nAvoid when:\n    用户要查看具体每一笔扣费明细时，请引导用户前往官网控制台的扣费明细页面；本工具只返回额度汇总。\n\nReturns:\n    planId、planName、accountStatus（ACTIVE / DISABLED）、monthly 与 weekly（limit、used、remaining、status、resetTime，remaining 可能为负数）、restrictions（周月额度和账户的受限状态：ACCOUNT_DISABLED / MONTHLY_EXHAUSTED / WEEKLY_EXHAUSTED，不反映额度包）、callable（现在能否调用；能否调用看 callable，不要只看 restrictions）、totalAvailable（周月可用额度加有效额度包剩余）、maxSingleCall（单次调用最多可用额度，一次调用只扣周月或某一个额度包，不拆分）、creditPacks（有效额度包的 remaining、count 和最早到期包 earliestExpiring）、queriedAt、timezone、note。\n\nErrors:\n    MCP Token 无效或已停用时返回 401；账户尚未开通开放平台额度时返回 403。账户停用、周额度或月额度用完时仍正常返回额度，并在 restrictions 中注明原因。",
           "status": "SUCCESS",
-          "latency": 294,
+          "latency": 317,
           "costCredits": 0,
           "inputArgs": {},
           "data": {
@@ -198869,27 +198869,27 @@
                 "earliestExpiring": null,
                 "remaining": 0
               },
-              "maxSingleCall": 15997,
+              "maxSingleCall": 15954,
               "monthly": {
                 "limit": 60000,
-                "remaining": 55997,
+                "remaining": 55954,
                 "resetTime": "2026-12-19 00:00:00",
                 "status": "ACTIVE",
-                "used": 4003
+                "used": 4046
               },
               "note": "额度基于已入账消耗，近期调用可能尚未完成扣费；额度信息用于判断当前限制，不保证足以完成任意一次工具调用。",
               "planId": "beta",
               "planName": "beta",
-              "queriedAt": "2026-11-29 08:33:19",
+              "queriedAt": "2026-11-29 09:03:20",
               "restrictions": [],
               "timezone": "Asia/Shanghai",
-              "totalAvailable": 15997,
+              "totalAvailable": 15954,
               "weekly": {
                 "limit": 20000,
-                "remaining": 15997,
+                "remaining": 15954,
                 "resetTime": "2026-11-30 00:00:00",
                 "status": "ACTIVE",
-                "used": 4003
+                "used": 4046
               }
             },
             "status": 200
@@ -198921,7 +198921,7 @@
           "summary": "获取单个 ASIN 的 BSR 排名和 Amazon 类目树。成功查询每次收取 2 credits；即使 BSR 排名和 Amazon 类目树均为空，仍收取 2 credits。查询失败不收费。",
           "fullDesc": "获取单个 ASIN 的 BSR 排名和 Amazon 类目树。成功查询每次收取 2 credits；即使 BSR 排名和 Amazon 类目树均为空，仍收取 2 credits。查询失败不收费。\n\nUse when:\n    用户需要一个商品的 BSR 排名或 Amazon 类目路径。支持 US、CA、MX、BR、UK、DE、FR、IT、ES、JP、AU、AE、SA；只接受单个 asin 字符串，不支持数组或批量。\n\nAvoid when:\n    用户只要商品信息或内部类目时使用 get_asin_info；历史 BSR 趋势使用 get_asin_bsr_trends。\n\nReturns:\n    classificationRanks 和 amzCategoryTree。数据源未提供的字段可能为空；查询失败时报错。",
           "status": "SUCCESS",
-          "latency": 1330,
+          "latency": 233,
           "costCredits": 2,
           "inputArgs": {
             "asin": "B0HK31RTP2",
@@ -199022,7 +199022,7 @@
           "summary": "查询单个 ASIN 的 BSR 类目排名日趋势。",
           "fullDesc": "查询单个 ASIN 的 BSR 类目排名日趋势。\n\nUse when:\n    用户要看商品在各类目下的 BSR 排名走势，判断销量排名改善、下滑或新品爬升节奏。\n\nAvoid when:\n    用户要关键词排名或词源流量时，使用 get_asin_keywords；\n    要月度关键词历史时，使用 get_asin_keywords_monthly。该接口只支持 US/CA/MX/BR/UK/DE/FR/ES/IT/JP。\n\nReturns:\n    每日各类目BSR排名趋势。",
           "status": "SUCCESS",
-          "latency": 809,
+          "latency": 156,
           "costCredits": 3,
           "inputArgs": {
             "asin": "B0HK31RTP2",
@@ -199362,7 +199362,7 @@
           "summary": "获取一个或多个 ASIN 的商品信息，包括标题、价格、评分、图片、品牌、上架日期、内部类目树、配送方式、费用、尺寸重量和五点描述。每个 ASIN 2 credits。",
           "fullDesc": "获取一个或多个 ASIN 的商品信息，包括标题、价格、评分、图片、品牌、上架日期、内部类目树、配送方式、费用、尺寸重量和五点描述。每个 ASIN 2 credits。\n\nUse when:\n    用户要查看或对比商品基础信息、属性和内部类目。支持批量，单次最多 100 个 ASIN。\n\nAvoid when:\n    用户要 BSR 排名或 Amazon 类目树时使用 get_asin_bsr，该工具一次只支持一个 ASIN；\n    用户要销量、流量或历史趋势时使用对应工具。\n\nReturns:\n    每个 ASIN 的基础信息、商品属性和 internalCategoryTree。已存字段可能为空；任一商品查询失败时整个工具报错，不返回部分结果。",
           "status": "SUCCESS",
-          "latency": 1258,
+          "latency": 146,
           "costCredits": 2,
           "inputArgs": {
             "asins": [
@@ -199439,7 +199439,7 @@
           "summary": "查询单个 ASIN 的商品信息日趋势，包括评分数、星级评分、各类价格及优惠信息。",
           "fullDesc": "查询单个 ASIN 的商品信息日趋势，包括评分数、星级评分、各类价格及优惠信息。\n\nUse when:\n    用户要复盘某段日期内评分数、星级评分、展示价、原价、划线价、Deal 价、Prime 价，以及优惠券、促销或订阅优惠的变化。\n\nAvoid when:\n    用户只要当前标题、主图、价格等商品基础信息时，使用 get_asin_info；\n    用户要复盘标题或主图变更时，使用 get_asin_info_change_trends。\n    查询范围越长，消耗越高。\n\nReturns:\n    每日商品信息，包括评分数（ratings）、星级评分（stars）、展示价、原价、划线价、Deal 价、Prime 价，以及优惠券、促销、订阅优惠和其他优惠信息。",
           "status": "SUCCESS",
-          "latency": 170,
+          "latency": 282,
           "costCredits": 3,
           "inputArgs": {
             "asin": "B0HK31RTP2",
@@ -199915,7 +199915,7 @@
           "summary": "关键词数量趋势：查询一个或多个 ASIN 的反查关键词数量日趋势，用于观察关键词覆盖规模及其结构每天的变化。",
           "fullDesc": "关键词数量趋势：查询一个或多个 ASIN 的反查关键词数量日趋势，用于观察关键词覆盖规模及其结构每天的变化。\n\nUse when:\n    用户要查看一段日期内 ASIN 的反查关键词数量是增加还是减少；\n    用户要比较自然关键词数量、广告关键词数量，或观察头部词、中长尾词及不同自然流量获得率档位的数量变化；\n    用户关注的是关键词规模和数量结构，而不是具体关键词明细或实际流量涨跌。\n\nAvoid when:\n    用户要查看具体有哪些关键词时，使用对应的 ASIN 反查关键词工具；\n    用户要按周或按月查看关键词数量趋势时，不使用本工具；\n    用户要分析自然流量、广告流量或总流量的实际涨跌时，使用对应的流量趋势工具；\n    不要用关键词数量增长直接推断流量增长。\n\nReturns:\n    每个 ASIN 在所选日期范围内每天的关键词数量，包括自然/广告关键词数量、各排名位置的关键词数量、头部/中长尾关键词数量，以及不同自然流量获得率档位的关键词数量。",
           "status": "SUCCESS",
-          "latency": 220,
+          "latency": 298,
           "costCredits": 2,
           "inputArgs": {
             "asins": [
@@ -201080,7 +201080,7 @@
           "summary": "反查关键词（近 7 天）：查询单个 ASIN 近 7 天在哪些关键词下有排名和流量，即 ASIN 反查关键词。",
           "fullDesc": "反查关键词（近 7 天）：查询单个 ASIN 近 7 天在哪些关键词下有排名和流量，即 ASIN 反查关键词。\n\nUse when:\n    用户想分析某个竞品的关键词布局、流量来源、自然/广告排名，或从一个 ASIN 拓展关键词机会。\n\nAvoid when:\n    用户要看关键词下有哪些 ASIN 竞争时，使用 get_keyword_asin_analysis；\n    用户要指定日期范围查询日级历史时，使用 get_asin_keywords_daily；\n    用户要看月度历史时，使用 get_asin_keywords_monthly。\n\nReturns:\n    关键词列表，每个词包含：关键词名称、自然/广告排名位置、流量、\n\t\t\t流量获得率、流量增长率等。可用于发现竞品的流量关键词。\n补充中文、流量占比/分布/展示位置获得率及异动、词标签。新增中文缺值为null。filters和rangeFilters在源分页前执行，条件取交集，区间闭合，获得率允许超过1。支持按总、自然、广告流量获得率筛选；筛选值使用小数比例，0.01代表1%，1代表100%，允许大于1。历史版本queryPeriod说明实际执行范围。旧计费不变。",
           "status": "SUCCESS",
-          "latency": 248,
+          "latency": 188,
           "costCredits": 1,
           "inputArgs": {
             "asin": "B0HK31RTP2",
@@ -201375,7 +201375,7 @@
           "summary": "查询单个 ASIN 的月订单量趋势，返回指定月份范围内每月的 orders。",
           "fullDesc": "查询单个 ASIN 的月订单量趋势，返回指定月份范围内每月的 orders。\n\nUse when:\n    用户明确要指定月份的订单量、月度销量趋势、历史销售规模或按月份复盘订单量增长节奏。\n\nAvoid when:\n    用户要近期或最近 30 天订单量，或要批量比较多个 ASIN 的近期订单量时，使用 get_asin_orders_last_30_days；\n    用户要商品标题、价格、星级评分等基础信息时，使用 get_asin_info；\n    要日级流量、BSR 或关键词排名时，使用对应趋势工具。\n\nReturns:\n    指定月份范围内每个月的订单量（orders）。",
           "status": "SUCCESS",
-          "latency": 212,
+          "latency": 271,
           "costCredits": 2,
           "inputArgs": {
             "asin": "B0HK31RTP2",
@@ -201447,7 +201447,7 @@
           "summary": "查询一个或多个 ASIN 的近期订单量，数据口径为最近 30 天。",
           "fullDesc": "查询一个或多个 ASIN 的近期订单量，数据口径为最近 30 天。\n\nUse when:\n    用户提到近期订单量、近期销量，想快速判断商品近期销量规模，\n    或要批量比较多个 ASIN 的近期订单量、为竞品分析补充当前订单量数据。\n    如果用户已经提供多个 ASIN，优先放在同一次 asins 列表中调用，减少重复请求。\n\nAvoid when:\n    用户要看按月的历史订单量和销量趋势时，使用 get_asin_order_trends；\n    用户要看商品标题、价格、评分等基础信息时，使用 get_asin_info。\n\nReturns:\n    每个 ASIN 的近期订单量 orders（统计口径为最近 30 天），以及本次查询的站点国家码。",
           "status": "SUCCESS",
-          "latency": 295,
+          "latency": 243,
           "costCredits": 1,
           "inputArgs": {
             "asins": [
@@ -201477,7 +201477,7 @@
           "summary": "查询一个或多个 ASIN 近 7 天流量，包含自然流量、广告流量和环比变化。",
           "fullDesc": "查询一个或多个 ASIN 近 7 天流量，包含自然流量、广告流量和环比变化。\n\nUse when:\n    用户想快速判断商品流量强弱、自然/广告流量占比、近 7 天流量变化，或对一批 ASIN 做流量体检。\n    如果用户已经提供多个 ASIN，优先放在同一次 asins 列表中调用，减少重复请求。\n\nAvoid when:\n    用户要看流量来自哪些关键词、自然/广告排名词或词源结构时，使用 get_asin_keywords；\n    要看长周期日趋势时，使用 get_asin_traffic_trends；要看月订单量时，使用 get_asin_order_trends。\n\nReturns:\n    每个ASIN近 7 天及前 7 天的自然流量、广告流量、总流量，关键词数量、\n    环比增长率、自然/广告流量占比等。",
           "status": "SUCCESS",
-          "latency": 307,
+          "latency": 265,
           "costCredits": 1,
           "inputArgs": {
             "asins": [
@@ -201519,7 +201519,7 @@
           "summary": "查询单个 ASIN 的日流量趋势，包括自然流量、广告流量和位置维度拆解。",
           "fullDesc": "查询单个 ASIN 的日流量趋势，包括自然流量、广告流量和位置维度拆解。\n\nUse when:\n    用户要看某个商品在一段时间内的流量走势、自然/广告流量变化、排名位置贡献或流量复盘。\n\nAvoid when:\n    用户只要近 7 天流量快照时，使用 get_asin_traffic；查询范围越长，消耗越高。\n\nReturns:\n    每日自然流量、广告流量和各展示位置的流量拆解。",
           "status": "SUCCESS",
-          "latency": 200,
+          "latency": 288,
           "costCredits": 3,
           "inputArgs": {
             "asin": "B0HK31RTP2",
@@ -202013,7 +202013,7 @@
           "summary": "按自然周查询单个 ASIN 的流量趋势，每周为周一至周日，包括自然流量、广告流量和位置维度拆解。",
           "fullDesc": "按自然周查询单个 ASIN 的流量趋势，每周为周一至周日，包括自然流量、广告流量和位置维度拆解。\n\nUse when:\n    用户要按周观察商品流量走势、过滤日级波动、比较连续多周的自然/广告流量变化，或复盘中期流量增长和下滑。\n    需要用户提供或可从上下文推断 start_week 和 end_week，否则先追问周区间。\n    输入日期可以是目标周内任意一天，查询范围会扩展为开始日期所在周的周一至结束日期所在周的周日。\n\nAvoid when:\n    用户要看日级流量变化时，使用 get_asin_traffic_trends；\n    用户要看更长周期的月度趋势时，使用 get_asin_traffic_trends_monthly；\n    用户只要近 7 天流量快照时，使用 get_asin_traffic。\n\nReturns:\n    每周的日期范围、自然流量、广告流量，以及各展示位置的流量拆解。",
           "status": "SUCCESS",
-          "latency": 222,
+          "latency": 183,
           "costCredits": 3,
           "inputArgs": {
             "asin": "B0HK31RTP2",
@@ -202269,7 +202269,7 @@
           "summary": "查询单个 ASIN 的变体关系，包括父体 ASIN、子体 ASIN 列表及各子体的变体属性。",
           "fullDesc": "查询单个 ASIN 的变体关系，包括父体 ASIN、子体 ASIN 列表及各子体的变体属性。\n\nUse when:\n    用户要确认父子变体结构、找到同组子 ASIN、合并分析变体矩阵，或判断某个 ASIN 属于哪个变体组。\n\nAvoid when:\n    用户要商品基础信息时，使用 get_asin_info；要流量时，使用 get_asin_traffic；\n    要近期或最近 30 天订单量时，使用 get_asin_orders_last_30_days；\n    要指定月份的历史订单量或月度趋势时，使用 get_asin_order_trends；\n    要关键词来源时，使用 get_asin_keywords。\n    AE/AU/SA 通过实时商品页解析，其余已支持站点继续使用现有数据源。\n\nReturns:\n    父体 ASIN、子体 ASIN 列表、变体维度及每个子体对应的 dimension/value 属性。",
           "status": "SUCCESS",
-          "latency": 170,
+          "latency": 224,
           "costCredits": 5,
           "inputArgs": {
             "asin": "B0HK31RTP2",
@@ -202289,19 +202289,19 @@
                 "B0HK2QQ7Z3"
               ],
               "country": "US",
-              "lastUpdatedTime": "2026-11-29 00:33:20",
+              "lastUpdatedTime": "2026-11-29 01:03:20",
               "parentAsin": "B0HK2QVTH6",
               "variationDimensions": [
                 {
                   "dimension": "Color",
                   "options": [
-                    "Wine Red",
                     "Black",
                     "Blue",
                     "Blue Green",
                     "Deep Purple",
                     "Light Brown",
-                    "Red"
+                    "Red",
+                    "Wine Red"
                   ]
                 }
               ],
@@ -202865,7 +202865,7 @@
           "summary": "查询父体在近7/14/30天或指定日期区间内的SP、SB、SBV广告活动，支持筛选、排序和分页。",
           "fullDesc": "查询父体在近7/14/30天或指定日期区间内的SP、SB、SBV广告活动，支持筛选、排序和分页。\n\nUse when:\n    用户要枚举父体活动、比较活动流量和投放变体，或选择活动下钻。\n\nAvoid when:\n    已选活动的周期汇总用get_parent_asin_ad_campaign_detail；每日变化用get_parent_asin_ad_campaign_trends。\n\nReturns:\n    匹配的活动总数和活动列表，包含流量、父体内占比、平均展示时长及变体贡献。\n\nAnalysis purpose:\n    用于建立父体的广告活动清单，按流量和父体占比识别主力、集中度及值得下钻的活动；活动ID和类型也是详情、趋势和活动词查询的入口。支持分页获取完整活动集合。\n\nNext step:\n    对高贡献或异常活动调用详情、活动趋势和广告关键词列表。",
           "status": "SUCCESS",
-          "latency": 683,
+          "latency": 855,
           "costCredits": 5,
           "inputArgs": {
             "asin": "B0HK31RTP2",
@@ -203011,7 +203011,7 @@
           "summary": "查询一个父体下全部纳入子体最新近7天的广告概况，输入子体ASIN后自动解析父体。",
           "fullDesc": "查询一个父体下全部纳入子体最新近7天的广告概况，输入子体ASIN后自动解析父体。\n\nUse when:\n    用户要了解父体广告规模、自然与广告流量结构、主要变体、活动和关键词层级。\n\nAvoid when:\n    查单子体用get_asin_traffic；查每日变化用get_parent_asin_traffic_trends；查历史日期区间用活动列表或广告关键词列表。本工具固定近7天。\n\nReturns:\n    实际范围和日期、活动数、关键词数、投放变体数及各分布的流量和占比。\n\nAnalysis purpose:\n    用于广告分析的第一步：确定父体范围、广告规模和主要流量集中对象，再选择活动或关键词下钻。输入是一个子体ASIN，返回范围是解析后的父体及实际纳入变体；返回scope和有效日期。\n\nNext step:\n    进一步用get_parent_asin_ad_campaigns枚举活动，用get_parent_asin_traffic_trends定位变化日期。",
           "status": "SUCCESS",
-          "latency": 695,
+          "latency": 865,
           "costCredits": 5,
           "inputArgs": {
             "asin": "B0HK31RTP2",
@@ -203180,7 +203180,7 @@
           "summary": "父体关键词列表（近7天）：输入一个子体ASIN，查看其所属父体最近7天的关键词覆盖，以及各子体的排名和流量表现。",
           "fullDesc": "父体关键词列表（近7天）：输入一个子体ASIN，查看其所属父体最近7天的关键词覆盖，以及各子体的排名和流量表现。\n\nUse when:\n用户明确要分析整个父体，了解多个子体共同覆盖的关键词和各自的流量贡献。\n\nAvoid when:\n仅分析单个ASIN时，使用 get_asin_keywords；比较用户指定的多个ASIN时，使用 get_multi_asin_keyword_comparison；查询历史月份时，使用 get_parent_asin_keywords_monthly。\n本工具只查询最新近7天，不支持指定历史日期。仅凭商品可能存在变体，不应自动扩大为父体分析。\n\nReturns:\n关键词列表，包含中文译文、覆盖的子体数量、各子体的自然和广告排名、流量、流量分布、展示位置及汇总表现，以及关键词异动和标签。暂无中文译文时为空。\n最多查询200个子体。超过200个时，按最近7天总流量从高到低选取；流量相同时按ASIN升序排列。汇总仅覆盖本次查询的子体。\n筛选针对全部匹配关键词执行后再分页；多个条件同时满足，数值范围包含上下界。流量获得率可能超过100%。支持按总、自然、广告流量获得率筛选；筛选值使用小数比例，0.01代表1%，1代表100%，允许大于1。",
           "status": "SUCCESS",
-          "latency": 237,
+          "latency": 289,
           "costCredits": 5,
           "inputArgs": {
             "asin": "B0HK31RTP2",
@@ -203240,6 +203240,65 @@
                           "advertising": "0.000000",
                           "organic": "0.000000",
                           "total": "0.000000"
+                        }
+                      }
+                    },
+                    {
+                      "asin": "B0HK2YTMLX",
+                      "country": "US",
+                      "ranks": [
+                        {
+                          "page": 1,
+                          "pageRank": 3,
+                          "position": "sp",
+                          "rankTime": "2026-11-23T21:16:36-08:00",
+                          "totalRank": 3
+                        }
+                      ],
+                      "trafficSummary": {
+                        "traffic": {
+                          "advertising": 50,
+                          "advertisingGrowthRate": "-0.695122",
+                          "organic": 0,
+                          "organicGrowthRate": "0.000000",
+                          "total": 50,
+                          "totalGrowthRate": "-0.695122"
+                        },
+                        "trafficAcquisitionRate": {
+                          "advertising": "0.007390",
+                          "advertisingGrowthRate": "-0.698197",
+                          "organic": "0.000000",
+                          "organicGrowthRate": "0.000000",
+                          "positions": [
+                            {
+                              "position": "sp",
+                              "value": "0.007390"
+                            }
+                          ],
+                          "total": "0.007390",
+                          "totalGrowthRate": "-0.698197"
+                        },
+                        "trafficDistribution": {
+                          "advertising": "1.000000",
+                          "advertisingDistribution": [
+                            {
+                              "position": "sp",
+                              "value": "1.000000"
+                            }
+                          ],
+                          "organic": "0.000000",
+                          "organicDistribution": null,
+                          "positionDistribution": [
+                            {
+                              "position": "sp",
+                              "value": "1.000000"
+                            }
+                          ]
+                        },
+                        "trafficRatio": {
+                          "advertising": "0.892857",
+                          "organic": "0.000000",
+                          "total": "0.892857"
                         }
                       }
                     },
@@ -203339,65 +203398,6 @@
                           "total": "0.000000"
                         }
                       }
-                    },
-                    {
-                      "asin": "B0HK2YTMLX",
-                      "country": "US",
-                      "ranks": [
-                        {
-                          "page": 1,
-                          "pageRank": 3,
-                          "position": "sp",
-                          "rankTime": "2026-11-23T21:16:36-08:00",
-                          "totalRank": 3
-                        }
-                      ],
-                      "trafficSummary": {
-                        "traffic": {
-                          "advertising": 50,
-                          "advertisingGrowthRate": "-0.695122",
-                          "organic": 0,
-                          "organicGrowthRate": "0.000000",
-                          "total": 50,
-                          "totalGrowthRate": "-0.695122"
-                        },
-                        "trafficAcquisitionRate": {
-                          "advertising": "0.007390",
-                          "advertisingGrowthRate": "-0.698197",
-                          "organic": "0.000000",
-                          "organicGrowthRate": "0.000000",
-                          "positions": [
-                            {
-                              "position": "sp",
-                              "value": "0.007390"
-                            }
-                          ],
-                          "total": "0.007390",
-                          "totalGrowthRate": "-0.698197"
-                        },
-                        "trafficDistribution": {
-                          "advertising": "1.000000",
-                          "advertisingDistribution": [
-                            {
-                              "position": "sp",
-                              "value": "1.000000"
-                            }
-                          ],
-                          "organic": "0.000000",
-                          "organicDistribution": null,
-                          "positionDistribution": [
-                            {
-                              "position": "sp",
-                              "value": "1.000000"
-                            }
-                          ]
-                        },
-                        "trafficRatio": {
-                          "advertising": "0.892857",
-                          "organic": "0.000000",
-                          "total": "0.892857"
-                        }
-                      }
                     }
                   ],
                   "correlation": {
@@ -203464,6 +203464,44 @@
                   "asinCount": 2,
                   "asins": [
                     {
+                      "asin": "B0HK2YTMLX",
+                      "country": "US",
+                      "ranks": [
+                        {
+                          "page": 1,
+                          "pageRank": 3,
+                          "position": "sp",
+                          "rankTime": "2026-11-18T11:32:24-08:00",
+                          "totalRank": 3
+                        }
+                      ],
+                      "trafficSummary": {
+                        "traffic": {
+                          "advertising": 0,
+                          "organic": 0,
+                          "total": 0
+                        },
+                        "trafficAcquisitionRate": {
+                          "advertising": "0.000000",
+                          "organic": "0.000000",
+                          "positions": null,
+                          "total": "0.000000"
+                        },
+                        "trafficDistribution": {
+                          "advertising": "0.000000",
+                          "advertisingDistribution": null,
+                          "organic": "0.000000",
+                          "organicDistribution": null,
+                          "positionDistribution": null
+                        },
+                        "trafficRatio": {
+                          "advertising": "0.000000",
+                          "organic": "0.000000",
+                          "total": "0.000000"
+                        }
+                      }
+                    },
+                    {
                       "asin": "B0HK2X2731",
                       "country": "US",
                       "ranks": [
@@ -203519,44 +203557,6 @@
                           "advertising": "0.489796",
                           "organic": "0.000000",
                           "total": "0.489796"
-                        }
-                      }
-                    },
-                    {
-                      "asin": "B0HK2YTMLX",
-                      "country": "US",
-                      "ranks": [
-                        {
-                          "page": 1,
-                          "pageRank": 3,
-                          "position": "sp",
-                          "rankTime": "2026-11-18T11:32:24-08:00",
-                          "totalRank": 3
-                        }
-                      ],
-                      "trafficSummary": {
-                        "traffic": {
-                          "advertising": 0,
-                          "organic": 0,
-                          "total": 0
-                        },
-                        "trafficAcquisitionRate": {
-                          "advertising": "0.000000",
-                          "organic": "0.000000",
-                          "positions": null,
-                          "total": "0.000000"
-                        },
-                        "trafficDistribution": {
-                          "advertising": "0.000000",
-                          "advertisingDistribution": null,
-                          "organic": "0.000000",
-                          "organicDistribution": null,
-                          "positionDistribution": null
-                        },
-                        "trafficRatio": {
-                          "advertising": "0.000000",
-                          "organic": "0.000000",
-                          "total": "0.000000"
                         }
                       }
                     }
@@ -204990,15 +204990,15 @@
                   "asinCount": 3,
                   "asins": [
                     {
-                      "asin": "B0HK2YTMLX",
+                      "asin": "B0HK2X2731",
                       "country": "US",
                       "ranks": [
                         {
-                          "page": 2,
-                          "pageRank": 2,
+                          "page": 1,
+                          "pageRank": 1,
                           "position": "sp",
-                          "rankTime": "2026-11-18T23:02:35-08:00",
-                          "totalRank": 8
+                          "rankTime": "2026-11-19T00:02:40-08:00",
+                          "totalRank": 1
                         }
                       ],
                       "trafficSummary": {
@@ -205066,15 +205066,15 @@
                       }
                     },
                     {
-                      "asin": "B0HK2X2731",
+                      "asin": "B0HK2YTMLX",
                       "country": "US",
                       "ranks": [
                         {
-                          "page": 1,
-                          "pageRank": 1,
+                          "page": 2,
+                          "pageRank": 2,
                           "position": "sp",
-                          "rankTime": "2026-11-19T00:02:40-08:00",
-                          "totalRank": 1
+                          "rankTime": "2026-11-18T23:02:35-08:00",
+                          "totalRank": 8
                         }
                       ],
                       "trafficSummary": {
@@ -205362,15 +205362,15 @@
                   "asinCount": 2,
                   "asins": [
                     {
-                      "asin": "B0HK2X2731",
+                      "asin": "B0HK2YTMLX",
                       "country": "US",
                       "ranks": [
                         {
-                          "page": 1,
-                          "pageRank": 2,
+                          "page": 2,
+                          "pageRank": 3,
                           "position": "sp",
-                          "rankTime": "2026-11-18T04:09:54-08:00",
-                          "totalRank": 2
+                          "rankTime": "2026-11-17T04:03:17-08:00",
+                          "totalRank": 9
                         }
                       ],
                       "trafficSummary": {
@@ -205400,15 +205400,15 @@
                       }
                     },
                     {
-                      "asin": "B0HK2YTMLX",
+                      "asin": "B0HK2X2731",
                       "country": "US",
                       "ranks": [
                         {
-                          "page": 2,
-                          "pageRank": 3,
+                          "page": 1,
+                          "pageRank": 2,
                           "position": "sp",
-                          "rankTime": "2026-11-17T04:03:17-08:00",
-                          "totalRank": 9
+                          "rankTime": "2026-11-18T04:09:54-08:00",
+                          "totalRank": 2
                         }
                       ],
                       "trafficSummary": {
@@ -208664,6 +208664,65 @@
                 }
               },
               {
+                "asin": "B0HK2YTMLX",
+                "country": "US",
+                "ranks": [
+                  {
+                    "page": 1,
+                    "pageRank": 3,
+                    "position": "sp",
+                    "rankTime": "2026-11-23T21:16:36-08:00",
+                    "totalRank": 3
+                  }
+                ],
+                "trafficSummary": {
+                  "traffic": {
+                    "advertising": 50,
+                    "advertisingGrowthRate": "-0.695122",
+                    "organic": 0,
+                    "organicGrowthRate": "0.000000",
+                    "total": 50,
+                    "totalGrowthRate": "-0.695122"
+                  },
+                  "trafficAcquisitionRate": {
+                    "advertising": "0.007390",
+                    "advertisingGrowthRate": "-0.698197",
+                    "organic": "0.000000",
+                    "organicGrowthRate": "0.000000",
+                    "positions": [
+                      {
+                        "position": "sp",
+                        "value": "0.007390"
+                      }
+                    ],
+                    "total": "0.007390",
+                    "totalGrowthRate": "-0.698197"
+                  },
+                  "trafficDistribution": {
+                    "advertising": "1.000000",
+                    "advertisingDistribution": [
+                      {
+                        "position": "sp",
+                        "value": "1.000000"
+                      }
+                    ],
+                    "organic": "0.000000",
+                    "organicDistribution": null,
+                    "positionDistribution": [
+                      {
+                        "position": "sp",
+                        "value": "1.000000"
+                      }
+                    ]
+                  },
+                  "trafficRatio": {
+                    "advertising": "0.892857",
+                    "organic": "0.000000",
+                    "total": "0.892857"
+                  }
+                }
+              },
+              {
                 "asin": "B0HK2X2731",
                 "country": "US",
                 "ranks": [
@@ -208759,65 +208818,6 @@
                     "total": "0.000000"
                   }
                 }
-              },
-              {
-                "asin": "B0HK2YTMLX",
-                "country": "US",
-                "ranks": [
-                  {
-                    "page": 1,
-                    "pageRank": 3,
-                    "position": "sp",
-                    "rankTime": "2026-11-23T21:16:36-08:00",
-                    "totalRank": 3
-                  }
-                ],
-                "trafficSummary": {
-                  "traffic": {
-                    "advertising": 50,
-                    "advertisingGrowthRate": "-0.695122",
-                    "organic": 0,
-                    "organicGrowthRate": "0.000000",
-                    "total": 50,
-                    "totalGrowthRate": "-0.695122"
-                  },
-                  "trafficAcquisitionRate": {
-                    "advertising": "0.007390",
-                    "advertisingGrowthRate": "-0.698197",
-                    "organic": "0.000000",
-                    "organicGrowthRate": "0.000000",
-                    "positions": [
-                      {
-                        "position": "sp",
-                        "value": "0.007390"
-                      }
-                    ],
-                    "total": "0.007390",
-                    "totalGrowthRate": "-0.698197"
-                  },
-                  "trafficDistribution": {
-                    "advertising": "1.000000",
-                    "advertisingDistribution": [
-                      {
-                        "position": "sp",
-                        "value": "1.000000"
-                      }
-                    ],
-                    "organic": "0.000000",
-                    "organicDistribution": null,
-                    "positionDistribution": [
-                      {
-                        "position": "sp",
-                        "value": "1.000000"
-                      }
-                    ]
-                  },
-                  "trafficRatio": {
-                    "advertising": "0.892857",
-                    "organic": "0.000000",
-                    "total": "0.892857"
-                  }
-                }
               }
             ]
           },
@@ -208827,6 +208827,44 @@
             "asinCount": 2,
             "totalTraffic": 24,
             "asins": [
+              {
+                "asin": "B0HK2YTMLX",
+                "country": "US",
+                "ranks": [
+                  {
+                    "page": 1,
+                    "pageRank": 3,
+                    "position": "sp",
+                    "rankTime": "2026-11-18T11:32:24-08:00",
+                    "totalRank": 3
+                  }
+                ],
+                "trafficSummary": {
+                  "traffic": {
+                    "advertising": 0,
+                    "organic": 0,
+                    "total": 0
+                  },
+                  "trafficAcquisitionRate": {
+                    "advertising": "0.000000",
+                    "organic": "0.000000",
+                    "positions": null,
+                    "total": "0.000000"
+                  },
+                  "trafficDistribution": {
+                    "advertising": "0.000000",
+                    "advertisingDistribution": null,
+                    "organic": "0.000000",
+                    "organicDistribution": null,
+                    "positionDistribution": null
+                  },
+                  "trafficRatio": {
+                    "advertising": "0.000000",
+                    "organic": "0.000000",
+                    "total": "0.000000"
+                  }
+                }
+              },
               {
                 "asin": "B0HK2X2731",
                 "country": "US",
@@ -208883,44 +208921,6 @@
                     "advertising": "0.489796",
                     "organic": "0.000000",
                     "total": "0.489796"
-                  }
-                }
-              },
-              {
-                "asin": "B0HK2YTMLX",
-                "country": "US",
-                "ranks": [
-                  {
-                    "page": 1,
-                    "pageRank": 3,
-                    "position": "sp",
-                    "rankTime": "2026-11-18T11:32:24-08:00",
-                    "totalRank": 3
-                  }
-                ],
-                "trafficSummary": {
-                  "traffic": {
-                    "advertising": 0,
-                    "organic": 0,
-                    "total": 0
-                  },
-                  "trafficAcquisitionRate": {
-                    "advertising": "0.000000",
-                    "organic": "0.000000",
-                    "positions": null,
-                    "total": "0.000000"
-                  },
-                  "trafficDistribution": {
-                    "advertising": "0.000000",
-                    "advertisingDistribution": null,
-                    "organic": "0.000000",
-                    "organicDistribution": null,
-                    "positionDistribution": null
-                  },
-                  "trafficRatio": {
-                    "advertising": "0.000000",
-                    "organic": "0.000000",
-                    "total": "0.000000"
                   }
                 }
               }
@@ -209717,15 +209717,15 @@
             "totalTraffic": 0,
             "asins": [
               {
-                "asin": "B0HK2YTMLX",
+                "asin": "B0HK2X2731",
                 "country": "US",
                 "ranks": [
                   {
-                    "page": 2,
-                    "pageRank": 2,
+                    "page": 1,
+                    "pageRank": 1,
                     "position": "sp",
-                    "rankTime": "2026-11-18T23:02:35-08:00",
-                    "totalRank": 8
+                    "rankTime": "2026-11-19T00:02:40-08:00",
+                    "totalRank": 1
                   }
                 ],
                 "trafficSummary": {
@@ -209793,15 +209793,15 @@
                 }
               },
               {
-                "asin": "B0HK2X2731",
+                "asin": "B0HK2YTMLX",
                 "country": "US",
                 "ranks": [
                   {
-                    "page": 1,
-                    "pageRank": 1,
+                    "page": 2,
+                    "pageRank": 2,
                     "position": "sp",
-                    "rankTime": "2026-11-19T00:02:40-08:00",
-                    "totalRank": 1
+                    "rankTime": "2026-11-18T23:02:35-08:00",
+                    "totalRank": 8
                   }
                 ],
                 "trafficSummary": {
@@ -209969,15 +209969,15 @@
             "totalTraffic": 0,
             "asins": [
               {
-                "asin": "B0HK2X2731",
+                "asin": "B0HK2YTMLX",
                 "country": "US",
                 "ranks": [
                   {
-                    "page": 1,
-                    "pageRank": 2,
+                    "page": 2,
+                    "pageRank": 3,
                     "position": "sp",
-                    "rankTime": "2026-11-18T04:09:54-08:00",
-                    "totalRank": 2
+                    "rankTime": "2026-11-17T04:03:17-08:00",
+                    "totalRank": 9
                   }
                 ],
                 "trafficSummary": {
@@ -210007,15 +210007,15 @@
                 }
               },
               {
-                "asin": "B0HK2YTMLX",
+                "asin": "B0HK2X2731",
                 "country": "US",
                 "ranks": [
                   {
-                    "page": 2,
-                    "pageRank": 3,
+                    "page": 1,
+                    "pageRank": 2,
                     "position": "sp",
-                    "rankTime": "2026-11-17T04:03:17-08:00",
-                    "totalRank": 9
+                    "rankTime": "2026-11-18T04:09:54-08:00",
+                    "totalRank": 2
                   }
                 ],
                 "trafficSummary": {
@@ -210121,9 +210121,9 @@
         "infoChanges": []
       },
       "quota": {
-        "totalAvailable": 15997,
-        "weeklyRemaining": 15997,
-        "monthlyRemaining": 55997
+        "totalAvailable": 15954,
+        "weeklyRemaining": 15954,
+        "monthlyRemaining": 55954
       }
     }
   }
