@@ -446,7 +446,13 @@ function RootApp() {
   const moduleAiContext = aiModuleContexts[activeKey];
   const activeAiContext = moduleAiContext?.storeId === activeStoreId ? moduleAiContext : undefined;
 
-  const aiQuickPrompts = activeKey === 'dayparting'
+  const aiQuickPrompts = activeKey === 'neg'
+    ? [
+      '读取当前否词规则配置和竞品品牌清单',
+      '检查竞品品牌拦截开关与品牌清单是否一致',
+      '根据我提供的竞品品牌提出规则修改预览',
+    ]
+    : activeKey === 'dayparting'
     ? activeAiContext?.hasUploadedData
       ? [
         '对比 CSV 实测表现与当前倍率，找出值得复核的时段',
@@ -493,6 +499,76 @@ function RootApp() {
         ...prev,
         { role: 'assistant', content: res?.reply || '（无返回内容）', model: res?.model },
       ]);
+
+      const actionPreview = res?.action_preview;
+      if (actionPreview?.preview_id && Array.isArray(actionPreview.diff) && actionPreview.diff.length > 0) {
+        const formatValue = (value: unknown) => {
+          const text = Array.isArray(value)
+            ? (value.length ? value.join('、') : '（空列表）')
+            : typeof value === 'boolean'
+              ? (value ? '开启' : '关闭')
+              : String(value ?? '');
+          return text.length > 1800 ? `${text.slice(0, 1800)}…（内容过长，已截断）` : text;
+        };
+        Modal.confirm({
+          title: '确认 Gemini 提议的否词配置变更',
+          width: 620,
+          okText: '确认并保存',
+          cancelText: '取消',
+          content: (
+            <Flex vertical gap={10} style={{ marginTop: 8, maxHeight: '55vh', overflowY: 'auto' }}>
+              <Text type="secondary">
+                变更尚未写入。预览 5 分钟内有效；确认后保存到否词规则配置，并立即清除相关匹配缓存。
+              </Text>
+              {actionPreview.diff.map((item: any) => (
+                <div key={item.key} style={{ border: '1px solid var(--neg-border)', borderRadius: 8, padding: 10 }}>
+                  <Text strong>{item.label || item.key}</Text>
+                  <div style={{ marginTop: 6, overflowWrap: 'anywhere' }}>
+                    <Text type="secondary">当前：</Text>{formatValue(item.before)}
+                  </div>
+                  <div style={{ marginTop: 4, overflowWrap: 'anywhere' }}>
+                    <Text type="secondary">修改为：</Text>{formatValue(item.after)}
+                  </div>
+                </div>
+              ))}
+              <Text type="secondary">Gemini API Key、Token 和账号凭据不属于可读取或修改的配置。</Text>
+            </Flex>
+          ),
+          onOk: async () => {
+            if (requestStoreId !== activeStoreIdRef.current) {
+              message.warning('店铺已切换，请回到原店铺重新生成配置预览。');
+              throw new Error('店铺已切换');
+            }
+            try {
+              const applied = await window.__MCP_API_FETCH__!('/api/gemini-config/apply', {
+                method: 'POST',
+                body: JSON.stringify({ preview_id: actionPreview.preview_id }),
+              });
+              if (applied?.error || applied?.status !== 'ok') throw new Error(applied?.error || '配置保存失败');
+              const updatedKeys = Array.isArray(applied.updated) ? applied.updated : [];
+              window.dispatchEvent(new CustomEvent('discover-amzn:neg-config-updated', { detail: { updated: updatedKeys } }));
+              message.success(`已保存 Gemini 确认的 ${Array.isArray(applied.updated) ? applied.updated.length : 0} 项配置`);
+              setAiMessages((prev) => [
+                ...prev,
+                { role: 'assistant', content: '配置已按你确认的预览保存。后续规则分类会使用新配置；如果修改了竞品品牌清单，当前已导入的数据可点击「重新分类」应用新规则。', model: res?.model },
+              ]);
+            } catch (err: any) {
+              message.error(`配置未保存：${err?.message || err}`);
+              throw err;
+            }
+          },
+          onCancel: () => {
+            void window.__MCP_API_FETCH__!('/api/gemini-config/cancel', {
+              method: 'POST',
+              body: JSON.stringify({ preview_id: actionPreview.preview_id }),
+            }).catch(() => {});
+            setAiMessages((prev) => [
+              ...prev,
+              { role: 'assistant', content: '已取消这次配置变更，现有设置保持不变。', model: res?.model },
+            ]);
+          },
+        });
+      }
     } catch (err: any) {
       if (requestId === aiRequestIdRef.current && requestStoreId === activeStoreIdRef.current) {
         message.error(`Gemini 助手请求失败: ${err?.message || err}`);
@@ -895,7 +971,8 @@ function RootApp() {
 
           <Flex align="center" gap={6} wrap="wrap">
             <Text type="secondary" style={{ fontSize: 11 }}>
-              发送时会附上当前模块和店铺的可用摘要；分时 CSV 只发送本地汇总指标，不发送原始行。
+              否词助手可读取安全规则配置；修改建议会先展示新旧值，确认后才保存。API Key、Token 等凭据不会发送给 Gemini。
+              分时 CSV 只发送本地汇总指标，不发送原始行。
             </Text>
             {activeKey === 'dayparting' && (
               <Tag color={activeAiContext?.hasUploadedData ? 'green' : 'default'} style={{ margin: 0 }}>

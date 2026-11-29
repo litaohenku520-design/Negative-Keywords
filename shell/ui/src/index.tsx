@@ -2028,7 +2028,7 @@ const NegKeywordTool: React.FC = () => {
   const [asinFolderExporting, setAsinFolderExporting] = useState(false);
   const [geminiAuditing, setGeminiAuditing] = useState(false);
   const [geminiAuditModalOpen, setGeminiAuditModalOpen] = useState(false);
-  const [geminiAuditMeta, setGeminiAuditMeta] = useState<{ model?: string; auditedCount?: number; falseDenyCount?: number }>({});
+  const [geminiAuditMeta, setGeminiAuditMeta] = useState<{ model?: string; auditedCount?: number; falseDenyCount?: number; brandRuleCount?: number }>({});
   const [geminiAuditRows, setGeminiAuditRows] = useState<Array<{
     key: React.Key;
     campaign: string;
@@ -3304,6 +3304,18 @@ const NegKeywordTool: React.FC = () => {
     const resetData = data.map(r => ({ ...r, manualOverride: false }));
     await processClassification(resetData);
   }, [data, processClassification]);
+
+  useEffect(() => {
+    const handleAssistantConfigUpdate = (event: Event) => {
+      const updated = (event as CustomEvent<{ updated?: string[] }>).detail?.updated || [];
+      void loadConfig();
+      if (!updated.some(key => key === 'intercept_brand' || key === 'require_case')) {
+        message.info('Gemini 已更新否词规则；如需重新判定当前已导入的搜索词，请点击「重新分类」。');
+      }
+    };
+    window.addEventListener('discover-amzn:neg-config-updated', handleAssistantConfigUpdate);
+    return () => window.removeEventListener('discover-amzn:neg-config-updated', handleAssistantConfigUpdate);
+  }, [loadConfig]);
 
   // ============ Manual Tag Changes ============
 
@@ -4803,6 +4815,7 @@ const NegKeywordTool: React.FC = () => {
                                 model: res.model,
                                 auditedCount: res.audited_count,
                                 falseDenyCount: res.false_deny_count,
+                                brandRuleCount: res.brand_rule_count,
                               });
                               setGeminiAuditRows(Array.isArray(res.results) ? res.results : []);
                               setGeminiAuditModalOpen(true);
@@ -4849,6 +4862,9 @@ const NegKeywordTool: React.FC = () => {
                             <Tag color="blue">本次复核 {geminiAuditMeta.auditedCount || 0} 条（按当前否词前 100 条）</Tag>
                             <Tag color="red">疑似误否 {geminiAuditRows.filter(r => r.verdict === 'false_deny').length} 条</Tag>
                             <Tag color="green">确认否掉 {geminiAuditRows.filter(r => r.verdict === 'correct_deny').length} 条</Tag>
+                            {(geminiAuditMeta.brandRuleCount || 0) > 0 && (
+                              <Tag color="purple">按竞品品牌规则确认 {geminiAuditMeta.brandRuleCount} 条</Tag>
+                            )}
                             <Tag color="gold">待定 {geminiAuditRows.filter(r => r.verdict === 'uncertain').length} 条</Tag>
                           </Flex>
                           <Table
