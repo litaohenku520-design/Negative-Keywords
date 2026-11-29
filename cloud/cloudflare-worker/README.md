@@ -13,32 +13,15 @@ Cloudflare 的免费计划额度和限制可能变动。D1 超额时同步会报
 
 ## 首次部署
 
-需要 Node.js 和一个 Cloudflare 账号。以下命令都在仓库的 `cloud/cloudflare-worker/` 目录执行：
+需要 Node.js 和一个 Cloudflare 账号。为了避免 Wrangler 默认 OAuth 申请的宽权限，本部署使用短期、限定账户的 API Token：在 [Cloudflare API Tokens](https://dash.cloudflare.com/profile/api-tokens) 创建一个有效期较短的自定义令牌，只授予目标账户的 `Workers Scripts Edit` 和 `D1 Write`，不要勾选账单权限。随后在仓库的 `cloud/cloudflare-worker/` 目录运行：
 
 ```powershell
-npm install
-npx wrangler login
-npm run db:create
-npm run db:migrate
-npx wrangler secret put DISCOVER_STORAGE_TOKEN
-npm run deploy
+.\deploy-free.ps1
 ```
 
-创建令牌时，先在另一个 PowerShell 窗口运行下面命令生成随机值，再把它输入 `secret put` 的提示。不要把令牌写入 Git、Google Drive 备份或聊天：
+脚本会在本机安全提示输入账户 ID 和 API Token（Token 使用隐藏输入，不写入磁盘），自动创建 D1、执行迁移、部署 Worker、生成 256 位同步密钥，并把 Worker 地址与同步密钥写入仓库根目录 `.env`。脚本不会显示密钥；`.env`、Cloudflare Worker Token 和账号专属 D1 ID 都不会提交到 GitHub。
 
-```powershell
-node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
-```
-
-部署完成后，Wrangler 会输出 Worker HTTPS 地址。回到仓库根目录，将该地址和同一个随机令牌写入本机 `.env`：
-
-```dotenv
-DISCOVER_CLOUD_URL=https://discover-amzn-storage.<account>.workers.dev
-DISCOVER_CLOUD_TOKEN=<本机生成的随机令牌>
-DISCOVER_CLOUD_SYNC_INTERVAL=300
-```
-
-`.env` 已加入 Git 忽略。重启 Discover amzn，在侧边栏点击“立即同步与备份”，查看连接状态和冲突计数。
+部署完成后重启 Discover amzn，在侧边栏点击“立即同步与备份”，查看连接状态和冲突计数。部署后可以在 Cloudflare 控制台撤销临时 API Token；Worker 的存储密钥保留在 Cloudflare Secret 中。
 
 ## 存储实现
 
