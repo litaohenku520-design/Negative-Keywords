@@ -97,6 +97,7 @@ interface StoreMeta {
 interface CloudSyncState {
   enabled?: boolean;
   connected?: boolean;
+  provider?: string;
   last_success?: string;
   last_error?: string;
   uploaded?: number;
@@ -427,19 +428,20 @@ function RootApp() {
   }, []);
 
   const currentStoreObj = stores.find((s) => s.id === activeStoreId);
+  const cloudSyncTarget = cloudSync?.provider === 'google-apps-script' ? 'Google Drive' : '云端';
   const cloudSyncLabel = !cloudSync?.enabled
-    ? '云端未配置'
+    ? `${cloudSyncTarget}未配置`
     : !cloudSync.connected
-      ? '云端连接中断'
+      ? `${cloudSyncTarget}连接中断`
       : cloudSync.conflict_count
-        ? `云端冲突 ${cloudSync.conflict_count}`
-        : '云端同步正常';
+        ? `${cloudSyncTarget}冲突 ${cloudSync.conflict_count}`
+        : `${cloudSyncTarget}同步正常`;
   const cloudSyncColor = !cloudSync?.enabled ? 'default' : !cloudSync.connected ? 'red' : cloudSync.conflict_count ? 'orange' : 'green';
   const cloudSyncTooltip = !cloudSync?.enabled
-    ? '在插件根目录 .env 配置 DISCOVER_CLOUD_URL 和 DISCOVER_CLOUD_TOKEN'
+    ? '部署云端同步后，在插件根目录 .env 配置服务地址和同步令牌'
     : cloudSync.last_error || (cloudSync.conflict_count
       ? (cloudSync.conflicts || []).slice(0, 3).map((item) => `${item.store}/${item.module}/${item.path}`).join('；')
-      : `最近同步：${cloudSync.last_success || '等待首次同步'}`);
+      : `${cloudSyncTarget} · 最近同步：${cloudSync.last_success || '等待首次同步'}`);
   const activeModObj = MODULES.find((m) => m.key === activeKey);
   const moduleAiContext = aiModuleContexts[activeKey];
   const activeAiContext = moduleAiContext?.storeId === activeStoreId ? moduleAiContext : undefined;
@@ -715,7 +717,7 @@ function RootApp() {
                       onClick={() => setAiDrawerOpen(true)}
                     />
                   </Tooltip>
-                  <Tooltip title="立即同步业务数据并生成 Google Drive 备份" placement="right">
+                  <Tooltip title="立即同步业务数据并生成 ZIP 快照；实时同步由后台持续运行" placement="right">
                     <Button
                       size="small"
                       type="primary"

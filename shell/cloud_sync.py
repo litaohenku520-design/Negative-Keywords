@@ -192,7 +192,7 @@ class CloudSyncWorker:
         self._initial_done = threading.Event()
         self._local_hash_cache: dict[str, tuple[int, int, str]] = {}
         self._status = {
-            "enabled": bool(self.base_url and self.token), "connected": False,
+            "enabled": bool(self.base_url and self.token), "connected": False, "provider": self.provider,
             "last_success": "", "last_error": "", "uploaded": 0, "downloaded": 0,
             "conflict_count": 0, "conflicts": [], "store_count": 0,
         }
