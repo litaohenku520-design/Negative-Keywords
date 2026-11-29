@@ -50,7 +50,7 @@ SUB_PLUGIN_SPECS: dict[str, dict[str, Any]] = {
         "folder": "erp-workbench",
         "title": "库存销售分析",
         "entry_tool": "open_workbench",
-        "entry_args": {"tab": "inventory"},
+        "entry_args": {},
     },
     "upbestks-product-hub": {
         "folder": "product-hub",

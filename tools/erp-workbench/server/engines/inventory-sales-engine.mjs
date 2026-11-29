@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import ExcelJS from 'exceljs';
-import { DATA_DIR, ensureExportDir, loadConfig, readAllSheets, readSpreadsheetRows } from './file-io.mjs';
+import { ensureExportDir, RESULT_PATH, readAllSheets, readSpreadsheetRows } from './file-io.mjs';
 
-const SNAPSHOT_PATH = path.join(DATA_DIR, 'inventory-sales-result.json');
+const SNAPSHOT_PATH = RESULT_PATH;
 const SALES_DAYS_DEFAULT = 22;
 const ALERT_DANGER_DAYS = 15;
 const ALERT_WARNING_DAYS = 30;
@@ -84,11 +84,11 @@ function getValue(row, headers, field, config = {}) {
 async function loadSheets(filePath) {
   const ext = path.extname(filePath).toLowerCase();
   if (ext === '.xlsx' || ext === '.xlsm') return await readAllSheets(filePath);
-  if (ext === '.csv') {
+  if (ext === '.csv' || ext === '.txt') {
     const parsed = await readSpreadsheetRows(filePath, 0);
     return { [parsed.sheetName || 'CSV']: parsed.rows };
   }
-  throw new Error('仅支持 XLSX、XLSM、CSV 文件：' + path.basename(filePath));
+  throw new Error('仅支持 XLSX、XLSM、CSV 和制表符 TXT 文件：' + path.basename(filePath));
 }
 
 function findSheet(sheets, names) {
@@ -474,8 +474,7 @@ export function clearInventorySalesResult() {
 }
 
 function writeInventoryWorkbook(result) {
-  const cfg = loadConfig();
-  const outDir = ensureExportDir(cfg);
+  const outDir = ensureExportDir();
   const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const exportPath = path.join(outDir, '库存销售分析_' + ts + '.xlsx');
   const wb = new ExcelJS.Workbook();
@@ -588,7 +587,6 @@ export async function analyzeInventorySales({
   overstockWarnDays,
   exportExcel = true,
 }) {
-  const cfg = loadConfig();
   const salesDays = Math.max(1, Number(dataDays) || SALES_DAYS_DEFAULT);
   const sourcePath = filePath || fbaFilePath || adYesterdayFilePath || ad30dFilePath || adFilePath;
   if (!sourcePath) throw new Error('请至少选择赛狐库存销售报告');
