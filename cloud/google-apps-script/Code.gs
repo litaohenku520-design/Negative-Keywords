@@ -157,12 +157,13 @@ function listChildren(parentId, foldersOnly) {
   const result = [];
   let pageToken = null;
   do {
-    const response = Drive.Files.list({
+    const options = {
       q: query,
       pageSize: 1000,
-      pageToken: pageToken,
       fields: "nextPageToken,files(id,name,mimeType,description,size,modifiedTime)"
-    });
+    };
+    if (pageToken) options.pageToken = pageToken;
+    const response = Drive.Files.list(options);
     result.push.apply(result, response.files || []);
     pageToken = response.nextPageToken || null;
   } while (pageToken);
