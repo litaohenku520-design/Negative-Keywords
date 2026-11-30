@@ -798,15 +798,21 @@ function writeInventoryWorkbook(result) {
 
   const sheet = wb.addWorksheet('库存销售明细');
   const periodSalesHeaders = ['昨日销量', '3天销量', '7天销量', '14天销量', '30天销量', '60天销量', '90天销量'];
-  const headers = ['ASIN', 'MSKU', 'SKU', '品名', '广告活动', '广告组', 'FBA可售', 'FBA总库存', 'FBA在途', '采购在途', '日均销量', ...periodSalesHeaders, '总销量', '广告销量', '自然销量', '总销售额', '广告销售额', '广告花费', '广告ACOS%', 'ROAS', '展示量', '点击量', 'CTR%', '可售天数', '货件名称', '预计到货', '到货前断货天数', 'FBA核对', '库存差异', '预警状态'];
+  const headers = ['ASIN', 'MSKU', 'SKU', '品名', '广告组合/Portfolio', '广告活动/Campaign', '广告组/Ad Group', 'FBA可售（产品级）', 'FBA总库存（产品级）', 'FBA在途（产品级）', '采购在途（产品级）', '日均销量（产品级）', ...periodSalesHeaders, 'ERP总销量（产品级）', '该活动广告销量', '自然销量估算（产品级）', 'ERP总销售额（产品级）', '该活动广告销售额', '该活动广告花费', '该活动ACOS%', '该活动ROAS', '该活动展示量', '该活动点击量', '该活动CTR%', '可售天数（产品级）', '货件名称', '预计到货', '到货前断货天数', 'FBA核对', '库存差异', '预警状态'];
   sheet.addRow(headers);
-  for (const row of uniqueProducts) {
-    sheet.addRow([row.asin, row.msku, row.sku, row.productName, row.campaignNames.join(' | '), row.adGroupName,
-      row.fbaAvailable, row.fbaTotal, row.fbaInTransit, row.procurementInTransit, row.avgDailySales,
+  const uniqueProductByIdentity = new Map(uniqueProducts.map((product) => [product.identity, product]));
+  // Keep each advertised product row attached to its source campaign. Product-level
+  // worksheets below use uniqueProducts so inventory/sales are not double-counted.
+  for (const row of (result.rows || [])) {
+    const parts = [row.site, row.shop, row.asin, row.msku, row.sku].map((value) => String(value || '').trim());
+    const identity = parts.some(Boolean) ? parts.join('\u001f') : `record:${row.key || ''}`;
+    const product = uniqueProductByIdentity.get(identity) || row;
+    sheet.addRow([row.asin, row.msku, row.sku, row.productName, (row.portfolioNames || []).join(' | '), row.campaignName, row.adGroupName,
+      product.fbaAvailable, product.fbaTotal, product.fbaInTransit, product.procurementInTransit, product.avgDailySales,
       row.yesterdaySales, row.sales3d, row.sales7d, row.sales14d, row.sales30d, row.sales60d, row.sales90d,
-      row.totalSales, row.adSales, row.naturalSales,
-      row.totalRevenue, row.adRevenue, row.adSpend, row.adACOS * 100, row.adROAS, row.adImpressions, row.adClicks,
-      row.adCTR * 100, row.fbaDays, row.shipmentId ? row.shipmentId + ' ' + row.shippingMethod : '', row.estimatedArrivalDate,
+      product.totalSales, row.adSales, product.naturalSales,
+      product.totalRevenue, row.adRevenue, row.adSpend, row.adACOS * 100, row.adROAS, row.adImpressions, row.adClicks,
+      row.adCTR * 100, product.fbaDays, row.shipmentId ? row.shipmentId + ' ' + row.shippingMethod : '', row.estimatedArrivalDate,
       row.stockoutBeforeArrivalDays, row.fbaActualTotal < 0 ? '未提供 FBA 快照' : row.fbaVerified ? '一致' : '有差异', row.fbaDiscrepancy, row.alertLevel]);
   }
   sheet.views = [{ state: 'frozen', ySplit: 1 }];
@@ -994,11 +1000,11 @@ function writeInventoryWorkbook(result) {
     const score = (Number(row.totalSales || 0) * 0.3 + Math.max(0, profit) * 0.5 + Math.min(turnover, 10) * 0.2) / 100;
     return [row.asin, row.msku, row.sku, row.productName, Number(score.toFixed(2)), score >= 8 ? 'S' : score >= 5 ? 'A' : score >= 3 ? 'B' : 'C', row.totalSales, Number(profit.toFixed(2)), row.adSpend, row.fbaDays, row.alertLevel];
   }));
-  addDataSheet('广告效率分析', ['ASIN', 'MSKU', 'SKU', '品名', '效率评分', '评级', '广告花费', '广告销售额', 'ACOS', 'ROAS', 'CTR', 'CPC'], uniqueProducts.filter((row) => Number(row.adSpend || 0) > 0).map((row) => {
+  addDataSheet('广告效率分析', ['ASIN', 'MSKU', 'SKU', '品名', '广告组合/Portfolio', '广告活动/Campaign', '广告组/Ad Group', '效率评分', '评级', '该活动广告花费', '该活动广告销售额', '该活动ACOS', '该活动ROAS', '该活动CTR', '该活动CPC'], (result.rows || []).filter((row) => Number(row.adSpend || 0) > 0).map((row) => {
     const acos = Number(row.adRevenue || 0) > 0 ? Number(row.adSpend || 0) / Number(row.adRevenue) : 0;
     const roas = Number(row.adSpend || 0) > 0 ? Number(row.adRevenue || 0) / Number(row.adSpend) : 0;
     const score = acos > 0 ? 50 / acos * 0.4 + Number(row.adCTR || 0) * 100 * 0.003 + Math.min(roas, 10) * 0.6 : 0;
-    return [row.asin, row.msku, row.sku, row.productName, Number(score.toFixed(2)), score >= 8 ? '优秀' : score >= 5 ? '良好' : score >= 3 ? '一般' : '差', row.adSpend, row.adRevenue, acos, roas, row.adCTR, row.adCPC];
+    return [row.asin, row.msku, row.sku, row.productName, (row.portfolioNames || []).join(' | '), row.campaignName, row.adGroupName, Number(score.toFixed(2)), score >= 8 ? '优秀' : score >= 5 ? '良好' : score >= 3 ? '一般' : '差', row.adSpend, row.adRevenue, acos, roas, row.adCTR, row.adCPC];
   }));
   addDataSheet('产品分析列表', ['ASIN', 'MSKU', 'SKU', '品名', '销量', '销售额', 'FBA可售', 'FBA总库存', '广告销量', '广告销售额', '广告花费', '可售天数', '预警'], uniqueProducts.map((row) => [row.asin, row.msku, row.sku, row.productName, row.totalSales, row.totalRevenue, row.fbaAvailable, row.fbaTotal, row.adSales, row.adRevenue, row.adSpend, row.fbaDays, row.alertLevel]));
 
@@ -1023,7 +1029,9 @@ function writeInventoryWorkbook(result) {
   const exportTime = new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
   const workbookSubtitle = `导出时间：${exportTime}  ·  销售周期：${result.dataDays || 0} 天  ·  唯一商品：${uniqueProducts.length.toLocaleString('zh-CN')}`;
   const sheetNotes = {
-    '库存销售明细': '按唯一ASIN/MSKU/SKU每个商品一行；广告活动/广告组名称合并展示，逐活动数据请看“广告活动明细”。',
+    '库存销售明细': '广告报告行按 Portfolio、Campaign、Ad Group 与 ASIN/SKU 逐行保留；不同活动绝不因 ASIN/MSKU/SKU 相同而合并，未投放商品保留 ERP 独立行。带“产品级”的销售、库存和物流数据会在同商品的活动行重复，仅“该活动”广告指标属于本行活动；统计商品总量请看产品级分析表。',
+    '广告活动明细': '按广告报告的 Portfolio、Campaign、Ad Group 与 ASIN/SKU 逐行展示，不因 ASIN/MSKU/SKU 相同而合并不同广告活动。',
+    '广告效率分析': '每个广告报告产品行独立评分，并保留 Portfolio、Campaign 和 Ad Group；同一 ASIN/MSKU/SKU 在不同活动中的数据不合并。',
     '采购分析': '按唯一商品去重；可供货量=FBA可售+FBA在途+采购在途；30/60天采购缺口=目标覆盖销量−可供货量。',
     'SKU颜色销量分布': '按唯一ASIN/MSKU/SKU汇总，广告活动展开产生的重复商品只计一次；颜色优先取ERP品名，其次识别SKU/MSKU尾缀。',
     'SKU颜色销售明细': '每个ASIN/MSKU/SKU组合一行；颜色无法识别的商品保留在“未识别/其他”。',
@@ -1059,7 +1067,8 @@ function writeInventoryWorkbook(result) {
   const getNumberFormat = (header, value) => {
     if (/占比|比例|占.*销量/.test(header)) return '0.0%';
     if (/销售额|广告花费|花费|利润|Revenue|Spend|^Sales$/i.test(header)) return '$#,##0.00;[Red]-$#,##0.00;"-"';
-    if (/^广告ACOS%$|^CTR%$/.test(header)) return '0.00"%"';
+    if (/^(?:广告|该活动)ACOS%$|^CTR%$/.test(header)) return '0.00"%"';
+    if (/^该活动(?:ACOS|CTR)$/.test(header)) return '0.00%';
     if (/^(ACOS|CTR)$/.test(header)) return header === 'ACOS' ? '0.0%' : '0.00%';
     if (/ROAS/i.test(header)) return '0.00"x"';
     if (/CPC/i.test(header)) return '$0.00';
