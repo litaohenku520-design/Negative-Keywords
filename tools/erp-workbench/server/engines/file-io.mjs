@@ -22,12 +22,17 @@ export function ensureExportDir() {
   return dir;
 }
 
-export function saveUploadedFile(fileName, base64Content) {
+export function sanitizeUploadedFileName(fileName) {
   const safeName = path.basename(String(fileName || 'report')).replace(/[<>:"/\\|?*]/g, '_');
   const extension = path.extname(safeName).toLowerCase();
   if (!['.xlsx', '.xlsm', '.csv', '.txt'].includes(extension)) {
     throw new Error('仅支持 XLSX、XLSM、CSV 和制表符 TXT 报告');
   }
+  return safeName;
+}
+
+export function saveUploadedFile(fileName, base64Content) {
+  const safeName = sanitizeUploadedFileName(fileName);
   const cleanB64 = String(base64Content || '').replace(/^data:[^;]+;base64,/, '').replace(/\s/g, '');
   if (!cleanB64) throw new Error('上传文件内容为空');
   if (cleanB64.length > 56_000_000) throw new Error('单个报告不能超过 40 MB');

@@ -48,13 +48,13 @@ function colLetter(i) {
   }
   return s;
 }
-function readFileAsBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('读取所选报告失败'));
-    reader.readAsDataURL(file);
-  });
+async function readFileChunkAsBase64(file, start, end) {
+  const bytes = new Uint8Array(await file.slice(start, end).arrayBuffer());
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
 }
 
 function DonutCard({ title, entries, total, centerLabel = '商品' }) {
@@ -119,8 +119,50 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
   }, [ready, resultRestored]);
 
   const handleUploadSlot = (setter, source) => async (file) => {
-    const b64 = await readFileAsBase64(file);
-    const res = await callTool('inventory_sales_upload_file', { fileName: file.name, base64Content: b64 });
+    if (!file?.size) {
+      message.error('所选文件为空');
+      return false;
+    }
+    if (file.size > 40 * 1024 * 1024) {
+      message.error('单个报告不能超过 40 MB');
+      return false;
+    }
+
+    const uploadMessageKey = 'inventory-sales-file-upload';
+    let uploadId = '';
+    let res = null;
+    try {
+      const session = await callTool('inventory_sales_upload_begin', { fileName: file.name, fileSize: file.size }, { showBusy: false });
+      if (!session?.uploadId) return false;
+      uploadId = session.uploadId;
+      const chunkBytes = Math.min(Number(session.chunkBytes) || 32 * 1024, 32 * 1024);
+      const chunkCount = Math.ceil(file.size / chunkBytes);
+      const progressInterval = Math.max(1, Math.floor(chunkCount / 20));
+      message.loading({ key: uploadMessageKey, content: `正在上传 ${file.name}：0%`, duration: 0 });
+
+      for (let index = 0; index < chunkCount; index += 1) {
+        const start = index * chunkBytes;
+        const end = Math.min(file.size, start + chunkBytes);
+        const base64Chunk = await readFileChunkAsBase64(file, start, end);
+        const progress = await callTool('inventory_sales_upload_chunk', { uploadId, index, base64Chunk }, { showBusy: false });
+        if (!progress) throw new Error('文件分片上传失败');
+        if ((index + 1) % progressInterval === 0 || index + 1 === chunkCount) {
+          const percent = Math.round(progress.receivedBytes / file.size * 100);
+          message.loading({ key: uploadMessageKey, content: `正在上传 ${file.name}：${percent}%`, duration: 0 });
+        }
+      }
+
+      res = await callTool('inventory_sales_upload_finish', { uploadId }, { showBusy: false });
+      if (!res?.path) throw new Error('服务端未返回已保存的文件');
+      uploadId = '';
+      message.success({ key: uploadMessageKey, content: `已上传 ${file.name}`, duration: 2 });
+    } catch (cause) {
+      if (uploadId) await callTool('inventory_sales_upload_abort', { uploadId }, { showBusy: false });
+      const errorMessage = cause?.message || '文件上传失败';
+      message.error({ key: uploadMessageKey, content: errorMessage, duration: 5 });
+      return false;
+    }
+
     if (res?.path) {
       const paths = {
         suanduck: salesPath,
@@ -597,8 +639,8 @@ function InventorySalesApp() {
   const [ready, setReady] = useState(false);
   const [storeId, setStoreId] = useState('');
 
-  const callTool = async (name, args) => {
-    setBusy(true);
+  const callTool = async (name, args, { showBusy = true } = {}) => {
+    if (showBusy) setBusy(true);
     setError(null);
     try {
       const response = await mcpApp.callServerTool({ name, arguments: args });
@@ -610,7 +652,7 @@ function InventorySalesApp() {
       message.error(messageText);
       return null;
     } finally {
-      setBusy(false);
+      if (showBusy) setBusy(false);
     }
   };
 

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -16,6 +17,8 @@ import {
   resolveExportFile,
   resolveUploadedFile,
   saveUploadedFile,
+  sanitizeUploadedFileName,
+  UPLOADS_DIR,
   STORE_ID,
 } from './engines/file-io.mjs';
 import {
@@ -27,6 +30,76 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const APP_URI = 'ui://upbestks-inventory-sales/app.html';
 const APP_HTML_PATH = path.join(__dirname, 'dist', 'app.html');
+const MAX_UPLOAD_BYTES = 40 * 1024 * 1024;
+const UPLOAD_CHUNK_BYTES = 32 * 1024;
+const uploadSessions = new Map();
+
+function beginUploadSession(fileName, fileSize) {
+  const safeName = sanitizeUploadedFileName(fileName);
+  const size = Number(fileSize);
+  if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_UPLOAD_BYTES) {
+    throw new Error('单个报告必须大于 0 且不能超过 40 MB');
+  }
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  const uploadId = randomUUID();
+  const partialPath = path.join(UPLOADS_DIR, `.upload-${uploadId}.part`);
+  fs.writeFileSync(partialPath, Buffer.alloc(0));
+  uploadSessions.set(uploadId, {
+    safeName,
+    fileSize: size,
+    receivedBytes: 0,
+    nextChunk: 0,
+    partialPath,
+  });
+  return { uploadId, chunkBytes: UPLOAD_CHUNK_BYTES, fileSize: size };
+}
+
+function appendUploadChunk(uploadId, index, base64Chunk) {
+  const session = uploadSessions.get(String(uploadId || ''));
+  if (!session) throw new Error('上传会话已失效，请重新选择文件');
+  const chunkIndex = Number(index);
+  if (!Number.isSafeInteger(chunkIndex) || chunkIndex !== session.nextChunk) {
+    throw new Error('文件分片顺序不正确，请重新上传');
+  }
+  const encoded = String(base64Chunk || '');
+  if (!encoded || encoded.length > Math.ceil(UPLOAD_CHUNK_BYTES / 3) * 4 + 4) {
+    throw new Error('上传分片为空或超过限制');
+  }
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+    throw new Error('上传分片编码无效');
+  }
+  const bytes = Buffer.from(encoded, 'base64');
+  if (!bytes.length || bytes.length > UPLOAD_CHUNK_BYTES || session.receivedBytes + bytes.length > session.fileSize) {
+    throw new Error('上传分片大小不正确');
+  }
+  fs.appendFileSync(session.partialPath, bytes);
+  session.receivedBytes += bytes.length;
+  session.nextChunk += 1;
+  return { receivedBytes: session.receivedBytes, fileSize: session.fileSize };
+}
+
+async function finishUploadSession(uploadId) {
+  const id = String(uploadId || '');
+  const session = uploadSessions.get(id);
+  if (!session) throw new Error('上传会话已失效，请重新选择文件');
+  if (session.receivedBytes !== session.fileSize) {
+    throw new Error(`文件尚未传完：已接收 ${session.receivedBytes} / ${session.fileSize} 字节`);
+  }
+  const filePath = path.join(UPLOADS_DIR, `${Date.now()}_${id.slice(0, 8)}_${session.safeName}`);
+  fs.renameSync(session.partialPath, filePath);
+  uploadSessions.delete(id);
+  const preview = await previewFileHeaders(filePath, 0);
+  return { path: filePath, ...preview };
+}
+
+function abortUploadSession(uploadId) {
+  const id = String(uploadId || '');
+  const session = uploadSessions.get(id);
+  if (!session) return { aborted: false };
+  if (fs.existsSync(session.partialPath)) fs.unlinkSync(session.partialPath);
+  uploadSessions.delete(id);
+  return { aborted: true };
+}
 
 const server = new Server(
   { name: 'upbestks_erp_workbench', version: '1.1.0' },
@@ -61,6 +134,54 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
           fileName: { type: 'string' },
           base64Content: { type: 'string' },
         },
+      },
+      _meta: { ui: { visibility: ['app'] } },
+    },
+    {
+      name: 'inventory_sales_upload_begin',
+      title: '开始分段上传库存报告',
+      description: '为库存销售页面创建分段文件上传会话，避免大文件超过 MCP 消息长度限制。',
+      inputSchema: {
+        type: 'object',
+        required: ['fileName', 'fileSize'],
+        properties: { fileName: { type: 'string' }, fileSize: { type: 'number' } },
+      },
+      _meta: { ui: { visibility: ['app'] } },
+    },
+    {
+      name: 'inventory_sales_upload_chunk',
+      title: '上传库存报告分片',
+      description: '上传库存报告的一小段 Base64 数据；页面会自动按顺序分段发送。',
+      inputSchema: {
+        type: 'object',
+        required: ['uploadId', 'index', 'base64Chunk'],
+        properties: {
+          uploadId: { type: 'string' },
+          index: { type: 'number' },
+          base64Chunk: { type: 'string' },
+        },
+      },
+      _meta: { ui: { visibility: ['app'] } },
+    },
+    {
+      name: 'inventory_sales_upload_finish',
+      title: '完成库存报告上传',
+      description: '校验所有分片并完成库存报告上传，随后读取文件表头预览。',
+      inputSchema: {
+        type: 'object',
+        required: ['uploadId'],
+        properties: { uploadId: { type: 'string' } },
+      },
+      _meta: { ui: { visibility: ['app'] } },
+    },
+    {
+      name: 'inventory_sales_upload_abort',
+      title: '取消库存报告上传',
+      description: '取消未完成的库存报告分段上传并清理临时文件。',
+      inputSchema: {
+        type: 'object',
+        required: ['uploadId'],
+        properties: { uploadId: { type: 'string' } },
       },
       _meta: { ui: { visibility: ['app'] } },
     },
@@ -164,6 +285,38 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       return {
         content: [{ type: 'text', text: `已上传 ${preview.fileName}，共 ${preview.rowCount} 行。` }],
         structuredContent: { path: filePath, ...preview },
+      };
+    }
+
+    if (name === 'inventory_sales_upload_begin') {
+      const session = beginUploadSession(args.fileName, args.fileSize);
+      return {
+        content: [{ type: 'text', text: `已准备分段上传 ${args.fileName}。` }],
+        structuredContent: session,
+      };
+    }
+
+    if (name === 'inventory_sales_upload_chunk') {
+      const progress = appendUploadChunk(args.uploadId, args.index, args.base64Chunk);
+      return {
+        content: [{ type: 'text', text: `已接收 ${progress.receivedBytes} / ${progress.fileSize} 字节。` }],
+        structuredContent: progress,
+      };
+    }
+
+    if (name === 'inventory_sales_upload_finish') {
+      const uploaded = await finishUploadSession(args.uploadId);
+      return {
+        content: [{ type: 'text', text: `已上传 ${uploaded.fileName}，共 ${uploaded.rowCount} 行。` }],
+        structuredContent: uploaded,
+      };
+    }
+
+    if (name === 'inventory_sales_upload_abort') {
+      const result = abortUploadSession(args.uploadId);
+      return {
+        content: [{ type: 'text', text: result.aborted ? '已取消未完成上传。' : '上传会话已结束。' }],
+        structuredContent: result,
       };
     }
 
