@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getStoreIntegrations, integrationNotReady } from './integrations.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DATA_ROOT = path.resolve(process.env.DISCOVER_STORAGE_DATA || path.join(ROOT, 'data'));
@@ -138,6 +139,35 @@ const server = await import('node:http').then(({ createServer }) => createServer
         .filter((entry) => entry.isDirectory() && /^[A-Za-z0-9_-]{1,80}$/.test(entry.name))
         .map((entry) => entry.name);
       return sendJson(res, 200, { stores });
+    }
+    const storeIntegrations = url.pathname.match(/^\/api\/v1\/stores\/([^/]+)\/integrations$/);
+    if (req.method === 'GET' && storeIntegrations) {
+      let store;
+      try {
+        store = decodeURIComponent(storeIntegrations[1]);
+        safeSegment(store, 'store');
+      } catch {
+        return sendJson(res, 400, { error: 'Invalid store' });
+      }
+      return sendJson(res, 200, getStoreIntegrations(store));
+    }
+    const integrationSync = url.pathname.match(/^\/api\/v1\/stores\/([^/]+)\/integrations\/([A-Za-z0-9_-]+)\/sync$/);
+    if (req.method === 'POST' && integrationSync) {
+      let store;
+      try {
+        store = decodeURIComponent(integrationSync[1]);
+        safeSegment(store, 'store');
+      } catch {
+        req.resume();
+        return sendJson(res, 400, { error: 'Invalid store' });
+      }
+      const result = integrationNotReady(store, integrationSync[2]);
+      if (!result) {
+        req.resume();
+        return sendJson(res, 404, { error: 'Unknown integration provider' });
+      }
+      req.resume();
+      return sendJson(res, 501, result);
     }
     const storeManifest = url.pathname.match(/^\/api\/v1\/stores\/([^/]+)\/manifest$/);
     if (req.method === 'GET' && storeManifest) {

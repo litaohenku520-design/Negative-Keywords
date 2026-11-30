@@ -21,3 +21,15 @@
 - `PUT /api/v1/stores/{store}/modules/{module}/files/{path}`：写入文件，必须带 `If-Match: "sha256:..."`；新文件用 `If-Match: "0"`。版本不一致返回 409。
 
 所有 API 请求须带 `Authorization: Bearer <token>`。默认单文件上限 100 MB。
+
+## Amazon / 赛狐接口预留
+
+后端按店铺预留了三个独立连接器：Amazon SP-API（订单、库存、报告）、Amazon Ads API（广告活动与广告报告）和赛狐 Open API（库存销售、补货与货件）。Amazon SP-API 与 Amazon Ads API 使用不同授权流程和权限，不能共用一个连接器。具体数据范围仍以账号授权和平台权限为准。
+
+- `GET /api/v1/stores/{store}/integrations`：返回当前店铺各连接器状态和接入前置条件；不会返回或读取任何密钥。
+- `POST /api/v1/stores/{store}/integrations/{provider}/sync`：预留同步入口。当前返回 `501 CONNECTOR_NOT_IMPLEMENTED`，并明确 `externalRequestMade: false`。
+- `provider` 为 `amazon-sp-api`、`amazon-ads-api` 或 `saihu-open-api`。这两个接口都使用现有 Bearer Token。
+
+目前仅完成路由与连接器注册骨架，没有发出 Amazon 或赛狐请求，也没有配置或保存 API 凭证。后续凭证应使用服务器端、按店铺隔离的密钥存储；不要放进插件前端、GitHub 或公开的同步文件。赛狐侧还需要开通 API 账号、确认官方接口地址和字段文档，并将 VPS 公网 IP 加入白名单。Amazon 侧要分别完成 SP-API / Ads API 授权和所需权限审核。
+
+官方接入参考：[Amazon SP-API onboarding](https://developer-docs.amazon.com/sp-api/docs/onboarding-overview)、[Amazon Ads API OAuth 授权](https://advertising.amazon.com/API/docs/en-us/guides/account-management/authorization/authorization-grants)、[赛狐 ERP Open API 账号说明](https://www.sellfox.cn/help/features/connect-feishu)。
