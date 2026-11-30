@@ -37,6 +37,13 @@ const AD_FIELDS = {
   otherSkuSales7d: [/^7天内其他sku销售额$/, /^7 day other sku sales$/],
 };
 
+const RESTOCK_FIELDS = {
+  asin: [/^asin$/], sku: [/^sku$/],
+  yesterdaySales: [/^昨日销量$/], sales3d: [/^3天销量$/], sales7d: [/^7天销量$/],
+  sales14d: [/^14天销量$/], sales30d: [/^30天销量$/], sales60d: [/^60天销量$/], sales90d: [/^90天销量$/],
+  dynamicDailySales: [/^日均销量动态$/, /^动态日均销量$/], procurementInTransit: [/^采购在途$/],
+};
+
 function normalizeHeader(value) {
   return String(value ?? '').trim().toLowerCase().replace(/[\s\-_()（）:#]/g, '');
 }
@@ -58,6 +65,10 @@ function numberValue(value) {
   return Number.isFinite(n) ? n : 0;
 }
 
+function nullableNumberValue(value) {
+  return value == null || value === '' ? null : numberValue(value);
+}
+
 function ratioValue(value) {
   if (value == null || value === '') return 0;
   const text = String(value).trim();
@@ -69,6 +80,17 @@ function ratioValue(value) {
 
 function stringValue(value) {
   return value == null ? '' : String(value).trim();
+}
+
+function excelColumnName(columnNumber) {
+  let number = columnNumber;
+  let name = '';
+  while (number > 0) {
+    const remainder = (number - 1) % 26;
+    name = String.fromCharCode(65 + remainder) + name;
+    number = Math.floor((number - 1) / 26);
+  }
+  return name;
 }
 
 function normalizeMatch(value) {
@@ -168,6 +190,60 @@ async function parseSalesSource(filePath, columnMapping = {}) {
     });
   }
   return { type: 'generic', fileName: path.basename(filePath), salesQty: generic, salesAmt: new Map(), orders: new Map(), headers };
+}
+
+async function parseRestockSuggestion(filePath, columnMapping = {}) {
+  if (!filePath) return null;
+  const sheets = await loadSheets(filePath);
+  const selected = Object.entries(sheets).find(([, rows]) => Array.isArray(rows) && rows.length > 0 && findColumn((rows[0] || []).map(stringValue), RESTOCK_FIELDS.sku) >= 0);
+  if (!selected) throw new Error('补货建议表中未找到 SKU 列，请检查表头或使用列匹配指定 SKU 列。');
+  const [sheetName, rows] = selected;
+  if (rows.length < 2) throw new Error('补货建议表没有商品数据。');
+  const headers = (rows[0] || []).map(stringValue);
+  const columns = Object.fromEntries(Object.entries(RESTOCK_FIELDS).map(([field, patterns]) => [
+    field,
+    Number.isInteger(columnMapping[field]) ? columnMapping[field] : findColumn(headers, patterns),
+  ]));
+  if (columns.sku < 0) throw new Error('补货建议表中未找到 SKU 列。');
+  if (columns.dynamicDailySales < 0) throw new Error('补货建议表中未找到「日均销量（动态）」列。');
+
+  const bySku = new Map();
+  let sourceRows = 0;
+  for (const row of rows.slice(1)) {
+    const sku = stringValue(row[columns.sku]);
+    if (!sku) continue;
+    sourceRows++;
+    const record = { sku, asin: columns.asin >= 0 ? stringValue(row[columns.asin]) : '' };
+    for (const field of Object.keys(RESTOCK_FIELDS)) {
+      if (field === 'sku' || field === 'asin') continue;
+      const idx = columns[field];
+      record[field] = idx >= 0 ? nullableNumberValue(row[idx]) : null;
+    }
+    const key = normalizeMatch(sku);
+    const candidates = bySku.get(key) || [];
+    candidates.push(record);
+    bySku.set(key, candidates);
+  }
+  const duplicateSkuCount = [...bySku.values()].filter((rowsForSku) => rowsForSku.length > 1).length;
+  return {
+    fileName: path.basename(filePath),
+    sheetName,
+    bySku,
+    sourceRows,
+    uniqueSkuCount: bySku.size,
+    duplicateSkuCount,
+  };
+}
+
+function matchRestockSuggestion(source, skuValue, asinValue) {
+  if (!source) return { status: 'not-imported', record: null };
+  const candidates = source.bySku.get(normalizeMatch(skuValue)) || [];
+  if (!candidates.length) return { status: 'unmatched', record: null };
+  if (candidates.length === 1) return { status: 'matched', record: candidates[0] };
+  const asin = normalizeMatch(asinValue);
+  const exact = asin ? candidates.filter((candidate) => normalizeMatch(candidate.asin) === asin) : [];
+  if (exact.length === 1) return { status: 'matched', record: exact[0] };
+  return { status: 'ambiguous', record: null };
 }
 
 function parseAdRows(rows, columnMapping = {}) {
@@ -373,7 +449,7 @@ function campaignTotals(rows) {
   }));
 }
 
-function buildRecord(sales, fba, adRows, shipmentRows, dataDays) {
+function buildRecord(sales, fba, adRows, shipmentRows, dataDays, restockMatch) {
   const adSpend = adRows.reduce((sum, row) => sum + numberValue(row.spend), 0);
   const adRevenue = adRows.reduce((sum, row) => sum + numberValue(row.sales7d), 0);
   const adSales = adRows.reduce((sum, row) => sum + numberValue(row.units7d), 0);
@@ -384,7 +460,10 @@ function buildRecord(sales, fba, adRows, shipmentRows, dataDays) {
   const totalRevenue = numberValue(sales?.totalRevenue);
   const fbaAvailable = sales ? numberValue(sales.fbaAvailable) : numberValue(fba?.afnFulfillable);
   const fbaTotal = sales ? numberValue(sales.fbaTotal) : numberValue(fba?.afnTotal);
-  const avgDailySales = totalSales > 0 ? totalSales / dataDays : numberValue(sales?.avgDailySales);
+  const erpAvgDailySales = totalSales > 0 ? totalSales / dataDays : numberValue(sales?.avgDailySales);
+  const avgDailySales = restockMatch?.record?.dynamicDailySales == null
+    ? erpAvgDailySales
+    : numberValue(restockMatch.record.dynamicDailySales);
   const fbaDays = avgDailySales > 0 ? Math.round(fbaAvailable / avgDailySales) : 0;
   const fbaVerified = Boolean(sales && fba && numberValue(fba.afnTotal) === fbaTotal && numberValue(fba.afnFulfillable) === fbaAvailable);
   const shipments = Array.isArray(shipmentRows) ? shipmentRows : [];
@@ -398,7 +477,7 @@ function buildRecord(sales, fba, adRows, shipmentRows, dataDays) {
   const stockoutBeforeArrivalDays = daysUntilArrival == null ? fbaDays : daysUntilArrival - fbaDays;
   const naturalSales = Math.max(0, totalSales - adSales);
   const naturalRevenue = Math.max(0, totalRevenue - adRevenue);
-  const alertLevel = totalSales <= 0 ? 'noSales' : fbaDays <= ALERT_DANGER_DAYS ? 'danger' : fbaDays <= ALERT_WARNING_DAYS ? 'warning' : 'safe';
+  const alertLevel = avgDailySales <= 0 ? 'noSales' : fbaDays <= ALERT_DANGER_DAYS ? 'danger' : fbaDays <= ALERT_WARNING_DAYS ? 'warning' : 'safe';
   const key = sales?.matchValue || normalizeMatch(adRows[0]?.advertisedAsin || adRows[0]?.advertisedSku || fba?.asin || fba?.sku);
   return {
     key: key || String(Math.random()),
@@ -409,6 +488,16 @@ function buildRecord(sales, fba, adRows, shipmentRows, dataDays) {
     productName: sales?.productName || fba?.productName || '',
     site: sales?.site || '', shop: sales?.shop || '',
     fbaAvailable, fbaTotal, fbaDays,
+    procurementInTransit: restockMatch?.record?.procurementInTransit ?? null,
+    yesterdaySales: restockMatch?.record?.yesterdaySales ?? null,
+    sales3d: restockMatch?.record?.sales3d ?? null,
+    sales7d: restockMatch?.record?.sales7d ?? null,
+    sales14d: restockMatch?.record?.sales14d ?? null,
+    sales30d: restockMatch?.record?.sales30d ?? null,
+    sales60d: restockMatch?.record?.sales60d ?? null,
+    sales90d: restockMatch?.record?.sales90d ?? null,
+    restockMatchStatus: restockMatch?.status || 'not-imported',
+    avgDailySalesSource: restockMatch?.record?.dynamicDailySales == null ? 'ERP周期销量' : '补货建议动态销量',
     fbaUnsellable: numberValue(sales?.fbaUnsellable ?? fba?.afnUnsellable),
     fbaReserved: numberValue(sales?.fbaReserved ?? fba?.afnReserved),
     reservedTransit: numberValue(sales?.reservedTransit), reservedProcessing: numberValue(sales?.reservedProcessing),
@@ -506,25 +595,29 @@ function writeInventoryWorkbook(result) {
   summarySheet.columns = [{ width: 24 }, { width: 20 }];
 
   const sheet = wb.addWorksheet('库存销售明细');
-  const headers = ['ASIN', 'MSKU', 'SKU', '品名', '广告活动', '广告组', 'FBA可售', 'FBA总库存', 'FBA在途', '日均销量', '总销量', '广告销量', '自然销量', '总销售额', '广告销售额', '广告花费', '广告ACOS%', 'ROAS', '展示量', '点击量', 'CTR%', '可售天数', '货件名称', '预计到货', '到货前断货天数', 'FBA核对', '库存差异', '预警状态'];
+  const periodSalesHeaders = ['昨日销量', '3天销量', '7天销量', '14天销量', '30天销量', '60天销量', '90天销量'];
+  const headers = ['ASIN', 'MSKU', 'SKU', '品名', '广告活动', '广告组', 'FBA可售', 'FBA总库存', 'FBA在途', '采购在途', '日均销量', ...periodSalesHeaders, '总销量', '广告销量', '自然销量', '总销售额', '广告销售额', '广告花费', '广告ACOS%', 'ROAS', '展示量', '点击量', 'CTR%', '可售天数', '货件名称', '预计到货', '到货前断货天数', 'FBA核对', '库存差异', '预警状态'];
   sheet.addRow(headers);
   for (const row of result.rows) {
     sheet.addRow([row.asin, row.msku, row.sku, row.productName, row.campaignNames.join(' | '), row.adGroupName,
-      row.fbaAvailable, row.fbaTotal, row.fbaInTransit, row.avgDailySales, row.totalSales, row.adSales, row.naturalSales,
+      row.fbaAvailable, row.fbaTotal, row.fbaInTransit, row.procurementInTransit, row.avgDailySales,
+      row.yesterdaySales, row.sales3d, row.sales7d, row.sales14d, row.sales30d, row.sales60d, row.sales90d,
+      row.totalSales, row.adSales, row.naturalSales,
       row.totalRevenue, row.adRevenue, row.adSpend, row.adACOS * 100, row.adROAS, row.adImpressions, row.adClicks,
       row.adCTR * 100, row.fbaDays, row.shipmentId ? row.shipmentId + ' ' + row.shippingMethod : '', row.estimatedArrivalDate,
       row.stockoutBeforeArrivalDays, row.fbaActualTotal < 0 ? '未提供 FBA 快照' : row.fbaVerified ? '一致' : '有差异', row.fbaDiscrepancy, row.alertLevel]);
   }
   sheet.views = [{ state: 'frozen', ySplit: 1 }];
-  sheet.autoFilter = { from: 'A1', to: 'AB1' };
+  sheet.autoFilter = { from: 'A1', to: `${excelColumnName(headers.length)}1` };
   sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
   sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
   sheet.columns = headers.map((header, idx) => ({ header, width: [0, 1, 2, 3, 4, 5].includes(idx) ? 22 : 15 }));
   for (let i = 2; i <= sheet.rowCount; i++) {
     const row = sheet.getRow(i);
-    const risk = row.getCell(28).value;
-    if (risk === 'danger') row.getCell(28).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFCCC7' } };
-    else if (risk === 'warning') row.getCell(28).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFE7BA' } };
+    const riskCell = row.getCell(headers.indexOf('预警状态') + 1);
+    const risk = riskCell.value;
+    if (risk === 'danger') riskCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFCCC7' } };
+    else if (risk === 'warning') riskCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFE7BA' } };
   }
   const adSheet = wb.addWorksheet('广告活动明细');
   adSheet.addRow(['ASIN', 'MSKU', 'Portfolio', 'Campaign', 'Ad Group', 'Spend', 'Sales', 'Orders', 'Units', 'Impressions', 'Clicks', 'ACOS%', 'ROAS', 'CTR%']);
@@ -562,7 +655,7 @@ function writeInventoryWorkbook(result) {
     modelGroups.set(model, group);
   }
   addDataSheet('机型总览', ['机型', '商品数', '总销量', '总销售额', '广告销量', '广告销售额', '广告花费', 'ACOS', 'ROAS', 'FBA可售', 'FBA总库存'], [...modelGroups.values()].map((row) => [row.model, row.products.size, row.sales, row.revenue, row.adSales, row.adRevenue, row.spend, row.adRevenue ? row.spend / row.adRevenue : 0, row.spend ? row.adRevenue / row.spend : 0, row.fbaAvailable, row.fbaTotal]));
-  addDataSheet('库存预警', ['ASIN', 'MSKU', 'SKU', '品名', 'FBA可售', '日均销量', '可售天数', '在途数量', '货运方式', '在途天数', '货件状态', '货件编号', '发货/创建日期', '预计到货', '到货前断货天数', '风险'], result.rows.map((row) => [row.asin, row.msku, row.sku, row.productName, row.fbaAvailable, row.avgDailySales, row.fbaDays, row.fbaInTransit, row.shippingMethod, row.transitDays, row.shipmentStatus, row.shipmentId, row.shipDate, row.estimatedArrivalDate, row.stockoutBeforeArrivalDays, row.alertLevel]));
+  addDataSheet('库存预警', ['ASIN', 'MSKU', 'SKU', '品名', 'FBA可售', '日均销量', '采购在途', ...periodSalesHeaders, '可售天数', 'FBA在途', '货运方式', '在途天数', '货件状态', '货件编号', '发货/创建日期', '预计到货', '到货前断货天数', '风险'], result.rows.map((row) => [row.asin, row.msku, row.sku, row.productName, row.fbaAvailable, row.avgDailySales, row.procurementInTransit, row.yesterdaySales, row.sales3d, row.sales7d, row.sales14d, row.sales30d, row.sales60d, row.sales90d, row.fbaDays, row.fbaInTransit, row.shippingMethod, row.transitDays, row.shipmentStatus, row.shipmentId, row.shipDate, row.estimatedArrivalDate, row.stockoutBeforeArrivalDays, row.alertLevel]));
   const logisticsSheetRows = result.rows.flatMap((row) => {
     const shipments = Array.isArray(row.shipments) && row.shipments.length ? row.shipments : [{
       shipmentId: row.shipmentId, shipmentName: row.shipmentName, status: row.shipmentStatus,
@@ -587,7 +680,7 @@ function writeInventoryWorkbook(result) {
     const suggested = action === '紧急补货' ? Math.ceil(avg * 30 - transit) : action === '建议补货' ? Math.ceil(avg * transitDays * 1.5 - transit) : action === '可补货' ? Math.ceil(avg * transitDays - transit) : 0;
     return { row, safety, action, suggested: Math.max(0, suggested) };
   }).filter(({ action, suggested }) => suggested > 0 || action !== '无需补货');
-  addDataSheet('补货建议', ['ASIN', 'MSKU', 'SKU', '品名', '可售天数', '日均销量', '在途数量', '在途天数', '安全库存', '建议补货量', '补货建议', '货运方式', '预计到货'], restockRows.map(({ row, safety, action, suggested }) => [row.asin, row.msku, row.sku, row.productName, row.fbaDays, row.avgDailySales, row.fbaInTransit, row.transitDays, safety, suggested, action, row.shippingMethod, row.estimatedArrivalDate]));
+  addDataSheet('补货建议', ['ASIN', 'MSKU', 'SKU', '品名', '可售天数', '日均销量', '采购在途', 'FBA在途', ...periodSalesHeaders, '在途天数', '安全库存', '建议补货量', '补货建议', '货运方式', '预计到货'], restockRows.map(({ row, safety, action, suggested }) => [row.asin, row.msku, row.sku, row.productName, row.fbaDays, row.avgDailySales, row.procurementInTransit, row.fbaInTransit, row.yesterdaySales, row.sales3d, row.sales7d, row.sales14d, row.sales30d, row.sales60d, row.sales90d, row.transitDays, safety, suggested, action, row.shippingMethod, row.estimatedArrivalDate]));
   addDataSheet('库存周转分析', ['ASIN', 'MSKU', 'SKU', '品名', 'FBA总库存', '日均销量', '可售天数', '半年周转率', '风险'], result.rows.map((row) => [row.asin, row.msku, row.sku, row.productName, row.fbaTotal, row.avgDailySales, row.fbaDays, row.inventoryTurnoverRate, row.alertLevel]));
   addDataSheet('SKU效率矩阵', ['ASIN', 'MSKU', 'SKU', '品名', '效率评分', '等级', '总销量', '估算利润', '广告花费', '可售天数', '风险'], result.rows.map((row) => {
     const profit = Number(row.totalRevenue || 0) - Number(row.adSpend || 0) - Number(row.adSales || 0) * 5;
@@ -608,6 +701,7 @@ function writeInventoryWorkbook(result) {
 export async function analyzeInventorySales({
   filePath,
   fbaFilePath,
+  restockFilePath,
   adFilePath,
   adYesterdayFilePath,
   ad30dFilePath,
@@ -624,6 +718,7 @@ export async function analyzeInventorySales({
   if (!sourcePath) throw new Error('请至少选择赛狐库存销售报告');
 
   const sales = await parseSalesSource(sourcePath, columnMapping.suanduck || {});
+  const restockSource = await parseRestockSuggestion(restockFilePath, columnMapping.restock || {});
   const adYPath = adYesterdayFilePath || adFilePath || '';
   const ad30Path = ad30dFilePath || '';
   const yesterdayRows = adYPath ? await parseAdFile(adYPath, columnMapping.ad || {}) : [];
@@ -645,6 +740,14 @@ export async function analyzeInventorySales({
   const usedSalesKeys = new Set();
   const records = [];
   const fbaLookupKey = fbaKey;
+  const resolveRestock = (salesRow, fba, adRows = []) => {
+    const ad = adRows[0] || {};
+    return matchRestockSuggestion(
+      restockSource,
+      salesRow?.sku || fba?.sku || ad.advertisedSku,
+      salesRow?.asin || fba?.asin || ad.advertisedAsin,
+    );
+  };
   for (const ad of adRows) {
     const matchValue = normalizeMatch(ad[adKey] || ad.advertisedAsin || ad.advertisedSku);
     const salesRow = salesByKey.get(matchValue) || null;
@@ -654,7 +757,7 @@ export async function analyzeInventorySales({
     if (salesRow) {
       usedSalesKeys.add(salesRow.matchValue);
     }
-    records.push(buildRecord(salesRow, fba, [ad], shipments, salesDays));
+    records.push(buildRecord(salesRow, fba, [ad], shipments, salesDays, resolveRestock(salesRow, fba, [ad])));
   }
 
   // 保留无广告投放的 ERP 商品行，与 ERP 原页面一致。
@@ -662,12 +765,13 @@ export async function analyzeInventorySales({
     if (usedSalesKeys.has(salesRow.matchValue)) continue;
     const fbaMatch = normalizeMatch(salesRow[fbaKey] || salesRow.asin || salesRow.sku);
     const shipmentMatch = normalizeMatch(salesRow[shipmentKey] || salesRow.asin || salesRow.sku);
-    records.push(buildRecord(salesRow, fbaMap.get(fbaMatch) || null, [], shipmentMap.get(shipmentMatch) || [], salesDays));
+    const fba = fbaMap.get(fbaMatch) || null;
+    records.push(buildRecord(salesRow, fba, [], shipmentMap.get(shipmentMatch) || [], salesDays, resolveRestock(salesRow, fba)));
   }
 
   // 若只上传 FBA 快照，保留该快照中的 SKU，避免用户无法分析库存差异。
   if (!salesRows.length && !adRows.length) {
-    for (const [, fba] of fbaMap) records.push(buildRecord(null, fba, [], [], salesDays));
+    for (const [, fba] of fbaMap) records.push(buildRecord(null, fba, [], [], salesDays, resolveRestock(null, fba)));
   }
 
   records.sort((a, b) => (b.totalSales - a.totalSales) || (b.adSpend - a.adSpend) || a.sku.localeCompare(b.sku));
@@ -683,16 +787,27 @@ export async function analyzeInventorySales({
   const sourceNames = {
     sales: path.basename(sourcePath),
     fba: fbaFilePath ? path.basename(fbaFilePath) : '',
+    restock: restockFilePath ? path.basename(restockFilePath) : '',
     adYesterday: adYPath ? path.basename(adYPath) : '',
     ad30d: ad30Path ? path.basename(ad30Path) : '',
     shipments: shipmentFilePath ? path.basename(shipmentFilePath) : '',
   };
   const summary = summarize(records, sourceNames, adMerge);
+  const restockMatchSummary = restockSource ? {
+    sourceRows: restockSource.sourceRows,
+    uniqueSkus: restockSource.uniqueSkuCount,
+    duplicateSkus: restockSource.duplicateSkuCount,
+    matchedRows: records.filter((row) => row.restockMatchStatus === 'matched').length,
+    unmatchedRows: records.filter((row) => row.restockMatchStatus === 'unmatched').length,
+    ambiguousRows: records.filter((row) => row.restockMatchStatus === 'ambiguous').length,
+    resultRows: records.length,
+  } : null;
+  summary.restockMatch = restockMatchSummary;
   const result = {
     fileName: sourceNames.sales,
     sourceType: sales.type,
     sheetName: sales.type === 'saihu' ? '销量 / 销售额 / 订单量' : '通用报表',
-    extraSources: [sourceNames.fba && 'FBA:' + sourceNames.fba, sourceNames.adYesterday && '广告昨天:' + sourceNames.adYesterday, sourceNames.ad30d && '广告30天:' + sourceNames.ad30d, sourceNames.shipments && '货件:' + sourceNames.shipments].filter(Boolean),
+    extraSources: [sourceNames.fba && 'FBA:' + sourceNames.fba, sourceNames.restock && '补货建议:' + sourceNames.restock, sourceNames.adYesterday && '广告昨天:' + sourceNames.adYesterday, sourceNames.ad30d && '广告30天:' + sourceNames.ad30d, sourceNames.shipments && '货件:' + sourceNames.shipments].filter(Boolean),
     totalSkus: records.length,
     totalAvail: summary.totalFbaAvailable,
     totalTransit: summary.totalFbaInTransit,

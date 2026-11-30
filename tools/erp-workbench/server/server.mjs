@@ -81,13 +81,14 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: 'inventory_sales_analyze',
       title: '执行库存销售分析',
-      description: '使用插件内置的库存销售分析引擎，按赛狐三 Sheet、广告 C-J 匹配、FBA 快照和货件规则计算库存风险、销售结构、周转和补货建议，并生成 Excel。',
+      description: '使用插件内置的库存销售分析引擎，按赛狐三 Sheet、广告 C-J 匹配、FBA 快照和货件规则计算库存风险、销售结构和周转；可选补货建议表按 SKU 匹配动态日均销量、采购在途及多周期销量，并生成 Excel。',
       inputSchema: {
         type: 'object',
         required: ['filePath'],
         properties: {
           filePath: { type: 'string' },
           fbaFilePath: { type: 'string' },
+          restockFilePath: { type: 'string' },
           adYesterdayFilePath: { type: 'string' },
           ad30dFilePath: { type: 'string' },
           shipmentFilePath: { type: 'string' },
@@ -177,7 +178,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
     if (name === 'inventory_sales_analyze') {
       const fileArguments = { ...args };
-      for (const key of ['filePath', 'fbaFilePath', 'adYesterdayFilePath', 'ad30dFilePath', 'shipmentFilePath']) {
+      for (const key of ['filePath', 'fbaFilePath', 'restockFilePath', 'adYesterdayFilePath', 'ad30dFilePath', 'shipmentFilePath']) {
         if (fileArguments[key]) fileArguments[key] = resolveUploadedFile(fileArguments[key]);
       }
       const result = await analyzeInventorySales(fileArguments);

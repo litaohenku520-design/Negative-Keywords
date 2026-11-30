@@ -93,13 +93,14 @@ function DonutCard({ title, entries, total, centerLabel = '商品' }) {
 function InventorySalesTab({ ready, storeId, callTool, busy }) {
   const [salesPath, setSalesPath] = useState('');
   const [fbaPath, setFbaPath] = useState('');
+  const [restockPath, setRestockPath] = useState('');
   const [adYesterdayPath, setAdYesterdayPath] = useState('');
   const [ad30dPath, setAd30dPath] = useState('');
   const [shipmentPath, setShipmentPath] = useState('');
   const [sourceNames, setSourceNames] = useState({});
   const [dataDays, setDataDays] = useState(22);
   const [matchKeyConfig, setMatchKeyConfig] = useState({ suanduckKey: 'asin', adProductKey: 'advertisedAsin', fbaKey: 'asin', shipmentKey: 'asin' });
-  const [columnMapping, setColumnMapping] = useState({ suanduck: {}, fba: {}, ad: {}, ad30d: {}, shipment: {} });
+  const [columnMapping, setColumnMapping] = useState({ suanduck: {}, fba: {}, restock: {}, ad: {}, ad30d: {}, shipment: {} });
   const [headerPreview, setHeaderPreview] = useState(null);
   const [result, setResult] = useState(null);
   const [resultRestored, setResultRestored] = useState(false);
@@ -124,6 +125,7 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
       const paths = {
         suanduck: salesPath,
         fba: fbaPath,
+        restock: restockPath,
         ad: adYesterdayPath,
         ad30d: ad30dPath,
         shipment: shipmentPath,
@@ -138,7 +140,7 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
           paths,
           exportExcel: false,
           targetTab: source === 'shipment' ? 'logistics' : 'alerts',
-          successText: source === 'shipment' ? '物流明细已更新' : '库存预警页面已生成，可继续上传物流报告补充货件信息',
+          successText: source === 'shipment' ? '物流明细已更新' : source === 'restock' ? '补货建议已按 SKU 匹配，库存预警已更新' : '库存预警页面已生成，可继续上传物流报告补充货件信息',
         });
       }
       if (!skipColMatch) await openColumnMapping(source, res.path);
@@ -164,6 +166,7 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
     const res = await callTool('inventory_sales_analyze', {
       filePath: currentPaths.suanduck,
       fbaFilePath: currentPaths.fba || undefined,
+      restockFilePath: currentPaths.restock || undefined,
       adYesterdayFilePath: currentPaths.ad || undefined,
       ad30dFilePath: currentPaths.ad30d || undefined,
       shipmentFilePath: currentPaths.shipment || undefined,
@@ -203,7 +206,7 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
     const response = await callTool('inventory_sales_clear_data', {});
     if (!response?.cleared) return;
     setResult(null);
-    setSalesPath(''); setFbaPath(''); setAdYesterdayPath(''); setAd30dPath(''); setShipmentPath('');
+    setSalesPath(''); setFbaPath(''); setRestockPath(''); setAdYesterdayPath(''); setAd30dPath(''); setShipmentPath('');
     setRestockMemo([]);
     setSourceNames({});
     message.success('已清除当前店铺保存的库存销售结果');
@@ -227,7 +230,11 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
     { title: '品名', dataIndex: 'productName', width: 180, ellipsis: true },
     { title: '广告活动', dataIndex: 'campaignNames', width: 180, render: (v) => (v || []).join(' / ') || '—', ellipsis: true },
     valueColumn('FBA可售', 'fbaAvailable', 85), valueColumn('FBA总库存', 'fbaTotal', 90),
-    valueColumn('在途', 'fbaInTransit', 75), valueColumn('日均销量', 'avgDailySales', 90),
+    valueColumn('在途', 'fbaInTransit', 75), valueColumn('采购在途', 'procurementInTransit', 90),
+    valueColumn('日均销量', 'avgDailySales', 90), valueColumn('昨日销量', 'yesterdaySales', 85),
+    valueColumn('3天销量', 'sales3d', 85), valueColumn('7天销量', 'sales7d', 85),
+    valueColumn('14天销量', 'sales14d', 90), valueColumn('30天销量', 'sales30d', 90),
+    valueColumn('60天销量', 'sales60d', 90), valueColumn('90天销量', 'sales90d', 90),
     valueColumn('总销量', 'totalSales', 80), valueColumn('广告销量', 'adSales', 85), valueColumn('自然销量', 'naturalSales', 85),
     { title: '总销售额', dataIndex: 'totalRevenue', width: 100, render: (v) => Number(v || 0).toFixed(2) },
     { title: '广告花费', dataIndex: 'adSpend', width: 90, render: (v) => Number(v || 0).toFixed(2) },
@@ -255,7 +262,12 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
     inventoryValueColumn('远程可售', 'fbaFulfillableRemote', 90),
     valueColumn('FBA可售', 'fbaAvailable', 85),
     valueColumn('FBA在途', 'fbaInTransit', 80),
+    valueColumn('采购在途', 'procurementInTransit', 90),
     valueColumn('日均销量', 'avgDailySales', 85),
+    valueColumn('昨日销量', 'yesterdaySales', 85), valueColumn('3天销量', 'sales3d', 85),
+    valueColumn('7天销量', 'sales7d', 85), valueColumn('14天销量', 'sales14d', 90),
+    valueColumn('30天销量', 'sales30d', 90), valueColumn('60天销量', 'sales60d', 90),
+    valueColumn('90天销量', 'sales90d', 90),
     valueColumn('总销量', 'totalSales', 75),
     { title: '总销售额', dataIndex: 'totalRevenue', width: 95, render: (v) => Number(v || 0).toFixed(2) },
     valueColumn('广告销量', 'adSales', 80),
@@ -413,6 +425,7 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
   const mappingFields = {
     suanduck: [['asin', 'ASIN'], ['parentAsin', '父 ASIN'], ['msku', 'MSKU'], ['sku', 'SKU'], ['productName', '品名'], ['fbaAvailable', 'FBA 可售'], ['fbaUnsellable', '不可售'], ['fbaReserved', 'FBA 预留'], ['reservedTransit', '预留转运'], ['fbaInTransit', 'FBA 在途'], ['fbaTotal', 'FBA 总库存'], ['avgDailySales', '日均销量'], ['subtotal', '周期小计'], ['monthSales', '月份销量']],
     fba: [['sku', 'SKU'], ['asin', 'ASIN'], ['afnWarehouse', 'FBA 仓库数量'], ['afnFulfillable', 'FBA 可售'], ['afnUnsellable', '不可售'], ['afnReserved', '预留'], ['afnTotal', 'FBA 总库存'], ['afnInboundShipped', '已发货在途'], ['afnInboundReceiving', '正在接收']],
+    restock: [['sku', 'SKU'], ['asin', 'ASIN（重复 SKU 时辅助区分）'], ['dynamicDailySales', '日均销量（动态）'], ['procurementInTransit', '采购在途'], ['yesterdaySales', '昨日销量'], ['sales3d', '3天销量'], ['sales7d', '7天销量'], ['sales14d', '14天销量'], ['sales30d', '30天销量'], ['sales60d', '60天销量'], ['sales90d', '90天销量']],
     ad: [['portfolioName', '广告组合'], ['currency', '货币'], ['campaignName', '广告活动'], ['adGroupName', '广告组'], ['retailer', '零售商'], ['country', '国家/地区'], ['advertisedSku', '广告 SKU'], ['advertisedAsin', '广告 ASIN'], ['impressions', '展示量'], ['clicks', '点击量'], ['ctr', 'CTR'], ['cpc', 'CPC'], ['spend', '花费'], ['sales7d', '广告销售额'], ['acos', 'ACOS'], ['roas', 'ROAS'], ['orders7d', '订单'], ['units7d', '销量'], ['conversionRate', '转化率']],
     ad30d: [['portfolioName', '广告组合'], ['currency', '货币'], ['campaignName', '广告活动'], ['adGroupName', '广告组'], ['retailer', '零售商'], ['country', '国家/地区'], ['advertisedSku', '广告 SKU'], ['advertisedAsin', '广告 ASIN'], ['impressions', '展示量'], ['clicks', '点击量'], ['ctr', 'CTR'], ['cpc', 'CPC'], ['spend', '花费'], ['sales7d', '广告销售额'], ['acos', 'ACOS'], ['roas', 'ROAS'], ['orders7d', '订单'], ['units7d', '销量'], ['conversionRate', '转化率']],
     shipment: [['asin', 'ASIN'], ['msku', 'MSKU'], ['sku', 'SKU'], ['name', '货件名称'], ['id', '货件编号'], ['status', '货件状态'], ['create', '发货/创建日期'], ['eta', '预计到货日期'], ['method', '货运方式'], ['transitDays', '运输天数'], ['country', '国家'], ['shipCount', '发货量']],
@@ -430,11 +443,14 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
     valueColumn('FBA可售', 'fbaAvailable', 85), valueColumn('FBA总库存', 'fbaTotal', 90),
   ];
   const alertResultColumns = [...alertColumns, { title: '补货备忘', key: 'memo', width: 100, fixed: 'right', render: (_, row) => <Button size="small" icon={<PlusOutlined />} onClick={() => addRestockMemo(row)}>加入备忘</Button> }];
-  const restockColumns = [detailColumns[0], detailColumns[1], valueColumn('可售天数', 'fbaDays', 90), valueColumn('日均销量', 'avgDailySales', 90), valueColumn('在途数量', 'fbaInTransit', 90), valueColumn('在途天数', 'transitDays', 90), valueColumn('安全库存', 'safetyStock', 90), valueColumn('建议补货量', 'suggestQty', 105), { title: '补货建议', dataIndex: 'action', width: 105, render: (v) => <Tag color={String(v).includes('紧急') ? 'red' : String(v).includes('建议') ? 'orange' : 'green'}>{v}</Tag> }, { title: '货运方式', dataIndex: 'shippingMethod', width: 120 }, { title: '预计到货', dataIndex: 'estimatedArrivalDate', width: 110, render: (v) => v || '—' }];
+  const restockColumns = [detailColumns[0], detailColumns[1], valueColumn('可售天数', 'fbaDays', 90), valueColumn('日均销量', 'avgDailySales', 90), valueColumn('采购在途', 'procurementInTransit', 90), valueColumn('FBA在途', 'fbaInTransit', 90), valueColumn('昨日销量', 'yesterdaySales', 85), valueColumn('3天销量', 'sales3d', 85), valueColumn('7天销量', 'sales7d', 85), valueColumn('14天销量', 'sales14d', 90), valueColumn('30天销量', 'sales30d', 90), valueColumn('60天销量', 'sales60d', 90), valueColumn('90天销量', 'sales90d', 90), valueColumn('在途天数', 'transitDays', 90), valueColumn('安全库存', 'safetyStock', 90), valueColumn('建议补货量', 'suggestQty', 105), { title: '补货建议', dataIndex: 'action', width: 105, render: (v) => <Tag color={String(v).includes('紧急') ? 'red' : String(v).includes('建议') ? 'orange' : 'green'}>{v}</Tag> }, { title: '货运方式', dataIndex: 'shippingMethod', width: 120 }, { title: '预计到货', dataIndex: 'estimatedArrivalDate', width: 110, render: (v) => v || '—' }];
   const matrixColumns = [detailColumns[0], detailColumns[1], { title: '效率评分', dataIndex: 'efficiencyScore', width: 95, sorter: (a, b) => a.efficiencyScore - b.efficiencyScore }, { title: '等级', dataIndex: 'efficiencyLevel', width: 70, render: (v) => <Tag color={v === 'S' ? 'red' : v === 'A' ? 'orange' : v === 'B' ? 'blue' : 'default'}>{v}</Tag> }, valueColumn('总销量', 'totalSales'), { title: '估算利润', dataIndex: 'estimatedProfit', width: 95, render: (v) => Number(v || 0).toFixed(2) }, valueColumn('广告花费', 'adSpend'), valueColumn('可售天数', 'fbaDays'), { title: '预警', dataIndex: 'alertLevel', width: 90, render: (v) => <Tag color={RISK_TAG[v]}>{RISK_LABEL[v] || v}</Tag> }];
   const adEfficiencyColumns = [detailColumns[0], detailColumns[1], { title: '广告评分', dataIndex: 'adScore', width: 90, sorter: (a, b) => a.adScore - b.adScore }, { title: '评级', dataIndex: 'efficiency', width: 80, render: (v) => <Tag color={v === '优秀' ? 'green' : v === '良好' ? 'blue' : v === '一般' ? 'orange' : 'red'}>{v}</Tag> }, valueColumn('广告花费', 'adSpend'), { title: '广告销售额', dataIndex: 'adRevenue', width: 105, render: (v) => Number(v || 0).toFixed(2) }, { title: 'ACOS', dataIndex: 'acos', width: 80, render: (v) => `${(Number(v || 0) * 100).toFixed(1)}%` }, { title: 'ROAS', dataIndex: 'roas', width: 80, render: (v) => Number(v || 0).toFixed(2) }, { title: 'CTR', dataIndex: 'adCTR', width: 80, render: (v) => `${(Number(v || 0) * 100).toFixed(2)}%` }, { title: 'CPC', dataIndex: 'adCPC', width: 80, render: (v) => Number(v || 0).toFixed(2) }];
   const memoColumns = [detailColumns[0], detailColumns[1], valueColumn('FBA可售', 'fbaAvailable'), valueColumn('日均销量', 'avgDailySales'), valueColumn('可售天数', 'fbaDays'), { title: '货件/预计到货', dataIndex: 'shipmentId', width: 170, render: (_, row) => row.shipmentId ? `${row.shipmentId} · ${row.estimatedArrivalDate || '日期未识别'}` : '未匹配货件' }, { title: '备忘', dataIndex: 'memoNote', width: 220, render: (value, row) => <Input size="small" value={value || ''} placeholder="补货备注" onChange={(event) => setRestockMemo((items) => items.map((item) => item.key === row.key ? { ...item, memoNote: event.target.value } : item))} /> }, { title: '操作', key: 'remove', width: 80, fixed: 'right', render: (_, row) => <Button size="small" danger icon={<DeleteOutlined />} onClick={() => removeRestockMemo(row.key)}>移除</Button> }];
   const summary = result?.summary || {};
+  const dailySalesBasis = result?.summary?.restockMatch
+    ? '已匹配 SKU 使用补货建议动态日均销量；未匹配 SKU 按 ERP 周期销量估算'
+    : `日均销量 = 订单量小计 ÷ ${dataDays} 天`;
   const pct = (part, total) => total > 0 ? `${(part / total * 100).toFixed(1)}%` : '0%';
   const inventoryStatusEntries = [
     { label: '断货风险', value: allRows.filter((row) => row.alertLevel === 'danger').length, color: '#3478f6' },
@@ -453,7 +469,7 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
       <Col xs={24} xl={12}><DonutCard title="FBA库存验证" entries={verificationEntries} total={allRows.length} /></Col>
     </Row>
     <Card size="small" title="库存预警明细（全部商品）" extra={<Space wrap size={6}><Tag color="red">断货 {inventoryStatusEntries[0].value}</Tag><Tag color="orange">预警 {inventoryStatusEntries[1].value}</Tag><Tag color="green">安全 {inventoryStatusEntries[2].value}</Tag><Tag color="blue">共 {allRows.length} 条</Tag><Button size="small" icon={<DownloadOutlined />} loading={busy} disabled={!result?.exportPath} onClick={handleDownload}>导出Excel</Button></Space>}>
-      <Table size="small" bordered rowKey={(row, idx) => `${row.key || row.asin || 'row'}-${idx}`} columns={alertResultColumns} dataSource={alertRows} scroll={{ x: 3450, y: 560 }} pagination={{ pageSize: 30, showSizeChanger: true, showTotal: (n) => `共 ${n} 条` }} rowClassName={(row) => row.alertLevel === 'danger' ? 'row-danger' : row.alertLevel === 'warning' ? 'row-warning' : ''} />
+      <Table size="small" bordered rowKey={(row, idx) => `${row.key || row.asin || 'row'}-${idx}`} columns={alertResultColumns} dataSource={alertRows} scroll={{ x: 4300, y: 560 }} pagination={{ pageSize: 30, showSizeChanger: true, showTotal: (n) => `共 ${n} 条` }} rowClassName={(row) => row.alertLevel === 'danger' ? 'row-danger' : row.alertLevel === 'warning' ? 'row-warning' : ''} />
     </Card>
   </Space>;
   const logisticsContent = <Space direction="vertical" style={{ width: '100%' }} size={12}>
@@ -467,29 +483,29 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
   </Space>;
   const resultTabItems = [
     { key: 'modelOverview', label: '📊 机型总览', children: <Space direction="vertical" style={{ width: '100%' }} size={12}><Row gutter={[8, 8]}>{[["机型数", modelOverviewRows.length], ["总销量", summary.totalSales || 0], ["总销售额", Number(summary.totalRevenue || 0).toFixed(2)], ["广告花费", Number(summary.totalAdSpend || 0).toFixed(2)], ["综合ACOS", pct(summary.totalAdSpend || 0, summary.totalAdRevenue || 0)], ["综合ROAS", Number(summary.adRoas || 0).toFixed(2)]].map(([label, value]) => <Col xs={12} md={8} xl={4} key={label}><Card size="small"><Statistic title={label} value={value} /></Card></Col>)}</Row><Card size="small" title="机型销售与库存汇总"><Table size="small" bordered rowKey="key" columns={modelColumns} dataSource={modelOverviewRows} scroll={{ x: 1250 }} pagination={{ pageSize: 30, showTotal: (n) => `共 ${n} 个机型` }} /></Card></Space> },
-    { key: 'detail', label: '数据明细', children: <Space direction="vertical" style={{ width: '100%' }} size={12}><Card size="small" title="📊 销售与广告分析"><Row gutter={[12, 12]}><Col xs={24} md={12}><Card size="small" type="inner" title="💰 自然 vs 广告销售额"><Text type="secondary">广告销售额 {Number(summary.totalAdRevenue || 0).toFixed(2)} ({pct(summary.totalAdRevenue || 0, summary.totalRevenue || 0)})</Text><div style={{ height: 14, display: 'flex', borderRadius: 8, overflow: 'hidden', margin: '10px 0' }}><div style={{ width: pct(summary.totalAdRevenue || 0, summary.totalRevenue || 0), background: '#1677ff' }} /><div style={{ flex: 1, background: '#52c41a' }} /></div><Text type="secondary">自然销售额 {Number(Math.max(0, (summary.totalRevenue || 0) - (summary.totalAdRevenue || 0))).toFixed(2)} ({pct(Math.max(0, (summary.totalRevenue || 0) - (summary.totalAdRevenue || 0)), summary.totalRevenue || 0)})</Text></Card></Col><Col xs={24} md={12}><Card size="small" type="inner" title="📦 FBA库存风险分布"><Space wrap><Tag color="red">断货高危 {summary.dangerCount || 0}</Tag><Tag color="orange">库存预警 {summary.warningCount || 0}</Tag><Tag color="green">安全 {allRows.filter((row) => row.alertLevel === 'safe').length}</Tag><Tag>无销量 {summary.noSalesCount || 0}</Tag></Space><div style={{ marginTop: 12, color: '#64748b' }}>库存可售总量 {Number(summary.totalFbaAvailable || 0).toLocaleString()} · 在途 {Number(summary.totalFbaInTransit || 0).toLocaleString()}</div></Card></Col></Row></Card><Card size="small" title="库存销售明细" extra={<Space size={6}><Select size="small" style={{ width: 130 }} value={riskFilter} onChange={setRiskFilter} options={[{ value: 'all', label: '全部预警状态' }, { value: 'danger', label: '断货高危' }, { value: 'warning', label: '补货预警' }, { value: 'safe', label: '安全' }, { value: 'noSales', label: '无销量' }]} /><Input.Search size="small" style={{ width: 180 }} placeholder="搜索 ASIN/MSKU/SKU..." value={searchSku} onChange={(e) => setSearchSku(e.target.value)} /></Space>}><Table size="small" bordered rowKey={(row, idx) => `${row.key || row.asin || 'row'}-${idx}`} columns={detailColumns} dataSource={filteredRows} scroll={{ x: 2200, y: 560 }} pagination={{ pageSize: 50, showSizeChanger: true, showTotal: (n) => `共 ${n} 条` }} rowClassName={(row) => row.alertLevel === 'danger' ? 'row-danger' : row.alertLevel === 'warning' ? 'row-warning' : ''} /></Card></Space> },
+    { key: 'detail', label: '数据明细', children: <Space direction="vertical" style={{ width: '100%' }} size={12}><Card size="small" title="📊 销售与广告分析"><Row gutter={[12, 12]}><Col xs={24} md={12}><Card size="small" type="inner" title="💰 自然 vs 广告销售额"><Text type="secondary">广告销售额 {Number(summary.totalAdRevenue || 0).toFixed(2)} ({pct(summary.totalAdRevenue || 0, summary.totalRevenue || 0)})</Text><div style={{ height: 14, display: 'flex', borderRadius: 8, overflow: 'hidden', margin: '10px 0' }}><div style={{ width: pct(summary.totalAdRevenue || 0, summary.totalRevenue || 0), background: '#1677ff' }} /><div style={{ flex: 1, background: '#52c41a' }} /></div><Text type="secondary">自然销售额 {Number(Math.max(0, (summary.totalRevenue || 0) - (summary.totalAdRevenue || 0))).toFixed(2)} ({pct(Math.max(0, (summary.totalRevenue || 0) - (summary.totalAdRevenue || 0)), summary.totalRevenue || 0)})</Text></Card></Col><Col xs={24} md={12}><Card size="small" type="inner" title="📦 FBA库存风险分布"><Space wrap><Tag color="red">断货高危 {summary.dangerCount || 0}</Tag><Tag color="orange">库存预警 {summary.warningCount || 0}</Tag><Tag color="green">安全 {allRows.filter((row) => row.alertLevel === 'safe').length}</Tag><Tag>无销量 {summary.noSalesCount || 0}</Tag></Space><div style={{ marginTop: 12, color: '#64748b' }}>库存可售总量 {Number(summary.totalFbaAvailable || 0).toLocaleString()} · 在途 {Number(summary.totalFbaInTransit || 0).toLocaleString()}</div></Card></Col></Row></Card><Card size="small" title="库存销售明细" extra={<Space size={6}><Select size="small" style={{ width: 130 }} value={riskFilter} onChange={setRiskFilter} options={[{ value: 'all', label: '全部预警状态' }, { value: 'danger', label: '断货高危' }, { value: 'warning', label: '补货预警' }, { value: 'safe', label: '安全' }, { value: 'noSales', label: '无销量' }]} /><Input.Search size="small" style={{ width: 180 }} placeholder="搜索 ASIN/MSKU/SKU..." value={searchSku} onChange={(e) => setSearchSku(e.target.value)} /></Space>}><Table size="small" bordered rowKey={(row, idx) => `${row.key || row.asin || 'row'}-${idx}`} columns={detailColumns} dataSource={filteredRows} scroll={{ x: 3000, y: 560 }} pagination={{ pageSize: 50, showSizeChanger: true, showTotal: (n) => `共 ${n} 条` }} rowClassName={(row) => row.alertLevel === 'danger' ? 'row-danger' : row.alertLevel === 'warning' ? 'row-warning' : ''} /></Card></Space> },
     { key: 'alerts', label: `库存预警 (${allRows.length})`, children: inventoryWarningContent },
     { key: 'logistics', label: `🚚 物流跟踪 (${logisticsRows.filter((row) => row.hasShipment).length})`, children: logisticsContent },
     { key: 'memo', label: `📋 补货备忘录 (${restockMemo.length})`, children: <Space direction="vertical" style={{ width: '100%' }} size={12}><Row gutter={[8, 8]}>{[["备忘录条目", restockMemo.length], ["断货高危", restockMemo.filter((r) => r.alertLevel === 'danger').length], ["库存预警", restockMemo.filter((r) => r.alertLevel === 'warning').length], ["预计补货", restockMemo.filter((r) => r.suggestQty > 0).length]].map(([label, value]) => <Col xs={12} md={6} key={label}><Card size="small"><Statistic title={label} value={value} /></Card></Col>)}</Row><Card size="small" title="补货备忘录" extra={<Text type="secondary">每日查看库存和物流进度</Text>}>{restockMemo.length ? <Table size="small" bordered rowKey="key" columns={memoColumns} dataSource={restockMemo} scroll={{ x: 1200 }} pagination={false} /> : <Empty description="暂无备忘录条目，可在库存预警或补货建议中加入" />}</Card></Space> },
     { key: 'turnover', label: '📊 库存周转分析', children: <Space direction="vertical" style={{ width: '100%' }} size={12}><Row gutter={[8, 8]}>{[["FBA总库存", allRows.reduce((n, r) => n + Number(r.fbaTotal || 0), 0)], ["平均可售天数", allRows.length ? (allRows.reduce((n, r) => n + Number(r.fbaDays || 0), 0) / allRows.length).toFixed(1) : 0], ["快周转SKU", allRows.filter((r) => r.fbaDays > 0 && r.fbaDays <= 30).length], ["滞销/无销量SKU", allRows.filter((r) => !r.totalSales || r.totalSales <= 0).length]].map(([label, value]) => <Col xs={12} md={6} key={label}><Card size="small"><Statistic title={label} value={value} /></Card></Col>)}</Row><Card size="small" title="库存周转明细"><Table size="small" bordered rowKey={(row, idx) => `${row.key || 'row'}-${idx}`} columns={turnoverColumns} dataSource={filteredRows} scroll={{ x: 1000 }} pagination={{ pageSize: 30 }} /></Card></Space> },
-    { key: 'restock', label: '📦 补货建议', children: <Space direction="vertical" style={{ width: '100%' }} size={12}><Row gutter={[8, 8]}>{[["需补货SKU", restockRows.length], ["紧急补货", restockRows.filter((r) => r.action === '紧急补货').length], ["建议补货量", restockRows.reduce((n, r) => n + r.suggestQty, 0)], ["有货件计划", restockRows.filter((r) => r.shipmentId).length]].map(([label, value]) => <Col xs={12} md={6} key={label}><Card size="small"><Statistic title={label} value={value} /></Card></Col>)}</Row><Card size="small" title="补货建议明细"><Table size="small" bordered rowKey={(row, idx) => `${row.key || 'row'}-${idx}`} columns={restockColumns} dataSource={restockRows} scroll={{ x: 1350 }} pagination={{ pageSize: 30 }} /></Card></Space> },
+    { key: 'restock', label: '📦 补货建议', children: <Space direction="vertical" style={{ width: '100%' }} size={12}><Row gutter={[8, 8]}>{[["需补货SKU", restockRows.length], ["紧急补货", restockRows.filter((r) => r.action === '紧急补货').length], ["建议补货量", restockRows.reduce((n, r) => n + r.suggestQty, 0)], ["有货件计划", restockRows.filter((r) => r.shipmentId).length]].map(([label, value]) => <Col xs={12} md={6} key={label}><Card size="small"><Statistic title={label} value={value} /></Card></Col>)}</Row><Card size="small" title="补货建议明细"><Table size="small" bordered rowKey={(row, idx) => `${row.key || 'row'}-${idx}`} columns={restockColumns} dataSource={restockRows} scroll={{ x: 2300 }} pagination={{ pageSize: 30 }} /></Card></Space> },
     { key: 'matrix', label: '🎯 SKU效率矩阵', children: <Space direction="vertical" style={{ width: '100%' }} size={12}><Row gutter={[8, 8]}>{['S', 'A', 'B', 'C'].map((level) => <Col xs={12} md={6} key={level}><Card size="small"><Statistic title={`${level}级 SKU`} value={matrixRows.filter((r) => r.efficiencyLevel === level).length} /></Card></Col>)}</Row><Alert type="info" showIcon message="效率评分按 ERP 页面使用的销量、估算利润和库存周转率公式计算；利润是基于广告花费与每件 5 元成本的估算值。" /><Card size="small" title="SKU效率矩阵"><Table size="small" bordered rowKey={(row, idx) => `${row.key || 'row'}-${idx}`} columns={matrixColumns} dataSource={matrixRows} scroll={{ x: 1200 }} pagination={{ pageSize: 30 }} /></Card></Space> },
     { key: 'adEfficiency', label: '📈 广告效率分析', children: <Space direction="vertical" style={{ width: '100%' }} size={12}><Row gutter={[8, 8]}>{[["广告SKU数", adEfficiencyRows.length], ["优秀广告SKU", adEfficiencyRows.filter((r) => r.efficiency === '优秀').length], ["需优化广告SKU", adEfficiencyRows.filter((r) => r.efficiency === '差').length], ["平均ACOS", pct(adEfficiencyRows.reduce((n, r) => n + r.acos, 0), adEfficiencyRows.length)]].map(([label, value]) => <Col xs={12} md={6} key={label}><Card size="small"><Statistic title={label} value={value} /></Card></Col>)}</Row><Card size="small" title="广告效率分析"><Table size="small" bordered rowKey={(row, idx) => `${row.key || 'row'}-${idx}`} columns={adEfficiencyColumns} dataSource={adEfficiencyRows} scroll={{ x: 1300 }} pagination={{ pageSize: 30 }} /></Card></Space> },
-    { key: 'productAnalysis', label: '🧾 产品分析列表（ASIN/MSKU）', children: <Card size="small" title="产品分析列表（按 ASIN / MSKU）"><Table size="small" bordered rowKey={(row, idx) => `${row.key || 'row'}-${idx}`} columns={detailColumns} dataSource={filteredRows} scroll={{ x: 2200 }} pagination={{ pageSize: 50, showSizeChanger: true, showTotal: (n) => `共 ${n} 个商品` }} /></Card> },
+    { key: 'productAnalysis', label: '🧾 产品分析列表（ASIN/MSKU）', children: <Card size="small" title="产品分析列表（按 ASIN / MSKU）"><Table size="small" bordered rowKey={(row, idx) => `${row.key || 'row'}-${idx}`} columns={detailColumns} dataSource={filteredRows} scroll={{ x: 3000 }} pagination={{ pageSize: 50, showSizeChanger: true, showTotal: (n) => `共 ${n} 个商品` }} /></Card> },
   ];
 
   return (
     <Space direction="vertical" style={{ width: '100%' }} size={12}>
       <div style={{ padding: '4px 2px 0' }}>
         <Title level={4} style={{ margin: '0 0 6px' }}><Space><TableOutlined />库存销售分析<Tag color="blue">MSKU匹配</Tag>{storeId && <Tag color="orange">当前店铺：{storeId}</Tag>}</Space></Title>
-        <Text type="secondary">导入赛狐库存销售、FBA 库存、广告商品报告和 FBA 货件，按 ERP 匹配口径计算销售结构、库存预警与补货建议。</Text>
+        <Text type="secondary">导入赛狐库存销售、FBA 库存、广告商品报告、FBA 货件和补货建议表，按 SKU 关联动态销量与采购在途。</Text>
       </div>
       <Card size="small" title={<Space><InboxOutlined /><span>数据导入</span></Space>} style={{ marginBottom: 4 }} extra={<Space wrap size={8}>
         <Space size={5}><Text type="secondary" style={{ fontSize: 12 }}>跳过列匹配</Text><Switch size="small" checked={skipColMatch} onChange={setSkipColMatch} /></Space>
         <Button size="small" icon={<SettingOutlined />} onClick={() => setShowMatchSettings(true)}>匹配设置</Button>
         <Button size="small" danger icon={<DeleteOutlined />} onClick={() => Modal.confirm({ title: '清除库存销售数据？', content: '这会删除此插件保存的上传报告、分析结果和导出文件。', okText: '清除', cancelText: '取消', okButtonProps: { danger: true }, onOk: handleClear })}>清除数据</Button>
       </Space>}>
-        <Alert type="info" showIcon style={{ marginBottom: 12 }} message="导入赛狐 ERP 库存销售表后会自动生成库存预警页面；按 ERP 原页面读取「销量 / 销售额 / 订单量」三个 Sheet。若要查看真实货件编号、运输方式、货件状态和预计到货日期，请再上传 FBA 货件报告；广告报告和 FBA 快照可继续补充。" />
+        <Alert type="info" showIcon style={{ marginBottom: 12 }} message="补货建议表按 SKU 匹配；匹配成功后，日均销量使用表内「日均销量（动态）」，并补充采购在途及昨日、3/7/14/30/60/90 天销量。重复 SKU 会优先按 ASIN 区分；仍无法区分的记录不会套用补货数据。" />
         <Row gutter={[12, 12]}>
           {renderSource('suanduck', '① 赛狐 ERP 库存表（C列=MSKU）', salesPath, setSalesPath, '.xlsx,.xlsm,.csv', '含销量 / 销售额 / 订单量三个 Sheet；重新上传覆盖旧文件。', true)}
           {renderSource('fba', '② 亚马逊 FBA 库存（验证用）', fbaPath, setFbaPath, '.csv,.txt,.xlsx,.xlsm', '核对赛狐 FBA 可售、总库存与在途数量。')}
@@ -504,10 +520,11 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
             </Card>
           </Col>
           {renderSource('shipment', '④ FBA货件数据（物流详情必需）', shipmentPath, setShipmentPath, '.xlsx,.xlsm,.csv', '补充货件编号、状态、运输方式、发货日期和预计到货。')}
+          {renderSource('restock', '⑤ 补货建议表（SKU匹配）', restockPath, setRestockPath, '.xlsx,.xlsm,.csv', '导入动态日均销量、采购在途和各周期销量。')}
         </Row>
         <Divider style={{ margin: '14px 0 10px' }} />
         <Row gutter={[10, 8]} align="middle">
-          <Col xs={24} md={7}><Space><Text strong>销售周期:</Text><InputNumber size="small" value={dataDays} min={1} max={365} addonAfter="天" onChange={(value) => setDataDays(value || 22)} /><Text type="secondary">日均销量 = 销量小计 ÷ 天数</Text></Space></Col>
+          <Col xs={24} md={7}><Space><Text strong>销售周期:</Text><InputNumber size="small" value={dataDays} min={1} max={365} addonAfter="天" onChange={(value) => setDataDays(value || 22)} /><Text type="secondary">未匹配 SKU 按 ERP 周期销量估算</Text></Space></Col>
           <Col xs={24} md={17}><Space wrap><Text strong>匹配键:</Text><Tag>赛狐 {matchKeyConfig.suanduckKey.toUpperCase()}</Tag><Tag>广告 {matchKeyConfig.adProductKey === 'advertisedAsin' ? 'ASIN' : 'SKU'}</Tag><Tag>FBA {matchKeyConfig.fbaKey.toUpperCase()}</Tag><Tag>货件 {matchKeyConfig.shipmentKey.toUpperCase()}</Tag><Button type="primary" icon={<BarChartOutlined />} loading={busy} disabled={!salesPath} onClick={handleRun}>重新分析并导出 Excel</Button></Space></Col>
         </Row>
       </Card>
@@ -549,10 +566,11 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
 
       {result ? (
         <>
-          <Card size="small" title={<Space><BarChartOutlined /><span>分析结果</span><Tag color="blue">{result.fileName}</Tag></Space>} extra={<Space size={8}><Text type="secondary">数据覆盖天数</Text><InputNumber size="small" value={dataDays} min={1} max={365} addonAfter="天" onChange={(value) => setDataDays(value || 22)} /><Text type="secondary">日均销量 = 订单量小计 ÷ {dataDays}天</Text><Button size="small" type="primary" loading={busy} onClick={handleRun}>重新计算</Button></Space>}>
+          <Card size="small" title={<Space><BarChartOutlined /><span>分析结果</span><Tag color="blue">{result.fileName}</Tag></Space>} extra={<Space size={8}><Text type="secondary">数据覆盖天数</Text><InputNumber size="small" value={dataDays} min={1} max={365} addonAfter="天" onChange={(value) => setDataDays(value || 22)} /><Text type="secondary">{dailySalesBasis}</Text><Button size="small" type="primary" loading={busy} onClick={handleRun}>重新计算</Button></Space>}>
             <Space wrap size={[6, 6]} style={{ marginBottom: 12 }}>
               <Tag color="blue">销售周期：{result.dataDays || dataDays} 天</Tag>
               {result.extraSources?.map((source) => <Tag key={source}>{source}</Tag>)}
+              {result.summary?.restockMatch && <Tag color={result.summary.restockMatch.ambiguousRows ? 'orange' : 'green'}>补货表匹配 {result.summary.restockMatch.matchedRows}/{result.summary.restockMatch.resultRows} 行{result.summary.restockMatch.duplicateSkus ? ` · 源表重复 SKU ${result.summary.restockMatch.duplicateSkus} 组` : ''}{result.summary.restockMatch.ambiguousRows ? ` · ${result.summary.restockMatch.ambiguousRows} 行待核对` : ''}</Tag>}
               {result.summary?.adMerge && result.summary?.sources?.adYesterday && result.summary?.sources?.ad30d && <Tag color="cyan">广告 C-J 匹配 {result.summary.adMerge.matchedRows} 行 · 昨日未匹配 {result.summary.adMerge.unmatchedRows} 行</Tag>}
             </Space>
             <Row gutter={[10, 10]}>
