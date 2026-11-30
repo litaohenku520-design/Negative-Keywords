@@ -775,6 +775,147 @@ function writeInventoryWorkbook(result) {
     return [row.asin, row.msku, row.sku, row.productName, Number(score.toFixed(2)), score >= 8 ? '优秀' : score >= 5 ? '良好' : score >= 3 ? '一般' : '差', row.adSpend, row.adRevenue, acos, roas, row.adCTR, row.adCPC];
   }));
   addDataSheet('产品分析列表', ['ASIN', 'MSKU', 'SKU', '品名', '销量', '销售额', 'FBA可售', 'FBA总库存', '广告销量', '广告销售额', '广告花费', '可售天数', '预警'], result.rows.map((row) => [row.asin, row.msku, row.sku, row.productName, row.totalSales, row.totalRevenue, row.fbaAvailable, row.fbaTotal, row.adSales, row.adRevenue, row.adSpend, row.fbaDays, row.alertLevel]));
+
+  const theme = {
+    navy: 'FF17365D',
+    blue: 'FF2F65CB',
+    paleBlue: 'FFEAF1FB',
+    stripe: 'FFF4F7FB',
+    border: 'FFE2E8F0',
+    text: 'FF243247',
+    muted: 'FF64748B',
+    white: 'FFFFFFFF',
+    redFill: 'FFFFE8E6',
+    redText: 'FFB42318',
+    amberFill: 'FFFFF3D6',
+    amberText: 'FF9A6700',
+    greenFill: 'FFE7F5EC',
+    greenText: 'FF18794E',
+    grayFill: 'FFF1F3F5',
+    grayText: 'FF667085',
+  };
+  const exportTime = new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
+  const workbookSubtitle = `导出时间：${exportTime}  ·  销售周期：${result.dataDays || 0} 天  ·  商品：${Number(result.totalSkus || 0).toLocaleString('zh-CN')}`;
+  const statusStyles = [
+    { pattern: /danger|断货风险|紧急补货|有差异/i, fill: theme.redFill, color: theme.redText },
+    { pattern: /warning|补货预警|建议补货|可补货/i, fill: theme.amberFill, color: theme.amberText },
+    { pattern: /nosales|无销量|未提供/i, fill: theme.grayFill, color: theme.grayText },
+    { pattern: /^(?:safe|库存安全|一致|无需补货|优秀|良好)$/i, fill: theme.greenFill, color: theme.greenText },
+  ];
+  const riskLabels = { danger: '断货风险', warning: '补货预警', noSales: '无销量数据', safe: '库存安全' };
+  const getColumnWidth = (header, sheetName) => {
+    if (sheetName === '分析汇总') return header === '指标' ? 28 : 22;
+    if (/^ASIN$/i.test(header)) return 16;
+    if (/^(MSKU|SKU)$/i.test(header)) return 25;
+    if (/品名|广告活动|广告组|Campaign|Ad Group|货件名称/i.test(header)) return 30;
+    if (/货件编号|Portfolio/i.test(header)) return 25;
+    if (/日期|预计到货/i.test(header)) return 18;
+    if (/状态|风险|核对|评级|等级|建议/i.test(header)) return 16;
+    if (/ROAS|ACOS|CTR|CPC|CVR|率|评分/i.test(header)) return 14;
+    if (/销量|数量|库存|点击量|展示量|天数|销售额|花费|在途|订单/i.test(header)) return 15;
+    return 18;
+  };
+  const getNumberFormat = (header, value) => {
+    if (/销售额|广告花费|花费|利润|Revenue|Spend|^Sales$/i.test(header)) return '$#,##0.00;[Red]-$#,##0.00;"-"';
+    if (/^广告ACOS%$|^CTR%$/.test(header)) return '0.00"%"';
+    if (/^(ACOS|CTR)$/.test(header)) return header === 'ACOS' ? '0.0%' : '0.00%';
+    if (/ROAS/i.test(header)) return '0.00"x"';
+    if (/CPC/i.test(header)) return '$0.00';
+    if (/日均销量|效率评分|评分|半年周转率/.test(header)) return '#,##0.00;[Red]-#,##0.00;"-"';
+    if (/天数|在途天数/.test(header)) return '#,##0.0" 天";[Red]-#,##0.0" 天";"-"';
+    if (/销量|数量|库存|点击量|展示量|商品数|采购在途|订单|补货量/.test(header) && typeof value === 'number') return '#,##0.##;[Red]-#,##0.##;"-"';
+    return null;
+  };
+
+  wb.creator = 'Discover amzn';
+  wb.lastModifiedBy = 'Discover amzn';
+  wb.subject = '库存、销量、补货与物流分析';
+  wb.company = 'Discover amzn';
+  for (const ws of wb.worksheets) {
+    ws.properties.tabColor = { argb: ws.name === '分析汇总' ? theme.blue : theme.navy };
+    const columnCount = Math.max(1, ws.getRow(1).cellCount);
+    const title = ws.name === '分析汇总' ? '库存销售分析报告' : `库存销售分析 · ${ws.name}`;
+    ws.spliceRows(1, 0, [title], [workbookSubtitle], []);
+    ws.mergeCells(1, 1, 1, columnCount);
+    ws.mergeCells(2, 1, 2, columnCount);
+
+    const titleRow = ws.getRow(1);
+    titleRow.height = 36;
+    titleRow.font = { name: 'Aptos Display', size: 18, bold: true, color: { argb: theme.white } };
+    titleRow.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    const subtitleRow = ws.getRow(2);
+    subtitleRow.height = 24;
+    subtitleRow.font = { name: 'Aptos', size: 10, color: { argb: theme.muted } };
+    subtitleRow.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    for (let col = 1; col <= columnCount; col += 1) {
+      titleRow.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: theme.navy } };
+      subtitleRow.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: theme.paleBlue } };
+    }
+    ws.getRow(3).height = 8;
+
+    const headerRow = ws.getRow(4);
+    const headers = Array.from({ length: headerRow.cellCount }, (_, idx) => String(headerRow.getCell(idx + 1).value || ''));
+    const lastColumn = excelColumnName(headers.length);
+    headerRow.height = 34;
+    headerRow.font = { name: 'Aptos', size: 10, bold: true, color: { argb: theme.white } };
+    headerRow.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    headerRow.eachCell({ includeEmpty: true }, (cell) => {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: theme.blue } };
+      cell.border = { bottom: { style: 'medium', color: { argb: theme.navy } } };
+    });
+
+    ws.columns = headers.map((header) => ({ width: getColumnWidth(header, ws.name) }));
+    ws.autoFilter = { from: 'A4', to: `${lastColumn}4` };
+    ws.views = [{ state: 'frozen', xSplit: ws.name === '库存销售明细' ? 3 : 0, ySplit: 4, zoomScale: 85, showGridLines: false }];
+    ws.properties.defaultRowHeight = 22;
+    ws.pageSetup = {
+      orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9,
+      margins: { left: 0.25, right: 0.25, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 },
+    };
+    ws.headerFooter = { oddFooter: '&LDiscover amzn&C库存销售分析&R第 &P 页 / 共 &N 页' };
+    ws.pageSetup.printTitlesRow = '4:4';
+
+    for (let rowNumber = 5; rowNumber <= ws.rowCount; rowNumber += 1) {
+      const row = ws.getRow(rowNumber);
+      row.height = 23;
+      const stripeColor = rowNumber % 2 === 0 ? theme.stripe : theme.white;
+      row.eachCell({ includeEmpty: true }, (cell) => {
+        const header = headers[cell.col - 1] || '';
+        const isNumeric = typeof cell.value === 'number';
+        cell.font = { name: 'Aptos', size: 10, color: { argb: theme.text } };
+        cell.alignment = {
+          vertical: 'middle',
+          horizontal: isNumeric ? 'right' : /日期/.test(header) ? 'center' : 'left',
+          shrinkToFit: !isNumeric,
+        };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: stripeColor } };
+        cell.border = { bottom: { style: 'hair', color: { argb: theme.border } } };
+        const numberFormat = getNumberFormat(header, cell.value);
+        if (numberFormat && isNumeric) cell.numFmt = numberFormat;
+
+        if (/(风险|预警|评级|等级|核对|建议)/.test(header) && typeof cell.value === 'string') {
+          if (riskLabels[cell.value]) cell.value = riskLabels[cell.value];
+          const statusStyle = statusStyles.find((style) => style.pattern.test(String(cell.value)));
+          if (statusStyle) {
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: statusStyle.fill } };
+            cell.font = { name: 'Aptos', size: 10, bold: true, color: { argb: statusStyle.color } };
+          }
+        }
+      });
+    }
+    if (ws.name === '分析汇总') {
+      for (let rowNumber = 5; rowNumber <= ws.rowCount; rowNumber += 1) {
+        const row = ws.getRow(rowNumber);
+        const label = String(row.getCell(1).value || '');
+        const valueCell = row.getCell(2);
+        valueCell.font = { name: 'Aptos Display', size: 12, bold: true, color: { argb: /断货/.test(label) ? theme.redText : /补货/.test(label) ? theme.amberText : theme.blue } };
+        valueCell.alignment = { vertical: 'middle', horizontal: 'right' };
+        valueCell.numFmt = /销售额|花费/.test(label) ? '$#,##0.00;[Red]-$#,##0.00;"-"' : '#,##0;[Red]-#,##0;"-"';
+        row.getCell(1).font = { name: 'Aptos', size: 10, bold: true, color: { argb: theme.text } };
+      }
+    }
+    ws.views[0].state = 'frozen';
+  }
   return wb.xlsx.writeFile(exportPath).then(() => exportPath);
 }
 
