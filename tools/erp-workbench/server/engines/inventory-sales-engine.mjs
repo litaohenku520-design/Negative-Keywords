@@ -276,6 +276,10 @@ function parseShippingMethod(name, country = '') {
 }
 
 function parseDate(value) {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0, 10);
+  if (typeof value === 'number' && value >= 25569 && value < 100000) {
+    return new Date(Date.UTC(1899, 11, 30) + value * 86400000).toISOString().slice(0, 10);
+  }
   const text = stringValue(value);
   if (!text) return '';
   const match = text.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
@@ -293,8 +297,12 @@ async function parseShipmentFile(filePath, keyName = 'asin', columnMapping = {})
   const autoCols = {
     asin: findColumn(headers, [/^asin$/]), msku: findColumn(headers, [/^msku$/]), sku: findColumn(headers, [/^sku$/]),
     name: findColumn(headers, [/^货件名称$/, /^shipment name$/]), id: findColumn(headers, [/^货件编号$/, /^shipment id$/]),
-    status: findColumn(headers, [/^货件状态$/, /^shipment status$/]), create: findColumn(headers, [/^创建时间$/, /^create time$/]),
-    country: findColumn(headers, [/^国家$/, /^country$/]), shipCount: findColumn(headers, [/^发货量.*$/]),
+    status: findColumn(headers, [/^货件状态$/, /^shipment status$/]),
+    create: findColumn(headers, [/^货件创建时间$/, /^货件创建日期$/, /^创建时间$/, /^创建日期$/, /^发货日期$/, /^ship date$/, /^created at$/]),
+    eta: findColumn(headers, [/^预计到货日期$/, /^预计到货$/, /^estimated arrival.*$/, /^eta$/]),
+    method: findColumn(headers, [/^货运方式$/, /^运输方式$/, /^shipping method$/, /^shipment method$/]),
+    transitDays: findColumn(headers, [/^在途天数$/, /^运输天数$/, /^transit days$/]),
+    country: findColumn(headers, [/^国家$/, /^country$/]), shipCount: findColumn(headers, [/^发货量.*$/, /^发货数量$/, /^货件数量$/, /^已发货数量$/, /^quantity shipped$/, /^units shipped$/]),
   };
   const cols = Object.fromEntries(Object.entries(autoCols).map(([field, idx]) => [field, Number.isInteger(columnMapping[field]) ? columnMapping[field] : idx]));
   const groups = new Map();
@@ -306,10 +314,10 @@ async function parseShipmentFile(filePath, keyName = 'asin', columnMapping = {})
     const status = stringValue(row[cols.status]);
     if (!key || /cancel|取消|作废/i.test(status)) continue;
     const shipmentName = stringValue(row[cols.name]);
-    const method = parseShippingMethod(shipmentName, row[cols.country]);
-    const transitDays = TRANSIT_DAYS[method] || 0;
+    const method = parseShippingMethod(row[cols.method] || shipmentName, row[cols.country]);
+    const transitDays = numberValue(row[cols.transitDays]) || TRANSIT_DAYS[method] || 0;
     const shipDate = parseDate(row[cols.create]);
-    const eta = shipDate ? new Date(new Date(shipDate + 'T00:00:00').getTime() + transitDays * 86400000).toISOString().slice(0, 10) : '';
+    const eta = parseDate(row[cols.eta]) || (shipDate ? new Date(new Date(shipDate + 'T00:00:00').getTime() + transitDays * 86400000).toISOString().slice(0, 10) : '');
     const shipment = { shipmentId: stringValue(row[cols.id]), shipmentName, status, asin, msku, sku, shipCount: numberValue(row[cols.shipCount]), method, transitDays, shipDate, eta };
     const list = groups.get(key) || [];
     list.push(shipment);
@@ -379,7 +387,12 @@ function buildRecord(sales, fba, adRows, shipmentRows, dataDays) {
   const avgDailySales = totalSales > 0 ? totalSales / dataDays : numberValue(sales?.avgDailySales);
   const fbaDays = avgDailySales > 0 ? Math.round(fbaAvailable / avgDailySales) : 0;
   const fbaVerified = Boolean(sales && fba && numberValue(fba.afnTotal) === fbaTotal && numberValue(fba.afnFulfillable) === fbaAvailable);
-  const firstShipment = shipmentRows?.[0] || null;
+  const shipments = Array.isArray(shipmentRows) ? shipmentRows : [];
+  const firstShipment = shipments[0] || null;
+  const activeShipmentQty = shipments.reduce((sum, shipment) => {
+    const delivered = /received|delivered|closed|completed|已完成|已接收|已送达|签收/i.test(String(shipment.status || ''));
+    return sum + (delivered ? 0 : numberValue(shipment.shipCount));
+  }, 0);
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const daysUntilArrival = firstShipment?.eta ? Math.ceil((new Date(firstShipment.eta + 'T00:00:00').getTime() - today.getTime()) / 86400000) : null;
   const stockoutBeforeArrivalDays = daysUntilArrival == null ? fbaDays : daysUntilArrival - fbaDays;
@@ -401,8 +414,8 @@ function buildRecord(sales, fba, adRows, shipmentRows, dataDays) {
     reservedTransit: numberValue(sales?.reservedTransit), reservedProcessing: numberValue(sales?.reservedProcessing),
     reservedOrder: numberValue(sales?.reservedOrder), investigating: numberValue(sales?.investigating),
     avgDailySales: Math.round(avgDailySales * 100) / 100,
-    fbaInTransit: numberValue(sales?.fbaInTransit || fba?.afnInboundShipped),
-    inboundShipped: numberValue(sales?.inboundShipped || fba?.afnInboundShipped),
+    fbaInTransit: numberValue(sales?.fbaInTransit || fba?.afnInboundShipped || activeShipmentQty),
+    inboundShipped: numberValue(sales?.inboundShipped || fba?.afnInboundShipped || activeShipmentQty),
     inboundReceiving: numberValue(sales?.inboundReceiving || fba?.afnInboundReceiving),
     inboundProcessing: numberValue(sales?.inboundProcessing),
     fbaVerified, fbaDiscrepancy: sales && fba ? numberValue(fba.afnTotal) - fbaTotal : 0,
@@ -437,6 +450,8 @@ function buildRecord(sales, fba, adRows, shipmentRows, dataDays) {
     stockoutBeforeArrivalDays,
     shipmentId: firstShipment?.shipmentId || '',
     shipmentStatus: firstShipment?.status || '',
+    shipmentName: firstShipment?.shipmentName || '',
+    shipments,
     inventoryTurnoverRate: fbaTotal > 0 ? Math.round((avgDailySales * 31 * 6 / fbaTotal) * 100) / 100 : 0,
     dataDays,
   };
@@ -547,7 +562,24 @@ function writeInventoryWorkbook(result) {
     modelGroups.set(model, group);
   }
   addDataSheet('机型总览', ['机型', '商品数', '总销量', '总销售额', '广告销量', '广告销售额', '广告花费', 'ACOS', 'ROAS', 'FBA可售', 'FBA总库存'], [...modelGroups.values()].map((row) => [row.model, row.products.size, row.sales, row.revenue, row.adSales, row.adRevenue, row.spend, row.adRevenue ? row.spend / row.adRevenue : 0, row.spend ? row.adRevenue / row.spend : 0, row.fbaAvailable, row.fbaTotal]));
-  addDataSheet('库存预警', ['ASIN', 'MSKU', 'SKU', '品名', 'FBA可售', '日均销量', '可售天数', '在途数量', '预计到货', '风险', '货件编号'], result.rows.filter((row) => ['danger', 'warning', 'noSales'].includes(row.alertLevel)).map((row) => [row.asin, row.msku, row.sku, row.productName, row.fbaAvailable, row.avgDailySales, row.fbaDays, row.fbaInTransit, row.estimatedArrivalDate, row.alertLevel, row.shipmentId]));
+  addDataSheet('库存预警', ['ASIN', 'MSKU', 'SKU', '品名', 'FBA可售', '日均销量', '可售天数', '在途数量', '货运方式', '在途天数', '货件状态', '货件编号', '发货/创建日期', '预计到货', '到货前断货天数', '风险'], result.rows.map((row) => [row.asin, row.msku, row.sku, row.productName, row.fbaAvailable, row.avgDailySales, row.fbaDays, row.fbaInTransit, row.shippingMethod, row.transitDays, row.shipmentStatus, row.shipmentId, row.shipDate, row.estimatedArrivalDate, row.stockoutBeforeArrivalDays, row.alertLevel]));
+  const logisticsSheetRows = result.rows.flatMap((row) => {
+    const shipments = Array.isArray(row.shipments) && row.shipments.length ? row.shipments : [{
+      shipmentId: row.shipmentId, shipmentName: row.shipmentName, status: row.shipmentStatus,
+      method: row.shippingMethod, shipCount: row.fbaInTransit, shipDate: row.shipDate,
+      transitDays: row.transitDays, eta: row.estimatedArrivalDate,
+    }];
+    return shipments.map((shipment) => {
+      const eta = shipment.eta || row.estimatedArrivalDate || '';
+      const daysUntilArrival = eta ? Math.ceil((new Date(eta + 'T00:00:00').getTime() - Date.now()) / 86400000) : null;
+      const stockoutBeforeArrivalDays = daysUntilArrival == null ? '' : daysUntilArrival - Number(row.fbaDays || 0);
+      return [row.asin, row.msku, row.sku, shipment.shipmentId || row.shipmentId, shipment.shipmentName || row.shipmentName,
+        shipment.status || row.shipmentStatus, shipment.method || row.shippingMethod, numberValue(shipment.shipCount) || row.fbaInTransit,
+        shipment.shipDate || row.shipDate, numberValue(shipment.transitDays) || row.transitDays, eta, row.fbaAvailable,
+        row.fbaDays, stockoutBeforeArrivalDays, row.alertLevel];
+    });
+  });
+  addDataSheet('物流跟踪', ['ASIN', 'MSKU', 'SKU', '货件编号', '货件名称', '货件状态', '货运方式', '发货/在途数量', '发货/创建日期', '预计运输天数', '预计到货日期', 'FBA可售', '预计可售天数', '到货前断货天数', '库存风险'], logisticsSheetRows);
   const restockRows = result.rows.map((row) => {
     const avg = Number(row.avgDailySales || 0); const days = Number(row.fbaDays || 0); const transitDays = Number(row.transitDays || 7); const transit = Number(row.fbaInTransit || 0);
     const safety = Math.ceil(avg * transitDays * 1.5);
