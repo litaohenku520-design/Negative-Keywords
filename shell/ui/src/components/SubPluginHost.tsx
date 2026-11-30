@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Flex, Spin, Typography } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
+import { callServerToolQueued } from '../mcpCallQueue';
 
 const { Text } = Typography;
 
@@ -25,13 +26,12 @@ export default function SubPluginHost({ pluginId, storeId, title, mcpApp, isDark
     setLoading(true);
     setError(null);
 
-    mcpApp
-      .callServerTool({
+    callServerToolQueued(mcpApp, {
         name: 'app_sub_mcp_open',
         arguments: { pluginId, storeId },
-      })
+      }, { shouldRun: () => !cancelled })
       .then((res: any) => {
-        if (cancelled) return;
+        if (cancelled || !res) return;
         if (res?.isError) {
           throw new Error(res?.content?.[0]?.text || `启动 ${title} 失败`);
         }
@@ -109,7 +109,7 @@ export default function SubPluginHost({ pluginId, storeId, title, mcpApp, isDark
 
       if (method === 'tools/call') {
         try {
-          const res: any = await mcpApp.callServerTool({
+          const res: any = await callServerToolQueued(mcpApp, {
             name: 'app_sub_mcp_call',
             arguments: {
               pluginId,
@@ -117,7 +117,8 @@ export default function SubPluginHost({ pluginId, storeId, title, mcpApp, isDark
               toolName: params?.name,
               arguments: params?.arguments || {},
             },
-          });
+          }, { shouldRun: () => iframeRef.current?.contentWindow === win });
+          if (!res) return;
           if (res?.isError) {
             reply({ id, result: { isError: true, content: res.content || [{ type: 'text', text: '调用失败' }] } });
           } else {

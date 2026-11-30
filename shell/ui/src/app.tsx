@@ -30,6 +30,7 @@ import {
 import NegKeywordTool from './index';
 import RoasMerge from './roas/index';
 import SubPluginHost from './components/SubPluginHost';
+import { callServerToolQueued } from './mcpCallQueue';
 import AbaRankPanel from './components/AbaRankPanel';
 import DaypartingV33Panel from './components/DaypartingV33Panel';
 import { setGlobalStoreState } from './shims/erpShims';
@@ -343,7 +344,7 @@ function RootApp() {
         body = options.body;
       }
 
-      const res: any = await mcpApp.callServerTool({
+      const res: any = await callServerToolQueued(mcpApp, {
         name: 'app_api_request',
         arguments: { method, path, body },
       });
