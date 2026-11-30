@@ -150,7 +150,19 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
   useEffect(() => {
     if (!ready || resultRestored) return;
     setResultRestored(true);
-    callTool('inventory_sales_get_result', {}).then((res) => { if (res?.result) void loadAllResultRows(res.result); });
+    callTool('inventory_sales_get_result', {}).then((res) => {
+      const sources = res?.sources || {};
+      setSalesPath(sources.suanduck?.path || '');
+      setFbaPath(sources.fba?.path || '');
+      setRestockPath(sources.restock?.path || '');
+      setAdYesterdayPath(sources.ad?.path || '');
+      setAd30dPath(sources.ad30d?.path || '');
+      setShipmentPath(sources.shipment?.path || '');
+      setSourceNames(Object.fromEntries(Object.entries(sources).map(([source, preview]) => [source, preview.displayName || preview.fileName || '已上传'])));
+      setSourcePreviews(sources);
+      setColumnMapping(Object.fromEntries(['suanduck', 'fba', 'restock', 'ad', 'ad30d', 'shipment'].map((source) => [source, sources[source]?.autoMapping || {}])));
+      if (res?.result) void loadAllResultRows(res.result);
+    });
   }, [ready, resultRestored]);
 
   const handleUploadSlot = (setter, source) => async (file) => {

@@ -68,6 +68,48 @@ function readResultPage(requestedPage = 0) {
   };
 }
 
+const RESTORED_SOURCE_LABELS = new Map([
+  ['FBA', 'fba'],
+  ['补货建议', 'restock'],
+  ['广告昨天', 'ad'],
+  ['广告30天', 'ad30d'],
+  ['货件', 'shipment'],
+]);
+
+function originalUploadName(filePath) {
+  return path.basename(filePath).replace(/^\d+_(?:[a-f\d]{8}_)?/i, '');
+}
+
+async function previewSavedSources(result) {
+  if (!result) return {};
+  const storedFiles = { suanduck: result.fileName };
+  for (const entry of Array.isArray(result.extraSources) ? result.extraSources : []) {
+    const value = String(entry || '');
+    const separator = value.indexOf(':');
+    if (separator < 0) continue;
+    const source = RESTORED_SOURCE_LABELS.get(value.slice(0, separator));
+    const fileName = value.slice(separator + 1).trim();
+    if (source && fileName) storedFiles[source] = fileName;
+  }
+
+  const previews = {};
+  for (const [source, storedName] of Object.entries(storedFiles)) {
+    if (!storedName) continue;
+    try {
+      const filePath = resolveUploadedFile(storedName);
+      const preview = await previewInventoryFileHeaders(filePath, source, 0);
+      previews[source] = {
+        ...preview,
+        path: filePath,
+        displayName: originalUploadName(filePath),
+      };
+    } catch {
+      // An older result can outlive its source files; keep restoring the remaining reports.
+    }
+  }
+  return previews;
+}
+
 function beginUploadSession(fileName, fileSize, source = '') {
   const safeName = sanitizeUploadedFileName(fileName);
   const size = Number(fileSize);
@@ -418,7 +460,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const result = loadInventorySalesResult();
       return {
         content: [{ type: 'text', text: result ? '已读取最近一次库存销售分析。' : '当前尚无库存销售分析结果。' }],
-        structuredContent: { result: paginateResult(result) },
+        structuredContent: {
+          result: paginateResult(result),
+          sources: await previewSavedSources(result),
+        },
       };
     }
 
