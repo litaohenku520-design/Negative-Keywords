@@ -103,6 +103,9 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
   const [columnMapping, setColumnMapping] = useState({ suanduck: {}, fba: {}, restock: {}, ad: {}, ad30d: {}, shipment: {} });
   const [headerPreview, setHeaderPreview] = useState(null);
   const [result, setResult] = useState(null);
+  const [downloadLoading, setDownloadLoading] = useState(false);
+  const [resultRowsLoading, setResultRowsLoading] = useState(false);
+  const [loadedResultRows, setLoadedResultRows] = useState(0);
   const [resultRestored, setResultRestored] = useState(false);
   const [skipColMatch, setSkipColMatch] = useState(false);
   const [showMatchSettings, setShowMatchSettings] = useState(false);
@@ -112,10 +115,41 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
   const [activeResultTab, setActiveResultTab] = useState('alerts');
   const allRows = result?.rows || result?.previewRows || [];
 
+  const loadAllResultRows = async (pagedResult) => {
+    if (!pagedResult) return null;
+    setResult(pagedResult);
+    const pageInfo = pagedResult.rowPage;
+    if (!pageInfo || pageInfo.totalPages <= 1 || (pagedResult.rows || []).length >= pageInfo.totalRows) {
+      setResultRowsLoading(false);
+      setLoadedResultRows((pagedResult.rows || []).length);
+      return pagedResult;
+    }
+
+    const rows = [...(pagedResult.rows || [])];
+    setResultRowsLoading(true);
+    setLoadedResultRows(rows.length);
+    try {
+      for (let page = 1; page < pageInfo.totalPages; page += 1) {
+        const response = await callTool('inventory_sales_get_result_page', { page }, { showBusy: false });
+        if (!response || !Array.isArray(response.rows)) {
+          setResult({ ...pagedResult, rows });
+          return null;
+        }
+        rows.push(...response.rows);
+        setLoadedResultRows(rows.length);
+      }
+      const completeResult = { ...pagedResult, rows };
+      setResult(completeResult);
+      return completeResult;
+    } finally {
+      setResultRowsLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (!ready || resultRestored) return;
     setResultRestored(true);
-    callTool('inventory_sales_get_result', {}).then((res) => { if (res?.result) setResult(res.result); });
+    callTool('inventory_sales_get_result', {}).then((res) => { if (res?.result) void loadAllResultRows(res.result); });
   }, [ready, resultRestored]);
 
   const handleUploadSlot = (setter, source) => async (file) => {
@@ -218,7 +252,7 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
       exportExcel,
     });
     if (res) {
-      setResult(res);
+      await loadAllResultRows(res);
       setActiveResultTab(targetTab);
       if (successText) message.success(successText);
     }
@@ -232,16 +266,44 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
   });
 
   const handleDownload = async () => {
-    const file = await callTool('inventory_sales_download_export', { exportPath: result?.exportPath });
-    if (!file?.base64Content) return;
-    const binary = atob(file.base64Content);
-    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = file.fileName || '库存销售分析.xlsx';
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (!result?.exportPath || downloadLoading) return;
+    const messageKey = 'inventory-sales-export-download';
+    setDownloadLoading(true);
+    try {
+      const info = await callTool('inventory_sales_download_export_info', { exportPath: result.exportPath }, { showBusy: false });
+      if (!info?.fileSize || !info.chunkBytes) throw new Error('没有找到可下载的 Excel 文件');
+      const chunks = [];
+      const totalChunks = Math.ceil(info.fileSize / info.chunkBytes);
+      const progressInterval = Math.max(1, Math.floor(totalChunks / 20));
+      message.loading({ key: messageKey, content: `正在准备下载 ${info.fileName}：0%`, duration: 0 });
+
+      for (let offset = 0, index = 0; offset < info.fileSize; offset += info.chunkBytes, index += 1) {
+        const part = await callTool('inventory_sales_download_export_chunk', { exportPath: result.exportPath, offset }, { showBusy: false });
+        if (!part?.base64Content) throw new Error('Excel 分块读取失败，请重试下载');
+        const binary = atob(part.base64Content);
+        chunks.push(Uint8Array.from(binary, (character) => character.charCodeAt(0)));
+        if ((index + 1) % progressInterval === 0 || offset + part.bytesRead >= info.fileSize) {
+          const percent = Math.min(100, Math.round((offset + part.bytesRead) / info.fileSize * 100));
+          message.loading({ key: messageKey, content: `正在准备下载 ${info.fileName}：${percent}%`, duration: 0 });
+        }
+      }
+
+      const blob = new Blob(chunks, { type: info.mimeType || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = info.fileName || '库存销售分析.xlsx';
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+      message.success({ key: messageKey, content: `Excel 已开始下载：${info.fileName}`, duration: 3 });
+    } catch (cause) {
+      message.error({ key: messageKey, content: cause?.message || 'Excel 下载失败', duration: 5 });
+    } finally {
+      setDownloadLoading(false);
+    }
   };
 
   const handleClear = async () => {
@@ -510,7 +572,7 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
       <Col xs={24} xl={12}><DonutCard title="库存状态分布" entries={inventoryStatusEntries} total={allRows.length} /></Col>
       <Col xs={24} xl={12}><DonutCard title="FBA库存验证" entries={verificationEntries} total={allRows.length} /></Col>
     </Row>
-    <Card size="small" title="库存预警明细（全部商品）" extra={<Space wrap size={6}><Tag color="red">断货 {inventoryStatusEntries[0].value}</Tag><Tag color="orange">预警 {inventoryStatusEntries[1].value}</Tag><Tag color="green">安全 {inventoryStatusEntries[2].value}</Tag><Tag color="blue">共 {allRows.length} 条</Tag><Button size="small" icon={<DownloadOutlined />} loading={busy} disabled={!result?.exportPath} onClick={handleDownload}>导出Excel</Button></Space>}>
+    <Card size="small" title="库存预警明细（全部商品）" extra={<Space wrap size={6}><Tag color="red">断货 {inventoryStatusEntries[0].value}</Tag><Tag color="orange">预警 {inventoryStatusEntries[1].value}</Tag><Tag color="green">安全 {inventoryStatusEntries[2].value}</Tag><Tag color="blue">共 {result.rowPage?.totalRows || result.totalSkus || allRows.length} 条</Tag><Button size="small" icon={<DownloadOutlined />} loading={busy || downloadLoading} disabled={!result?.exportPath} onClick={handleDownload}>导出Excel</Button></Space>}>
       <Table size="small" bordered rowKey={(row, idx) => `${row.key || row.asin || 'row'}-${idx}`} columns={alertResultColumns} dataSource={alertRows} scroll={{ x: 4300, y: 560 }} pagination={{ pageSize: 30, showSizeChanger: true, showTotal: (n) => `共 ${n} 条` }} rowClassName={(row) => row.alertLevel === 'danger' ? 'row-danger' : row.alertLevel === 'warning' ? 'row-warning' : ''} />
     </Card>
   </Space>;
@@ -619,8 +681,8 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
               {[["总SKU", summary.total ?? result.totalSkus], ["总销量", Math.round(summary.totalSales ?? result.totalSales ?? 0)], ["广告销量", `${Math.round(summary.totalAdSales || 0)} (${(Number(summary.adSalesPercent || 0) * 100).toFixed(1)}%)`], ["自然销量", Math.round(summary.totalNaturalSales || 0)], ["广告花费", Number(summary.totalAdSpend ?? result.totalAdSpend ?? 0).toFixed(2)], ["总销售额", Number(summary.totalRevenue || 0).toFixed(2)], ["缺货", summary.dangerCount ?? result.riskCounts?.断货高危 ?? 0], ["预警", summary.warningCount ?? result.riskCounts?.补货预警 ?? 0]].map(([label, value]) => <Col xs={12} md={6} xl={3} key={label}><Card size="small"><Statistic title={label} value={value} valueStyle={{ color: label === '缺货' ? '#cf1322' : label === '预警' ? '#d48806' : undefined }} /></Card></Col>)}
             </Row>
           </Card>
-          {result.exportPath && <Alert type="success" showIcon message="库存销售分析已完成" description={`已生成 ${result.fileName || '库存销售分析.xlsx'}`} action={<Button size="small" icon={<DownloadOutlined />} loading={busy} onClick={handleDownload}>下载 Excel</Button>} />}
-          <Card size="small" title="库存销售分析" extra={<Text type="secondary">共 {allRows.length} 条商品记录</Text>}>
+          {result.exportPath && <Alert type="success" showIcon message="库存销售分析已完成" description={`已生成 ${result.fileName || '库存销售分析.xlsx'}`} action={<Button size="small" icon={<DownloadOutlined />} loading={busy || downloadLoading} onClick={handleDownload}>下载 Excel</Button>} />}
+          <Card size="small" title="库存销售分析" extra={<Space size={8}>{resultRowsLoading && <Text type="processing">正在加载明细 {loadedResultRows}/{result.rowPage?.totalRows || result.totalSkus || allRows.length}</Text>}<Text type="secondary">共 {result.rowPage?.totalRows || result.totalSkus || allRows.length} 条商品记录</Text></Space>}>
             <Tabs activeKey={activeResultTab} onChange={setActiveResultTab} items={resultTabItems} />
           </Card>
         </>

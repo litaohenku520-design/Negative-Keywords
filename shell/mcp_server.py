@@ -347,7 +347,7 @@ def _handle_tool_call(name: str, args: dict) -> dict:
         res = open_sub_plugin(plugin_id, store_id=store_id)
         res["subUrl"] = f"{base_url}/sub/{plugin_id}"
         return {
-            "content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}],
+            "content": [{"type": "text", "text": f"已打开子插件：{res.get('title') or plugin_id}"}],
             "structuredContent": res,
         }
 
@@ -361,7 +361,7 @@ def _handle_tool_call(name: str, args: dict) -> dict:
         store_id = str(args.get("storeId") or get_stores_state().get("active_store_id") or "default").strip()
         res = call_sub_plugin_tool(plugin_id, tool_name, tool_args, store_id=store_id)
         return {
-            "content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}],
+            "content": [{"type": "text", "text": "子插件工具调用完成。"}],
             "structuredContent": res,
         }
 

@@ -32,7 +32,41 @@ const APP_URI = 'ui://upbestks-inventory-sales/app.html';
 const APP_HTML_PATH = path.join(__dirname, 'dist', 'app.html');
 const MAX_UPLOAD_BYTES = 40 * 1024 * 1024;
 const UPLOAD_CHUNK_BYTES = 32 * 1024;
+const DOWNLOAD_CHUNK_BYTES = 32 * 1024;
+const RESULT_PAGE_SIZE = 60;
 const uploadSessions = new Map();
+
+function paginateResult(result, requestedPage = 0) {
+  if (!result) return null;
+  const allRows = Array.isArray(result.rows) ? result.rows : Array.isArray(result.previewRows) ? result.previewRows : [];
+  const totalPages = Math.max(1, Math.ceil(allRows.length / RESULT_PAGE_SIZE));
+  const numericPage = Number(requestedPage);
+  const page = Number.isSafeInteger(numericPage) ? Math.max(0, Math.min(totalPages - 1, numericPage)) : 0;
+  const { rows: _rows, previewRows: _previewRows, ...metadata } = result;
+  return {
+    ...metadata,
+    rows: allRows.slice(page * RESULT_PAGE_SIZE, (page + 1) * RESULT_PAGE_SIZE),
+    rowPage: { page, pageSize: RESULT_PAGE_SIZE, totalRows: allRows.length, totalPages },
+  };
+}
+
+function readResultPage(requestedPage = 0) {
+  const result = loadInventorySalesResult();
+  if (!result) return { page: 0, pageSize: RESULT_PAGE_SIZE, totalRows: 0, totalPages: 0, rows: [] };
+  const allRows = Array.isArray(result.rows) ? result.rows : Array.isArray(result.previewRows) ? result.previewRows : [];
+  const numericPage = Number(requestedPage);
+  const totalPages = Math.max(1, Math.ceil(allRows.length / RESULT_PAGE_SIZE));
+  if (!Number.isSafeInteger(numericPage) || numericPage < 0 || numericPage >= totalPages) {
+    throw new Error('库存明细页码无效，请刷新结果后重试');
+  }
+  return {
+    page: numericPage,
+    pageSize: RESULT_PAGE_SIZE,
+    totalRows: allRows.length,
+    totalPages,
+    rows: allRows.slice(numericPage * RESULT_PAGE_SIZE, (numericPage + 1) * RESULT_PAGE_SIZE),
+  };
+}
 
 function beginUploadSession(fileName, fileSize) {
   const safeName = sanitizeUploadedFileName(fileName);
@@ -224,18 +258,51 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: 'inventory_sales_get_result',
       title: '读取最近库存销售结果',
-      description: '读取当前插件店铺最近一次库存销售分析结果。',
+      description: '读取最近库存销售分析摘要和首批明细；大量商品明细由页面通过分页工具继续加载。',
       inputSchema: { type: 'object', properties: {} },
+      _meta: { ui: { visibility: ['app'] } },
+    },
+    {
+      name: 'inventory_sales_get_result_page',
+      title: '分页读取库存销售明细',
+      description: '按页读取最近库存销售分析中的商品行，避免大结果超过 MCP 单条消息限制。',
+      inputSchema: {
+        type: 'object',
+        required: ['page'],
+        properties: { page: { type: 'number' } },
+      },
       _meta: { ui: { visibility: ['app'] } },
     },
     {
       name: 'inventory_sales_download_export',
       title: '下载库存销售 Excel',
-      description: '读取本插件最近生成的库存销售分析 Excel，供页面下载。',
+      description: '读取较小的库存销售分析 Excel；较大文件请由页面使用分块下载工具。',
       inputSchema: {
         type: 'object',
         required: ['exportPath'],
         properties: { exportPath: { type: 'string' } },
+      },
+      _meta: { ui: { visibility: ['app'] } },
+    },
+    {
+      name: 'inventory_sales_download_export_info',
+      title: '读取库存销售 Excel 下载信息',
+      description: '读取导出文件名、大小和分块大小，不传输整个 Excel 内容。',
+      inputSchema: {
+        type: 'object',
+        required: ['exportPath'],
+        properties: { exportPath: { type: 'string' } },
+      },
+      _meta: { ui: { visibility: ['app'] } },
+    },
+    {
+      name: 'inventory_sales_download_export_chunk',
+      title: '分块读取库存销售 Excel',
+      description: '按字节偏移读取一小块 Excel Base64 内容，避免大型文件超过 MCP 消息限制。',
+      inputSchema: {
+        type: 'object',
+        required: ['exportPath', 'offset'],
+        properties: { exportPath: { type: 'string' }, offset: { type: 'number' } },
       },
       _meta: { ui: { visibility: ['app'] } },
     },
@@ -275,7 +342,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const result = loadInventorySalesResult();
       return {
         content: [{ type: 'text', text: '已打开库存销售分析。报告请直接上传到本插件页面。' }],
-        structuredContent: { storeId: STORE_ID, result },
+        structuredContent: { storeId: STORE_ID, hasResult: Boolean(result) },
       };
     }
 
@@ -340,7 +407,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           type: 'text',
           text: `库存销售分析完成，共 ${result.totalSkus} 个商品，断货高危 ${result.riskCounts.断货高危} 个、补货预警 ${result.riskCounts.补货预警} 个。${result.exportPath ? 'Excel 已生成，可从页面下载。' : ''}`,
         }],
-        structuredContent: result,
+        structuredContent: paginateResult(result),
       };
     }
 
@@ -348,18 +415,71 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const result = loadInventorySalesResult();
       return {
         content: [{ type: 'text', text: result ? '已读取最近一次库存销售分析。' : '当前尚无库存销售分析结果。' }],
-        structuredContent: { result },
+        structuredContent: { result: paginateResult(result) },
+      };
+    }
+
+    if (name === 'inventory_sales_get_result_page') {
+      const page = readResultPage(args.page);
+      return {
+        content: [{ type: 'text', text: `已读取第 ${page.page + 1} / ${page.totalPages} 页库存明细。` }],
+        structuredContent: page,
       };
     }
 
     if (name === 'inventory_sales_download_export') {
       const exportPath = resolveExportFile(args.exportPath);
+      const stat = fs.statSync(exportPath);
+      if (stat.size > 256 * 1024) {
+        throw new Error('该 Excel 文件较大，请在页面点击下载；页面会自动分块传输。');
+      }
       return {
         content: [{ type: 'text', text: `已准备下载 ${path.basename(exportPath)}。` }],
         structuredContent: {
           fileName: path.basename(exportPath),
           base64Content: fs.readFileSync(exportPath).toString('base64'),
         },
+      };
+    }
+
+    if (name === 'inventory_sales_download_export_info') {
+      const exportPath = resolveExportFile(args.exportPath);
+      const stat = fs.statSync(exportPath);
+      return {
+        content: [{ type: 'text', text: `已准备下载 ${path.basename(exportPath)}，共 ${stat.size} 字节。` }],
+        structuredContent: {
+          fileName: path.basename(exportPath),
+          fileSize: stat.size,
+          chunkBytes: DOWNLOAD_CHUNK_BYTES,
+          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        },
+      };
+    }
+
+    if (name === 'inventory_sales_download_export_chunk') {
+      const exportPath = resolveExportFile(args.exportPath);
+      const stat = fs.statSync(exportPath);
+      const offset = Number(args.offset);
+      if (!Number.isSafeInteger(offset) || offset < 0 || offset >= stat.size) {
+        throw new Error('Excel 下载分块位置无效');
+      }
+      const chunkLength = Math.min(DOWNLOAD_CHUNK_BYTES, stat.size - offset);
+      const buffer = Buffer.alloc(chunkLength);
+      const descriptor = fs.openSync(exportPath, 'r');
+      let bytesRead = 0;
+      try {
+        while (bytesRead < chunkLength) {
+          const count = fs.readSync(descriptor, buffer, bytesRead, chunkLength - bytesRead, offset + bytesRead);
+          if (count <= 0) break;
+          bytesRead += count;
+        }
+      } finally {
+        fs.closeSync(descriptor);
+      }
+      if (bytesRead !== chunkLength) throw new Error('读取 Excel 下载分块失败，请重试');
+      return {
+        content: [{ type: 'text', text: `已读取 Excel 字节 ${offset}–${offset + bytesRead}。` }],
+        structuredContent: { offset, bytesRead, base64Content: buffer.toString('base64') },
       };
     }
 
