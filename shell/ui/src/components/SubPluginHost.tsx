@@ -11,10 +11,12 @@ interface SubPluginHostProps {
   title: string;
   mcpApp: any;
   isDark: boolean;
+  active: boolean;
 }
 
-export default function SubPluginHost({ pluginId, storeId, title, mcpApp, isDark }: SubPluginHostProps) {
+export default function SubPluginHost({ pluginId, storeId, title, mcpApp, isDark, active }: SubPluginHostProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const lastOpenedKeyRef = useRef('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [subUrl, setSubUrl] = useState<string>('');
@@ -22,9 +24,18 @@ export default function SubPluginHost({ pluginId, storeId, title, mcpApp, isDark
   const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
+    const openKey = JSON.stringify([pluginId, storeId, reloadTick]);
+    if (lastOpenedKeyRef.current !== openKey) {
+      // Drop the old store's iframe immediately so it cannot keep polling or call tools in the new store context.
+      setSubUrl('');
+      initPayloadRef.current = null;
+    }
+    if (!active || lastOpenedKeyRef.current === openKey) return;
+
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setSubUrl('');
 
     callServerToolQueued(mcpApp, {
         name: 'app_sub_mcp_open',
@@ -40,6 +51,7 @@ export default function SubPluginHost({ pluginId, storeId, title, mcpApp, isDark
           entryArgs: data.entryArgs || {},
           toolResult: data.toolResult || {},
         };
+        lastOpenedKeyRef.current = openKey;
         setSubUrl(`${data.subUrl}?t=${Date.now()}`);
       })
       .catch((err: any) => {
@@ -52,7 +64,7 @@ export default function SubPluginHost({ pluginId, storeId, title, mcpApp, isDark
     return () => {
       cancelled = true;
     };
-  }, [pluginId, storeId, title, mcpApp, reloadTick]);
+  }, [active, pluginId, storeId, title, mcpApp, reloadTick]);
 
   useEffect(() => {
     const onMessage = async (event: MessageEvent) => {
@@ -108,6 +120,16 @@ export default function SubPluginHost({ pluginId, storeId, title, mcpApp, isDark
       }
 
       if (method === 'tools/call') {
+        if (!active) {
+          reply({
+            id,
+            result: {
+              isError: true,
+              content: [{ type: 'text', text: '此模块当前未打开，请切回模块后重试。' }],
+            },
+          });
+          return;
+        }
         try {
           const res: any = await callServerToolQueued(mcpApp, {
             name: 'app_sub_mcp_call',
@@ -117,8 +139,17 @@ export default function SubPluginHost({ pluginId, storeId, title, mcpApp, isDark
               toolName: params?.name,
               arguments: params?.arguments || {},
             },
-          }, { shouldRun: () => iframeRef.current?.contentWindow === win });
-          if (!res) return;
+          }, { shouldRun: () => active && iframeRef.current?.contentWindow === win });
+          if (!res) {
+            reply({
+              id,
+              result: {
+                isError: true,
+                content: [{ type: 'text', text: '模块已切换，请重新打开后重试。' }],
+              },
+            });
+            return;
+          }
           if (res?.isError) {
             reply({ id, result: { isError: true, content: res.content || [{ type: 'text', text: '调用失败' }] } });
           } else {
@@ -149,7 +180,7 @@ export default function SubPluginHost({ pluginId, storeId, title, mcpApp, isDark
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [pluginId, storeId, mcpApp, isDark]);
+  }, [active, pluginId, storeId, mcpApp, isDark]);
 
   if (error) {
     return (

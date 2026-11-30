@@ -865,14 +865,16 @@ function RootApp() {
                   </div>
                 );
               }
+              // Keep the host instance stable so inactive modules do not reopen MCP sessions on store changes.
               return (
-                <div key={`${mod.key}-${activeStoreId}-${storeVersion}`} style={{ display: visible ? 'block' : 'none' }}>
+                <div key={mod.key} style={{ display: visible ? 'block' : 'none' }}>
                   <SubPluginHost
                     pluginId={mod.subPluginId!}
                     storeId={activeStoreId}
                     title={mod.label}
                     mcpApp={mcpAppRef.current}
                     isDark={isDark}
+                    active={visible}
                   />
                 </div>
               );
