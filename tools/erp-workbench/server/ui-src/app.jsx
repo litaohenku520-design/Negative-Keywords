@@ -572,7 +572,7 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
       <Col xs={24} xl={12}><DonutCard title="库存状态分布" entries={inventoryStatusEntries} total={allRows.length} /></Col>
       <Col xs={24} xl={12}><DonutCard title="FBA库存验证" entries={verificationEntries} total={allRows.length} /></Col>
     </Row>
-    <Card size="small" title="库存预警明细（全部商品）" extra={<Space wrap size={6}><Tag color="red">断货 {inventoryStatusEntries[0].value}</Tag><Tag color="orange">预警 {inventoryStatusEntries[1].value}</Tag><Tag color="green">安全 {inventoryStatusEntries[2].value}</Tag><Tag color="blue">共 {result.rowPage?.totalRows || result.totalSkus || allRows.length} 条</Tag><Button size="small" icon={<DownloadOutlined />} loading={busy || downloadLoading} disabled={!result?.exportPath} onClick={handleDownload}>导出Excel</Button></Space>}>
+    <Card size="small" title="库存预警明细（全部商品）" extra={<Space wrap size={6}><Tag color="red">断货 {inventoryStatusEntries[0].value}</Tag><Tag color="orange">预警 {inventoryStatusEntries[1].value}</Tag><Tag color="green">安全 {inventoryStatusEntries[2].value}</Tag><Tag color="blue">共 {result?.rowPage?.totalRows || result?.totalSkus || allRows.length} 条</Tag><Button size="small" icon={<DownloadOutlined />} loading={busy || downloadLoading} disabled={!result?.exportPath} onClick={handleDownload}>导出Excel</Button></Space>}>
       <Table size="small" bordered rowKey={(row, idx) => `${row.key || row.asin || 'row'}-${idx}`} columns={alertResultColumns} dataSource={alertRows} scroll={{ x: 4300, y: 560 }} pagination={{ pageSize: 30, showSizeChanger: true, showTotal: (n) => `共 ${n} 条` }} rowClassName={(row) => row.alertLevel === 'danger' ? 'row-danger' : row.alertLevel === 'warning' ? 'row-warning' : ''} />
     </Card>
   </Space>;
@@ -682,7 +682,7 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
             </Row>
           </Card>
           {result.exportPath && <Alert type="success" showIcon message="库存销售分析已完成" description={`已生成 ${result.fileName || '库存销售分析.xlsx'}`} action={<Button size="small" icon={<DownloadOutlined />} loading={busy || downloadLoading} onClick={handleDownload}>下载 Excel</Button>} />}
-          <Card size="small" title="库存销售分析" extra={<Space size={8}>{resultRowsLoading && <Text type="processing">正在加载明细 {loadedResultRows}/{result.rowPage?.totalRows || result.totalSkus || allRows.length}</Text>}<Text type="secondary">共 {result.rowPage?.totalRows || result.totalSkus || allRows.length} 条商品记录</Text></Space>}>
+          <Card size="small" title="库存销售分析" extra={<Space size={8}>{resultRowsLoading && <Text type="processing">正在加载明细 {loadedResultRows}/{result?.rowPage?.totalRows || result?.totalSkus || allRows.length}</Text>}<Text type="secondary">共 {result?.rowPage?.totalRows || result?.totalSkus || allRows.length} 条商品记录</Text></Space>}>
             <Tabs activeKey={activeResultTab} onChange={setActiveResultTab} items={resultTabItems} />
           </Card>
         </>

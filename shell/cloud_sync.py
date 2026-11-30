@@ -173,6 +173,25 @@ def _collect_files(roots: list[tuple[Path, str]]) -> dict[str, Path]:
     return found
 
 
+def _exclude_default_inventory_mirrors(store_id: str, module: str, files: dict, known_store_ids: set[str]) -> dict:
+    """Ignore per-store inventory trees accidentally nested under the legacy default root.
+
+    These files are already synchronized under their own store namespace. Counting the
+    same local file again as ``default`` creates false cloud conflicts against stale mirrors.
+    Remote mirror files are ignored too, but are deliberately left untouched in cloud storage.
+    """
+    if store_id != "default" or module != "erp-workbench":
+        return files
+    mirror_prefixes = tuple(
+        f"inventory-sales/{_safe_id(sid)}/"
+        for sid in known_store_ids
+        if _safe_id(sid) not in {"default", "shared"}
+    )
+    if not mirror_prefixes:
+        return files
+    return {relative: value for relative, value in files.items() if not relative.startswith(mirror_prefixes)}
+
+
 class CloudSyncWorker:
     def __init__(self, get_store_state: Callable[[], dict]):
         self.base_url = os.environ.get("DISCOVER_CLOUD_URL", "").strip().rstrip("/")
@@ -428,11 +447,16 @@ class CloudSyncWorker:
                 modules = _module_roots(store_id)
                 remote_manifests = self._store_manifests(store_id)
                 for module, roots in modules.items():
-                    local_files = _collect_files(roots)
+                    local_files = _exclude_default_inventory_mirrors(
+                        store_id, module, _collect_files(roots), store_ids
+                    )
                     if remote_manifests is None:
                         remote_files = self._manifest(store_id, module)
                     else:
                         remote_files = remote_manifests.get(module, {})
+                    remote_files = _exclude_default_inventory_mirrors(
+                        store_id, module, remote_files, store_ids
+                    )
                     state_prefix = f"{self._state_namespace + '/' if self._state_namespace else ''}{store_id}/{module}/"
                     all_paths = set(local_files) | set(remote_files)
                     for relative in sorted(all_paths):
