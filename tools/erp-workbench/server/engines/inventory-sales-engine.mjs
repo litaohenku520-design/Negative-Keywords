@@ -44,6 +44,44 @@ const RESTOCK_FIELDS = {
   dynamicDailySales: [/^日均销量动态$/, /^动态日均销量$/], procurementInTransit: [/^采购在途$/],
 };
 
+const FBA_FIELDS = {
+  sku: [/^sku$/], asin: [/^asin$/], fnsku: [/^fnsku$/], productName: [/^product.name$/, /^product_name$/, /^品名$/],
+  afnWarehouse: [/^afn.warehouse.quantity$/], afnFulfillable: [/^afn.fulfillable.quantity$/],
+  afnUnsellable: [/^afn.unsellable.quantity$/], afnReserved: [/^afn.reserved.quantity$/], afnTotal: [/^afn.total.quantity$/],
+  afnInboundShipped: [/^afn.inbound.shipped.quantity$/], afnInboundReceiving: [/^afn.inbound.receiving.quantity$/],
+  afnFulfillableLocal: [/^afn.fulfillable.quantity.local$/, /^afn.fc.transfer.quantity$/],
+  afnFulfillableRemote: [/^afn.fulfillable.quantity.remote$/, /^afn.onhand.buyable.quantity$/],
+};
+
+const SHIPMENT_FIELDS = {
+  asin: [/^asin$/], msku: [/^msku$/], sku: [/^sku$/],
+  name: [/^货件名称$/, /^shipment name$/], id: [/^货件编号$/, /^shipment id$/],
+  status: [/^货件状态$/, /^shipment status$/],
+  create: [/^货件创建时间$/, /^货件创建日期$/, /^创建时间$/, /^创建日期$/, /^发货日期$/, /^ship date$/, /^created at$/],
+  eta: [/^预计到货日期$/, /^预计到货$/, /^预计送达时段$/, /^estimated arrival.*$/, /^eta$/],
+  method: [/^货运方式$/, /^运输方式$/, /^shipping method$/, /^shipment method$/],
+  transitDays: [/^在途天数$/, /^运输天数$/, /^transit days$/],
+  country: [/^国家$/, /^country$/], shipCount: [/^发货量.*$/, /^发货数量$/, /^货件数量$/, /^已发货数量$/, /^quantity shipped$/, /^units shipped$/],
+};
+
+const COLUMN_SCHEMAS = {
+  suanduck: SUANDUCK_FIELDS,
+  fba: FBA_FIELDS,
+  restock: RESTOCK_FIELDS,
+  ad: AD_FIELDS,
+  ad30d: AD_FIELDS,
+  shipment: SHIPMENT_FIELDS,
+};
+
+const REQUIRED_COLUMN_GROUPS = {
+  suanduck: [['msku'], ['asin']],
+  fba: [['asin', 'sku']],
+  restock: [['sku'], ['dynamicDailySales']],
+  ad: [['advertisedSku', 'advertisedAsin']],
+  ad30d: [['advertisedSku', 'advertisedAsin']],
+  shipment: [['asin', 'msku', 'sku'], ['id']],
+};
+
 function normalizeHeader(value) {
   return String(value ?? '').trim().toLowerCase().replace(/[\s\-_()（）:#]/g, '');
 }
@@ -56,6 +94,65 @@ function findColumn(headers, patterns, fallback = -1) {
     if (idx >= 0) return idx;
   }
   return fallback;
+}
+
+function locateHeaderRow(rows, fields, requiredGroups = [], maxRows = 30) {
+  let best = null;
+  const scanCount = Math.min(Array.isArray(rows) ? rows.length : 0, maxRows);
+  for (let rowIndex = 0; rowIndex < scanCount; rowIndex += 1) {
+    const headers = (rows[rowIndex] || []).map(stringValue);
+    const columns = Object.fromEntries(Object.entries(fields).map(([field, patterns]) => [field, findColumn(headers, patterns)]));
+    const recognized = Object.entries(columns).filter(([, index]) => index >= 0).map(([field]) => field);
+    const satisfiedGroups = requiredGroups.filter((group) => group.some((field) => columns[field] >= 0)).length;
+    const allRequiredGroups = requiredGroups.length === 0 || satisfiedGroups === requiredGroups.length;
+    const score = recognized.length * 10 + satisfiedGroups * 100;
+    if (!best || score > best.score) best = { rowIndex, headers, columns, recognized, satisfiedGroups, requiredGroups: requiredGroups.length, allRequiredGroups, score };
+  }
+  return best || { rowIndex: 0, headers: [], columns: {}, recognized: [], satisfiedGroups: 0, requiredGroups: requiredGroups.length, allRequiredGroups: false, score: 0 };
+}
+
+function locateBestSheet(sheets, source) {
+  const fields = COLUMN_SCHEMAS[source] || {};
+  const requiredGroups = REQUIRED_COLUMN_GROUPS[source] || [];
+  const preferredNames = source === 'suanduck' ? ['销量', 'Sales', 'Quantity'] : [];
+  let best = null;
+  for (const [sheetName, rows] of Object.entries(sheets || {})) {
+    const located = locateHeaderRow(rows, fields, requiredGroups);
+    const preferred = preferredNames.some((name) => normalizeHeader(name) === normalizeHeader(sheetName));
+    const score = located.score + (preferred ? 1 : 0);
+    if (!best || score > best.score) best = { sheetName, rows, ...located, score };
+  }
+  return best;
+}
+
+export async function previewInventoryFileHeaders(filePath, source, sheetSelector = 0) {
+  const sheets = await loadSheets(filePath);
+  let located = source ? locateBestSheet(sheets, source) : null;
+  if (!located) {
+    const sheetName = typeof sheetSelector === 'string' && sheets[sheetSelector] ? sheetSelector : Object.keys(sheets)[Number(sheetSelector) || 0];
+    const rows = sheets[sheetName] || [];
+    located = { sheetName, rows, ...locateHeaderRow(rows, {}) };
+  }
+  const schema = COLUMN_SCHEMAS[source] || {};
+  const requiredGroups = REQUIRED_COLUMN_GROUPS[source] || [];
+  const requiredMissing = requiredGroups
+    .filter((group) => !group.some((field) => located.columns[field] >= 0))
+    .map((group) => group.join(' / '));
+  const autoMapping = Object.fromEntries(Object.entries(located.columns).filter(([, index]) => index >= 0));
+  return {
+    fileName: path.basename(filePath),
+    source: source || '',
+    sheetNames: Object.keys(sheets),
+    sheetName: located.sheetName,
+    headerRowNumber: located.rowIndex + 1,
+    rowCount: Math.max(0, located.rows.length - located.rowIndex - 1),
+    headers: located.headers.map((name, index) => ({ index, name: String(name ?? '').trim() || `Col_${index + 1}` })),
+    sampleRows: located.rows.slice(located.rowIndex + 1, located.rowIndex + 4),
+    autoMapping,
+    autoDetectedFields: Object.keys(autoMapping),
+    requiredMissing,
+    identificationComplete: requiredMissing.length === 0 && Object.keys(schema).length > 0,
+  };
 }
 
 function numberValue(value) {
@@ -121,17 +218,16 @@ function findSheet(sheets, names) {
 
 function parseSuanduckSheet(rows, columnMapping = {}) {
   if (!Array.isArray(rows) || rows.length < 2) return new Map();
-  const headers = rows[0].map(stringValue);
-  const columns = {};
-  for (const [field, patterns] of Object.entries(SUANDUCK_FIELDS)) {
-    columns[field] = Number.isInteger(columnMapping[field]) ? columnMapping[field] : findColumn(headers, patterns);
-  }
+  const located = locateHeaderRow(rows, SUANDUCK_FIELDS, REQUIRED_COLUMN_GROUPS.suanduck);
+  const headers = located.headers;
+  const columns = { ...located.columns };
+  for (const field of Object.keys(SUANDUCK_FIELDS)) if (Number.isInteger(columnMapping[field])) columns[field] = columnMapping[field];
   const monthIdx = findColumn(headers, [/^\d{4}年\d{1,2}月$/, /^\d{4}-\d{2}$/]);
   columns.monthSales = Number.isInteger(columnMapping.monthSales) ? columnMapping.monthSales : monthIdx;
   if (columns.msku < 0) columns.msku = 2;
 
   const result = new Map();
-  for (const row of rows.slice(1)) {
+  for (const row of rows.slice(located.rowIndex + 1)) {
     const msku = stringValue(row[columns.msku]);
     if (!msku) continue;
     const record = {};
@@ -153,22 +249,24 @@ async function parseSalesSource(filePath, columnMapping = {}) {
   const amountRows = findSheet(sheets, ['销售额', 'Sales Amount', 'Revenue']);
   const orderRows = findSheet(sheets, ['订单量', 'Orders', 'Order Quantity']);
   if (qtyRows) {
+    const located = locateHeaderRow(qtyRows, SUANDUCK_FIELDS, REQUIRED_COLUMN_GROUPS.suanduck);
     return {
       type: 'saihu',
       fileName: path.basename(filePath),
       salesQty: parseSuanduckSheet(qtyRows, columnMapping),
       salesAmt: amountRows ? parseSuanduckSheet(amountRows, columnMapping) : new Map(),
       orders: orderRows ? parseSuanduckSheet(orderRows, columnMapping) : new Map(),
-      headers: (qtyRows[0] || []).map(stringValue),
+      headers: located.headers,
     };
   }
 
   const sheetName = Object.keys(sheets)[0];
   const rows = sheets[sheetName] || [];
   if (rows.length < 2) throw new Error('报表「' + path.basename(filePath) + '」为空或仅有表头');
-  const headers = rows[0].map(stringValue);
+  const located = locateHeaderRow(rows, SUANDUCK_FIELDS, [['msku', 'sku'], ['asin']]);
+  const headers = located.headers;
   const generic = new Map();
-  for (const row of rows.slice(1)) {
+  for (const row of rows.slice(located.rowIndex + 1)) {
     const skuIdx = findColumn(headers, [/^msku$/, /^sku$/, /seller.?sku/, /advertised.?sku/]);
     const asinIdx = findColumn(headers, [/^asin$/, /advertised.?asin/]);
     const sku = stringValue(row[skuIdx]);
@@ -195,21 +293,19 @@ async function parseSalesSource(filePath, columnMapping = {}) {
 async function parseRestockSuggestion(filePath, columnMapping = {}) {
   if (!filePath) return null;
   const sheets = await loadSheets(filePath);
-  const selected = Object.entries(sheets).find(([, rows]) => Array.isArray(rows) && rows.length > 0 && findColumn((rows[0] || []).map(stringValue), RESTOCK_FIELDS.sku) >= 0);
-  if (!selected) throw new Error('补货建议表中未找到 SKU 列，请检查表头或使用列匹配指定 SKU 列。');
-  const [sheetName, rows] = selected;
-  if (rows.length < 2) throw new Error('补货建议表没有商品数据。');
-  const headers = (rows[0] || []).map(stringValue);
-  const columns = Object.fromEntries(Object.entries(RESTOCK_FIELDS).map(([field, patterns]) => [
-    field,
-    Number.isInteger(columnMapping[field]) ? columnMapping[field] : findColumn(headers, patterns),
-  ]));
+  const located = locateBestSheet(sheets, 'restock');
+  if (!located || !located.allRequiredGroups) throw new Error('补货建议表未能自动识别 SKU 和「日均销量（动态）」表头，请打开列匹配检查表格。');
+  const { sheetName, rows } = located;
+  if (rows.length <= located.rowIndex + 1) throw new Error('补货建议表没有商品数据。');
+  const headers = located.headers;
+  const columns = { ...located.columns };
+  for (const field of Object.keys(RESTOCK_FIELDS)) if (Number.isInteger(columnMapping[field])) columns[field] = columnMapping[field];
   if (columns.sku < 0) throw new Error('补货建议表中未找到 SKU 列。');
   if (columns.dynamicDailySales < 0) throw new Error('补货建议表中未找到「日均销量（动态）」列。');
 
   const bySku = new Map();
   let sourceRows = 0;
-  for (const row of rows.slice(1)) {
+  for (const row of rows.slice(located.rowIndex + 1)) {
     const sku = stringValue(row[columns.sku]);
     if (!sku) continue;
     sourceRows++;
@@ -248,11 +344,10 @@ function matchRestockSuggestion(source, skuValue, asinValue) {
 
 function parseAdRows(rows, columnMapping = {}) {
   if (!Array.isArray(rows) || rows.length < 2) throw new Error('广告商品报告为空或仅有表头');
-  const headers = rows[0].map(stringValue);
-  const columns = {};
-  for (const [field, patterns] of Object.entries(AD_FIELDS)) {
-    columns[field] = Number.isInteger(columnMapping[field]) ? columnMapping[field] : findColumn(headers, patterns);
-  }
+  const located = locateHeaderRow(rows, AD_FIELDS, REQUIRED_COLUMN_GROUPS.ad);
+  const headers = located.headers;
+  const columns = { ...located.columns };
+  for (const field of Object.keys(AD_FIELDS)) if (Number.isInteger(columnMapping[field])) columns[field] = columnMapping[field];
   // 亚马逊推广商品报告旧版无表头或列名变化时，C-J 与 K-Y 固定列布局兜底。
   if (columns.portfolioName < 0) columns.portfolioName = 2;
   if (columns.currency < 0) columns.currency = 3;
@@ -265,7 +360,7 @@ function parseAdRows(rows, columnMapping = {}) {
   const fallbackMetrics = { impressions: 10, clicks: 11, ctr: 12, cpc: 13, spend: 14, sales7d: 15, acos: 16, roas: 17, orders7d: 18, units7d: 19, conversionRate: 20, adSkuUnits7d: 21, otherSkuUnits7d: 22, adSkuSales7d: 23, otherSkuSales7d: 24 };
   for (const [field, idx] of Object.entries(fallbackMetrics)) if (columns[field] < 0) columns[field] = idx;
 
-  return rows.slice(1).filter((row) => row && (row[columns.advertisedSku] != null || row[columns.advertisedAsin] != null)).map((row) => {
+  return rows.slice(located.rowIndex + 1).filter((row) => row && (row[columns.advertisedSku] != null || row[columns.advertisedAsin] != null)).map((row) => {
     const out = {};
     for (const [field, idx] of Object.entries(columns)) {
       const raw = idx >= 0 ? row[idx] : '';
@@ -279,8 +374,9 @@ function parseAdRows(rows, columnMapping = {}) {
 
 async function parseAdFile(filePath, columnMapping = {}) {
   const sheets = await loadSheets(filePath);
-  const name = Object.keys(sheets)[0];
-  return parseAdRows(sheets[name] || [], columnMapping);
+  const located = locateBestSheet(sheets, 'ad');
+  if (!located || !located.allRequiredGroups) throw new Error('广告报告未能自动识别广告 SKU/ASIN 表头，请打开列匹配检查报告。');
+  return parseAdRows(located.rows || [], columnMapping);
 }
 
 function mergeAdPeriods(yesterdayRows, thirtyDayRows) {
@@ -313,22 +409,14 @@ function mergeAdPeriods(yesterdayRows, thirtyDayRows) {
 async function parseFbaFile(filePath, keyName = 'asin', columnMapping = {}) {
   if (!filePath) return new Map();
   const sheets = await loadSheets(filePath);
-  const sheetName = Object.keys(sheets)[0];
-  const rows = sheets[sheetName] || [];
-  if (rows.length < 2) return new Map();
-  const headers = rows[0].map(stringValue);
-  const patterns = {
-    sku: [/^sku$/], asin: [/^asin$/], fnsku: [/^fnsku$/], productName: [/^product.name$/, /^product_name$/, /^品名$/],
-    afnWarehouse: [/^afn.warehouse.quantity$/], afnFulfillable: [/^afn.fulfillable.quantity$/],
-    afnUnsellable: [/^afn.unsellable.quantity$/], afnReserved: [/^afn.reserved.quantity$/], afnTotal: [/^afn.total.quantity$/],
-    afnInboundShipped: [/^afn.inbound.shipped.quantity$/], afnInboundReceiving: [/^afn.inbound.receiving.quantity$/],
-    afnFulfillableLocal: [/^afn.fulfillable.quantity.local$/, /^afn.fc.transfer.quantity$/],
-    afnFulfillableRemote: [/^afn.fulfillable.quantity.remote$/, /^afn.onhand.buyable.quantity$/],
-  };
-  const cols = {};
-  for (const [field, list] of Object.entries(patterns)) cols[field] = Number.isInteger(columnMapping[field]) ? columnMapping[field] : findColumn(headers, list);
+  const located = locateBestSheet(sheets, 'fba');
+  if (!located || !located.allRequiredGroups) throw new Error('FBA 库存报告未能自动识别 ASIN/SKU 表头，请打开列匹配检查报告。');
+  const { rows } = located;
+  if (rows.length <= located.rowIndex + 1) return new Map();
+  const cols = { ...located.columns };
+  for (const field of Object.keys(FBA_FIELDS)) if (Number.isInteger(columnMapping[field])) cols[field] = columnMapping[field];
   const map = new Map();
-  for (const row of rows.slice(1)) {
+  for (const row of rows.slice(located.rowIndex + 1)) {
     const record = {};
     for (const [field, idx] of Object.entries(cols)) record[field] = idx >= 0 ? row[idx] : '';
     record.sku = stringValue(record.sku);
@@ -367,22 +455,14 @@ function parseDate(value) {
 async function parseShipmentFile(filePath, keyName = 'asin', columnMapping = {}) {
   if (!filePath) return new Map();
   const sheets = await loadSheets(filePath);
-  const rows = sheets[Object.keys(sheets)[0]] || [];
-  if (rows.length < 2) return new Map();
-  const headers = rows[0].map(stringValue);
-  const autoCols = {
-    asin: findColumn(headers, [/^asin$/]), msku: findColumn(headers, [/^msku$/]), sku: findColumn(headers, [/^sku$/]),
-    name: findColumn(headers, [/^货件名称$/, /^shipment name$/]), id: findColumn(headers, [/^货件编号$/, /^shipment id$/]),
-    status: findColumn(headers, [/^货件状态$/, /^shipment status$/]),
-    create: findColumn(headers, [/^货件创建时间$/, /^货件创建日期$/, /^创建时间$/, /^创建日期$/, /^发货日期$/, /^ship date$/, /^created at$/]),
-    eta: findColumn(headers, [/^预计到货日期$/, /^预计到货$/, /^estimated arrival.*$/, /^eta$/]),
-    method: findColumn(headers, [/^货运方式$/, /^运输方式$/, /^shipping method$/, /^shipment method$/]),
-    transitDays: findColumn(headers, [/^在途天数$/, /^运输天数$/, /^transit days$/]),
-    country: findColumn(headers, [/^国家$/, /^country$/]), shipCount: findColumn(headers, [/^发货量.*$/, /^发货数量$/, /^货件数量$/, /^已发货数量$/, /^quantity shipped$/, /^units shipped$/]),
-  };
-  const cols = Object.fromEntries(Object.entries(autoCols).map(([field, idx]) => [field, Number.isInteger(columnMapping[field]) ? columnMapping[field] : idx]));
+  const located = locateBestSheet(sheets, 'shipment');
+  if (!located || !located.allRequiredGroups) throw new Error('FBA 货件报告未能自动识别货件编号和 ASIN/MSKU/SKU 表头，请打开列匹配检查报告。');
+  const { rows } = located;
+  if (rows.length <= located.rowIndex + 1) return new Map();
+  const cols = { ...located.columns };
+  for (const field of Object.keys(SHIPMENT_FIELDS)) if (Number.isInteger(columnMapping[field])) cols[field] = columnMapping[field];
   const groups = new Map();
-  for (const row of rows.slice(1)) {
+  for (const row of rows.slice(located.rowIndex + 1)) {
     const asin = stringValue(row[cols.asin]);
     const msku = stringValue(row[cols.msku]);
     const sku = stringValue(row[cols.sku]);

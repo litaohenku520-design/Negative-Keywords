@@ -13,7 +13,6 @@ import {
 import {
   clearInventorySalesData,
   ensureExportDir,
-  previewFileHeaders,
   resolveExportFile,
   resolveUploadedFile,
   saveUploadedFile,
@@ -24,6 +23,7 @@ import {
 import {
   analyzeInventorySales,
   loadInventorySalesResult,
+  previewInventoryFileHeaders,
 } from './engines/inventory-sales-engine.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -68,7 +68,7 @@ function readResultPage(requestedPage = 0) {
   };
 }
 
-function beginUploadSession(fileName, fileSize) {
+function beginUploadSession(fileName, fileSize, source = '') {
   const safeName = sanitizeUploadedFileName(fileName);
   const size = Number(fileSize);
   if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_UPLOAD_BYTES) {
@@ -80,6 +80,7 @@ function beginUploadSession(fileName, fileSize) {
   fs.writeFileSync(partialPath, Buffer.alloc(0));
   uploadSessions.set(uploadId, {
     safeName,
+    source: String(source || ''),
     fileSize: size,
     receivedBytes: 0,
     nextChunk: 0,
@@ -122,7 +123,7 @@ async function finishUploadSession(uploadId) {
   const filePath = path.join(UPLOADS_DIR, `${Date.now()}_${id.slice(0, 8)}_${session.safeName}`);
   fs.renameSync(session.partialPath, filePath);
   uploadSessions.delete(id);
-  const preview = await previewFileHeaders(filePath, 0);
+  const preview = await previewInventoryFileHeaders(filePath, session.source, 0);
   return { path: filePath, ...preview };
 }
 
@@ -167,6 +168,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
         properties: {
           fileName: { type: 'string' },
           base64Content: { type: 'string' },
+          source: { type: 'string' },
         },
       },
       _meta: { ui: { visibility: ['app'] } },
@@ -178,7 +180,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       inputSchema: {
         type: 'object',
         required: ['fileName', 'fileSize'],
-        properties: { fileName: { type: 'string' }, fileSize: { type: 'number' } },
+        properties: { fileName: { type: 'string' }, fileSize: { type: 'number' }, source: { type: 'string' } },
       },
       _meta: { ui: { visibility: ['app'] } },
     },
@@ -222,13 +224,14 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: 'inventory_sales_preview_headers',
       title: '预览库存报告表头',
-      description: '预览已上传报告的工作表和列标题，用于库存销售分析的列匹配。',
+      description: '按报告类型自动定位表头并识别字段，返回工作表、样例和列映射；未识别关键字段时用于手动校准。',
       inputSchema: {
         type: 'object',
         required: ['filePath'],
         properties: {
           filePath: { type: 'string' },
           sheet: { type: ['number', 'string'] },
+          source: { type: 'string' },
         },
       },
       _meta: { ui: { visibility: ['app'] } },
@@ -348,7 +351,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
     if (name === 'inventory_sales_upload_file') {
       const filePath = saveUploadedFile(args.fileName, args.base64Content);
-      const preview = await previewFileHeaders(filePath, 0);
+      const preview = await previewInventoryFileHeaders(filePath, args.source || '', 0);
       return {
         content: [{ type: 'text', text: `已上传 ${preview.fileName}，共 ${preview.rowCount} 行。` }],
         structuredContent: { path: filePath, ...preview },
@@ -356,7 +359,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'inventory_sales_upload_begin') {
-      const session = beginUploadSession(args.fileName, args.fileSize);
+      const session = beginUploadSession(args.fileName, args.fileSize, args.source || '');
       return {
         content: [{ type: 'text', text: `已准备分段上传 ${args.fileName}。` }],
         structuredContent: session,
@@ -389,7 +392,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
     if (name === 'inventory_sales_preview_headers') {
       const filePath = resolveUploadedFile(args.filePath);
-      const preview = await previewFileHeaders(filePath, args.sheet ?? 0);
+      const preview = await previewInventoryFileHeaders(filePath, args.source || '', args.sheet ?? 0);
       return {
         content: [{ type: 'text', text: `已读取 ${preview.fileName} 表头，共 ${preview.headers.length} 列。` }],
         structuredContent: preview,

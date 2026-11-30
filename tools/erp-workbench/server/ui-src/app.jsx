@@ -98,6 +98,7 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
   const [ad30dPath, setAd30dPath] = useState('');
   const [shipmentPath, setShipmentPath] = useState('');
   const [sourceNames, setSourceNames] = useState({});
+  const [sourcePreviews, setSourcePreviews] = useState({});
   const [dataDays, setDataDays] = useState(22);
   const [matchKeyConfig, setMatchKeyConfig] = useState({ suanduckKey: 'asin', adProductKey: 'advertisedAsin', fbaKey: 'asin', shipmentKey: 'asin' });
   const [columnMapping, setColumnMapping] = useState({ suanduck: {}, fba: {}, restock: {}, ad: {}, ad30d: {}, shipment: {} });
@@ -166,7 +167,7 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
     let uploadId = '';
     let res = null;
     try {
-      const session = await callTool('inventory_sales_upload_begin', { fileName: file.name, fileSize: file.size }, { showBusy: false });
+      const session = await callTool('inventory_sales_upload_begin', { fileName: file.name, fileSize: file.size, source }, { showBusy: false });
       if (!session?.uploadId) return false;
       uploadId = session.uploadId;
       const chunkBytes = Math.min(Number(session.chunkBytes) || 32 * 1024, 32 * 1024);
@@ -209,30 +210,43 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
       };
       setter(res.path);
       setSourceNames((current) => ({ ...current, [source]: file.name }));
+      setSourcePreviews((current) => ({ ...current, [source]: res }));
+      setColumnMapping((current) => ({ ...current, [source]: {} }));
       if (source === 'suanduck') setResult(null);
-      message.success(`已上传 ${file.name}`);
+      const matchedCount = res.autoDetectedFields?.length || 0;
+      const requiredMissing = res.requiredMissing || [];
+      if (requiredMissing.length) {
+        message.warning(`已上传 ${file.name}，自动识别到 ${matchedCount} 列，但关键表头未识别：${requiredMissing.join('、')}`);
+        if (!skipColMatch) await openColumnMapping(source, res.path);
+        return false;
+      }
+      message.success(`已上传 ${file.name}，自动识别到 ${matchedCount} 列（表头第 ${res.headerRowNumber || 1} 行）`);
       if (paths.suanduck) {
         await runAnalysis({
           paths,
+          columnMappingOverride: { ...columnMapping, [source]: {} },
           exportExcel: false,
           targetTab: source === 'shipment' ? 'logistics' : 'alerts',
           successText: source === 'shipment' ? '物流明细已更新' : source === 'restock' ? '补货建议已按 SKU 匹配，库存预警已更新' : '库存预警页面已生成，可继续上传物流报告补充货件信息',
         });
       }
-      if (!skipColMatch) await openColumnMapping(source, res.path);
     }
     return false;
   };
 
   const openColumnMapping = async (source, filePath) => {
-    const preview = await callTool('inventory_sales_preview_headers', { filePath });
-    if (preview) setHeaderPreview({ ...preview, source });
+    const preview = await callTool('inventory_sales_preview_headers', { filePath, source });
+    if (preview) {
+      setSourcePreviews((current) => ({ ...current, [source]: preview }));
+      setHeaderPreview({ ...preview, source });
+    }
   };
 
-  const runAnalysis = async ({ paths = {}, exportExcel = false, targetTab = 'alerts', successText = '' } = {}) => {
+  const runAnalysis = async ({ paths = {}, columnMappingOverride, exportExcel = false, targetTab = 'alerts', successText = '' } = {}) => {
     const currentPaths = {
       suanduck: salesPath,
       fba: fbaPath,
+      restock: restockPath,
       ad: adYesterdayPath,
       ad30d: ad30dPath,
       shipment: shipmentPath,
@@ -248,7 +262,7 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
       shipmentFilePath: currentPaths.shipment || undefined,
       dataDays: Number(dataDays) || 22,
       matchKeyConfig,
-      columnMapping,
+      columnMapping: columnMappingOverride || columnMapping,
       exportExcel,
     });
     if (res) {
@@ -521,7 +535,7 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
           <p className="ant-upload-text" style={{ marginBottom: 2 }}>点击或拖拽上传</p>
           <p className="ant-upload-hint" style={{ marginBottom: 0 }}>{hint}</p>
         </Dragger>
-        {value && <Space size={4} style={{ marginTop: 6 }}><Tag color="green">{sourceNames[source] || '已上传'}</Tag><Button size="small" type="link" style={{ padding: 0 }} onClick={() => openColumnMapping(source, value)}>列匹配</Button></Space>}
+        {value && <Space size={4} style={{ marginTop: 6 }}><Tag color="green">{sourceNames[source] || '已上传'}</Tag>{sourcePreviews[source] && <Tag color={sourcePreviews[source].requiredMissing?.length ? 'orange' : 'blue'}>{sourcePreviews[source].requiredMissing?.length ? `待确认 ${sourcePreviews[source].requiredMissing.join('/')}` : `自动识别 ${sourcePreviews[source].autoDetectedFields?.length || 0} 列 · 表头第 ${sourcePreviews[source].headerRowNumber || 1} 行`}</Tag>}<Button size="small" type="link" style={{ padding: 0 }} onClick={() => openColumnMapping(source, value)}>查看映射</Button></Space>}
       </Card>
     </Col>
   );
@@ -618,7 +632,7 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
               {[['ad', '昨天报告（保留 A-J）', adYesterdayPath, setAdYesterdayPath, '昨天报告行作为广告分析的基础行集。'], ['ad30d', '30天报告（补充 K-Y 指标）', ad30dPath, setAd30dPath, '按 C-J 匹配并回填 30 天指标。']].map(([source, title, value, setter, hint]) => <div key={source} style={{ marginBottom: source === 'ad' ? 12 : 0 }}>
                 <Text strong style={{ display: 'block', marginBottom: 4 }}>{title}</Text>
                 <Dragger showUploadList={false} beforeUpload={handleUploadSlot(setter, source)} accept=".xlsx,.xlsm,.csv" style={{ padding: '6px 0' }}><p className="ant-upload-text" style={{ margin: 0 }}>点击或拖拽上传报告</p><p className="ant-upload-hint" style={{ marginBottom: 0 }}>{hint}</p></Dragger>
-                {value && <Space size={4} style={{ marginTop: 4 }}><Tag color="green">{sourceNames[source] || '已上传'}</Tag><Button size="small" type="link" style={{ padding: 0 }} onClick={() => openColumnMapping(source, value)}>列匹配</Button></Space>}
+                {value && <Space size={4} style={{ marginTop: 4 }}><Tag color="green">{sourceNames[source] || '已上传'}</Tag>{sourcePreviews[source] && <Tag color={sourcePreviews[source].requiredMissing?.length ? 'orange' : 'blue'}>{sourcePreviews[source].requiredMissing?.length ? `待确认 ${sourcePreviews[source].requiredMissing.join('/')}` : `自动识别 ${sourcePreviews[source].autoDetectedFields?.length || 0} 列`}</Tag>}<Button size="small" type="link" style={{ padding: 0 }} onClick={() => openColumnMapping(source, value)}>查看映射</Button></Space>}
               </div>)}
               <Text type="secondary" style={{ fontSize: 11 }}>只有昨天与 30 天报告字段成功匹配后，才会合并两份报告。</Text>
             </Card>
@@ -650,12 +664,13 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
         if (salesPath) void runAnalysis({ exportExcel: false, targetTab: source === 'shipment' ? 'logistics' : 'alerts', successText: source === 'shipment' ? '已按货件列映射刷新物流明细' : '已按列映射刷新库存预警' });
       }} okText="应用映射并刷新页面" cancelButtonProps={{ style: { display: 'none' } }}>
         {headerPreview && <>
-          <Text type="secondary">未手动指定的字段继续使用自动识别。选择列后，分析时会优先采用该映射。</Text>
+          <Alert type={headerPreview.requiredMissing?.length ? 'warning' : 'success'} showIcon style={{ marginTop: 10 }} message={`自动识别到 ${headerPreview.autoDetectedFields?.length || 0} 个字段；表头位于第 ${headerPreview.headerRowNumber || 1} 行。${headerPreview.requiredMissing?.length ? `待确认关键字段：${headerPreview.requiredMissing.join('、')}` : '关键匹配字段已识别，上传后会直接分析。'}`} />
+          <Text type="secondary">下拉框已显示系统自动识别的列；你手动修改后，分析时会优先采用手动映射。</Text>
           <div style={{ maxHeight: 520, overflow: 'auto', marginTop: 12 }}>
             {currentMappingFields.map(([field, label]) => (
               <Row key={field} align="middle" gutter={8} style={{ marginBottom: 8 }}>
                 <Col span={8}><Text>{label}</Text></Col>
-                <Col span={16}><Select allowClear style={{ width: '100%' }} placeholder="自动识别" value={columnMapping[mappingSource]?.[field]} onChange={(value) => setColumnMapping((current) => {
+                <Col span={16}><Select allowClear style={{ width: '100%' }} placeholder="未识别" value={columnMapping[mappingSource]?.[field] ?? headerPreview.autoMapping?.[field]} onChange={(value) => setColumnMapping((current) => {
                   const nextSource = { ...(current[mappingSource] || {}) };
                   if (value === undefined) delete nextSource[field]; else nextSource[field] = value;
                   return { ...current, [mappingSource]: nextSource };
