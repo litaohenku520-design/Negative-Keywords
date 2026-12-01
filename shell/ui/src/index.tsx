@@ -54,6 +54,14 @@ import {
 } from './asinImport';
 
 import PageHeader from './shims/PageHeader';
+import {
+  downloadKeywordReport,
+  keywordReportScope,
+  loadKeywordReport,
+  queueKeywordReportUpload,
+  saveKeywordReport,
+  type PersistedKeywordReport,
+} from './negKeywordReportStorage';
 
 import { StopOutlined } from '@ant-design/icons';
 const { Text } = Typography;
@@ -1986,6 +1994,13 @@ const NegKeywordTool: React.FC = () => {
   const activeStoreScopeRef = useRef(activeShopKey || activeMarketplace);
   activeStoreScopeRef.current = activeShopKey || activeMarketplace;
   const [data, setData] = useState<KeywordRow[]>([]);
+  const reportStoreId = String(activeShopKey || 'default').trim();
+  const reportMarketplace = String(activeMarketplace || 'US').trim().toUpperCase();
+  const reportScope = keywordReportScope(reportStoreId, reportMarketplace);
+  const [reportMeta, setReportMeta] = useState<{ fileName: string; importedAt: string } | null>(null);
+  const hydratedReportScopeRef = useRef('');
+  const suppressReportAutosaveRef = useRef('');
+  const userTouchedReportScopeRef = useRef('');
   const [loading, setLoading] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
@@ -2061,6 +2076,112 @@ const NegKeywordTool: React.FC = () => {
     setCampaignIdExportStore(defaultCampaignIdExportScope);
     setAsinExportScope(defaultCampaignIdExportScope);
   }, [defaultCampaignIdExportScope]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let retryTimer: number | undefined;
+    const scope = reportScope;
+    const storeId = reportStoreId;
+    const marketplace = reportMarketplace;
+    hydratedReportScopeRef.current = '';
+    suppressReportAutosaveRef.current = '';
+    userTouchedReportScopeRef.current = '';
+    setData([]);
+    setReportMeta(null);
+
+    const restore = async () => {
+      let localReport: PersistedKeywordReport<KeywordRow> | null = null;
+      try {
+        localReport = await loadKeywordReport<KeywordRow>(scope);
+      } catch (error) {
+        console.warn('[否词工具] 本地报告读取失败:', error);
+      }
+      if (cancelled) return;
+      hydratedReportScopeRef.current = scope;
+      if (localReport && Array.isArray(localReport.rows)) {
+        suppressReportAutosaveRef.current = scope;
+        setData(localReport.rows);
+        setReportMeta({ fileName: localReport.fileName || '已恢复的否词报告', importedAt: localReport.importedAt || localReport.updatedAt });
+      }
+
+      // 先展示本机 IndexedDB 副本，再从本地后端读取其已同步的服务器版本。
+      try {
+        const serverReport = await downloadKeywordReport<KeywordRow>(storeId, marketplace, apiFetch);
+        if (cancelled || userTouchedReportScopeRef.current === scope) return;
+        if (!serverReport) {
+          // The cloud worker may still be downloading this store's initial snapshot.
+          retryTimer = window.setTimeout(() => {
+            void downloadKeywordReport<KeywordRow>(storeId, marketplace, apiFetch)
+              .then(async (lateReport) => {
+                if (cancelled || userTouchedReportScopeRef.current === scope) return;
+                if (!lateReport) {
+                  if (localReport?.rows?.length) queueKeywordReportUpload(localReport, apiFetch);
+                  return;
+                }
+                const localTime = Date.parse(localReport?.updatedAt || '') || 0;
+                const lateTime = Date.parse(lateReport.updatedAt || '') || 0;
+                if (!localReport || lateTime > localTime) {
+                  suppressReportAutosaveRef.current = scope;
+                  await saveKeywordReport(lateReport);
+                  if (cancelled || userTouchedReportScopeRef.current === scope) return;
+                  setData(lateReport.rows || []);
+                  setReportMeta({ fileName: lateReport.fileName || '服务器恢复的否词报告', importedAt: lateReport.importedAt || lateReport.updatedAt });
+                } else if (localTime > lateTime) {
+                  queueKeywordReportUpload(localReport, apiFetch);
+                }
+              })
+              .catch((error) => console.warn('[否词工具] 云端报告延迟恢复失败:', error));
+          }, 6000);
+          return;
+        }
+
+        const localTime = Date.parse(localReport?.updatedAt || '') || 0;
+        const serverTime = Date.parse(serverReport.updatedAt || '') || 0;
+        if (!localReport || serverTime > localTime) {
+          suppressReportAutosaveRef.current = scope;
+          await saveKeywordReport(serverReport);
+          if (cancelled || userTouchedReportScopeRef.current === scope) return;
+          setData(serverReport.rows || []);
+          setReportMeta({ fileName: serverReport.fileName || '服务器恢复的否词报告', importedAt: serverReport.importedAt || serverReport.updatedAt });
+        } else if (localTime > serverTime) {
+          queueKeywordReportUpload(localReport, apiFetch);
+        }
+      } catch (error) {
+        console.warn('[否词工具] 服务器报告恢复失败，继续使用本地副本:', error);
+      }
+    };
+
+    void restore();
+    return () => {
+      cancelled = true;
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+    };
+  }, [reportMarketplace, reportScope, reportStoreId]);
+
+  useEffect(() => {
+    if (hydratedReportScopeRef.current !== reportScope || suppressReportAutosaveRef.current === reportScope) {
+      if (suppressReportAutosaveRef.current === reportScope) suppressReportAutosaveRef.current = '';
+      return;
+    }
+    if (processing || !reportMeta || data.length === 0) return;
+
+    const timer = window.setTimeout(() => {
+      const snapshot: PersistedKeywordReport<KeywordRow> = {
+        version: 1,
+        scope: reportScope,
+        storeId: reportStoreId,
+        marketplace: reportMarketplace,
+        fileName: reportMeta.fileName,
+        importedAt: reportMeta.importedAt,
+        updatedAt: new Date().toISOString(),
+        rows: data,
+      };
+      void saveKeywordReport(snapshot)
+        .then(() => queueKeywordReportUpload(snapshot, apiFetch))
+        .catch((error) => console.warn('[否词工具] 报告本地自动保存失败，暂未排入服务器同步:', error));
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [data, processing, reportMarketplace, reportMeta, reportScope, reportStoreId]);
 
   const loadCampaignIdMappings = useCallback(async () => {
     const localMappings = normalizeLegacyCampaignIdMappings(readLocalCampaignIdMappings(), campaignIdStoreOptions);
@@ -3066,11 +3187,17 @@ const NegKeywordTool: React.FC = () => {
   const processClassification = useCallback(async (rows: KeywordRow[]) => {
     if (rows.length === 0) return;
 
+    userTouchedReportScopeRef.current = keywordReportScope(
+      String(activeStoreScopeRef.current || 'default'),
+      String(activeMarketplaceRef.current || 'US'),
+    );
+
     setProcessing(true);
     setProgress({ done: 0, total: rows.length });
 
     try {
-      const BATCH_SIZE = 100;
+      // Larger server batches reduce repeated MCP round trips and matcher setup.
+      const BATCH_SIZE = 500;
       const allResults: ClassifyResult[] = [];
       let done = 0;
 
@@ -3265,8 +3392,33 @@ const NegKeywordTool: React.FC = () => {
       const missingAdGroupRows = mapping.scope === 'adGroup' ? parsed.filter(row => !row.adGroup).length : 0;
       const columnPosition = (column?: string) => column ? `第${headers.indexOf(column) + 1}列「${column}」` : '未选择';
 
+      const reportStoreId = String(activeStoreScopeRef.current || 'default').trim();
+      const reportMarketplace = String(activeMarketplaceRef.current || 'US').trim().toUpperCase();
+      const reportImportedAt = new Date().toISOString();
+      const reportScope = keywordReportScope(reportStoreId, reportMarketplace);
+      const importedReport: PersistedKeywordReport<KeywordRow> = {
+        version: 1,
+        scope: reportScope,
+        storeId: reportStoreId,
+        marketplace: reportMarketplace,
+        fileName: pendingImport.fileName,
+        importedAt: reportImportedAt,
+        updatedAt: reportImportedAt,
+        rows: parsed,
+      };
+      hydratedReportScopeRef.current = reportScope;
+      userTouchedReportScopeRef.current = reportScope;
+      suppressReportAutosaveRef.current = '';
       setAmazonNegativeScope(mapping.scope);
+      setReportMeta({ fileName: pendingImport.fileName, importedAt: reportImportedAt });
       setData(parsed);
+      // IndexedDB write completes before classification starts; it never waits for the network.
+      try {
+        await saveKeywordReport(importedReport);
+      } catch (error) {
+        console.warn('[否词工具] 导入数据本地持久化失败:', error);
+        message.warning('报告已导入，但浏览器本地保存失败；分类完成后仍会尝试同步服务器');
+      }
       setPendingImport(null);
       setImportMapping(null);
       const notices = [
@@ -3320,6 +3472,10 @@ const NegKeywordTool: React.FC = () => {
   // ============ Manual Tag Changes ============
 
   const handleTagChange = useCallback((key: string, newTag: 'deny' | 'keep' | 'review') => {
+    userTouchedReportScopeRef.current = keywordReportScope(
+      String(activeStoreScopeRef.current || 'default'),
+      String(activeMarketplaceRef.current || 'US'),
+    );
     setData(prev => prev.map(row => {
       if (row.key !== key) return row;
       return {
@@ -3334,6 +3490,10 @@ const NegKeywordTool: React.FC = () => {
 
   const handleBatchTag = useCallback((newTag: 'deny' | 'keep' | 'review') => {
     if (selectedRowKeys.length === 0) return;
+    userTouchedReportScopeRef.current = keywordReportScope(
+      String(activeStoreScopeRef.current || 'default'),
+      String(activeMarketplaceRef.current || 'US'),
+    );
     setData(prev => prev.map(row => {
       if (!selectedRowKeys.includes(row.key)) return row;
       return {

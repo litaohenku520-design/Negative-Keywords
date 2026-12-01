@@ -106,6 +106,13 @@ interface CloudSyncState {
   conflict_count?: number;
   conflicts?: Array<{ store: string; module: string; path: string; reason: string }>;
   url_configured?: boolean;
+  drive_backup?: {
+    enabled?: boolean;
+    connected?: boolean;
+    pending?: number;
+    last_success?: string;
+    last_error?: string;
+  };
 }
 
 const MODULES: SidebarModule[] = [
@@ -443,6 +450,28 @@ function RootApp() {
     : cloudSync.last_error || (cloudSync.conflict_count
       ? (cloudSync.conflicts || []).slice(0, 3).map((item) => `${item.store}/${item.module}/${item.path}`).join('；')
       : `${cloudSyncTarget} · 最近同步：${cloudSync.last_success || '等待首次同步'}`);
+  const driveBackup = cloudSync?.drive_backup;
+  const driveBackupLabel = !driveBackup?.enabled
+    ? 'Drive备份未配置'
+    : driveBackup.last_error
+      ? 'Drive备份异常'
+      : (driveBackup.pending || 0) > 0
+        ? `Drive备份排队 ${driveBackup.pending}`
+        : driveBackup.connected
+          ? 'Drive备份正常'
+          : 'Drive备份已启用';
+  const driveBackupColor = !driveBackup?.enabled
+    ? 'default'
+    : driveBackup.last_error
+      ? 'red'
+      : (driveBackup.pending || 0) > 0
+        ? 'gold'
+        : driveBackup.connected
+          ? 'green'
+          : 'blue';
+  const driveBackupTooltip = !driveBackup?.enabled
+    ? '尚未配置 Apps Script Drive 备份；运行 cloud/google-apps-script/configure-google-drive.ps1 完成授权'
+    : driveBackup.last_error || `否词报告的异步 Drive 快照 · 最近成功：${driveBackup.last_success || '等待首次报告'}`;
   const activeModObj = MODULES.find((m) => m.key === activeKey);
   const moduleAiContext = aiModuleContexts[activeKey];
   const activeAiContext = moduleAiContext?.storeId === activeStoreId ? moduleAiContext : undefined;
@@ -781,6 +810,11 @@ function RootApp() {
               <Tooltip title={cloudSyncTooltip} placement="right">
                 <Tag color={cloudSyncColor} style={{ margin: 0, textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {collapsed ? '云' : cloudSyncLabel}
+                </Tag>
+              </Tooltip>
+              <Tooltip title={driveBackupTooltip} placement="right">
+                <Tag color={driveBackupColor} style={{ margin: 0, textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {collapsed ? '盘' : driveBackupLabel}
                 </Tag>
               </Tooltip>
               {collapsed ? (

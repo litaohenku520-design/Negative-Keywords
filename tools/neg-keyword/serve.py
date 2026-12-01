@@ -6,6 +6,8 @@ HTTP服务模式模块 - 为ERP前端提供分类API
 import sys
 import os
 import json
+import base64
+import zlib
 import copy
 import re
 import secrets
@@ -15,12 +17,14 @@ import shutil
 import tempfile
 import threading
 from datetime import datetime
+from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 _SHELL_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'shell')
 if _SHELL_PATH not in sys.path:
     sys.path.insert(0, _SHELL_PATH)
 from cloud_sync import CloudSyncWorker
+from drive_backup import DriveReportBackupWorker
 
 from config import (
     get_config_dir,
@@ -84,6 +88,83 @@ _ACTIVE_FOLDER_WATCH = None
 _ACTIVE_SERVER_THREAD = None
 _ACTIVE_SERVER_LOCK = threading.RLock()
 _CLOUD_SYNC_WORKER = None
+_DRIVE_BACKUP_WORKER = None
+
+_NEG_REPORT_CHUNK_BYTES = 192 * 1024
+_NEG_REPORT_MAX_COMPRESSED_BYTES = 10 * 1024 * 1024
+_NEG_REPORT_MAX_UNCOMPRESSED_BYTES = 128 * 1024 * 1024
+
+
+def _neg_report_scope(store_id, marketplace):
+    store_id = str(store_id or '').strip()
+    marketplace = str(marketplace or '').strip().upper()
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,80}', store_id):
+        raise ValueError('店铺 ID 格式无效')
+    if not re.fullmatch(r'[A-Z0-9_-]{2,12}', marketplace):
+        raise ValueError('站点格式无效')
+    state = get_stores_state() or {}
+    known = {
+        str(item.get('id') or '')
+        for item in (state.get('stores') or [])
+        if isinstance(item, dict)
+    }
+    known.add(str(state.get('active_store_id') or ''))
+    known.add('default')
+    if store_id not in known:
+        raise ValueError('当前店铺不存在或尚未同步')
+    return store_id, marketplace
+
+
+def _neg_report_path(store_id, marketplace):
+    return os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        'stores', store_id, 'reports', marketplace.lower(), 'latest.json.gz',
+    )
+
+
+def _neg_report_staging_dir(store_id, marketplace, upload_id):
+    local_base = os.environ.get('LOCALAPPDATA')
+    if local_base:
+        local_base = os.path.join(local_base, 'DiscoverAmzn')
+    else:
+        local_base = os.path.join(os.path.expanduser('~'), '.discover-amzn')
+    return os.path.join(local_base, 'neg-report-staging', store_id, marketplace.lower(), upload_id)
+
+
+def _write_bytes_atomically(target, payload):
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    fd, temp = tempfile.mkstemp(prefix='.' + os.path.basename(target) + '.', suffix='.tmp', dir=os.path.dirname(target))
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, target)
+    except Exception:
+        try:
+            os.unlink(temp)
+        except OSError:
+            pass
+        raise
+
+
+def _decompress_neg_report(payload):
+    decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    raw = decompressor.decompress(payload, _NEG_REPORT_MAX_UNCOMPRESSED_BYTES + 1)
+    if len(raw) > _NEG_REPORT_MAX_UNCOMPRESSED_BYTES or decompressor.unconsumed_tail:
+        raise ValueError('报告展开后超过 128 MB 限制')
+    raw += decompressor.flush()
+    if len(raw) > _NEG_REPORT_MAX_UNCOMPRESSED_BYTES:
+        raise ValueError('报告展开后超过 128 MB 限制')
+    if not decompressor.eof or decompressor.unused_data:
+        raise ValueError('报告压缩数据不完整或包含额外内容')
+    try:
+        report = json.loads(raw.decode('utf-8'))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError('报告内容不是有效的 UTF-8 JSON') from exc
+    if not isinstance(report, dict) or report.get('version') != 1 or not isinstance(report.get('rows'), list):
+        raise ValueError('报告格式无效')
+    return report
 
 # Amazon 搜索词经常把型号和产品类型连写，例如：
 #   11procase / maxwallet / 17wallet / a17hülle
@@ -283,7 +364,7 @@ def _write_json_atomic_if_changed(path, value):
 
 def stop_server(timeout=5.0):
     """优雅停止当前内嵌 HTTP 服务并释放监听端口。"""
-    global _ACTIVE_SERVER, _ACTIVE_FOLDER_WATCH, _ACTIVE_SERVER_THREAD
+    global _ACTIVE_SERVER, _ACTIVE_FOLDER_WATCH, _ACTIVE_SERVER_THREAD, _DRIVE_BACKUP_WORKER
     with _ACTIVE_SERVER_LOCK:
         server = _ACTIVE_SERVER
         folder_watch = _ACTIVE_FOLDER_WATCH
@@ -308,6 +389,13 @@ def stop_server(timeout=5.0):
             folder_watch.stop()
         except Exception:
             pass
+
+    if _DRIVE_BACKUP_WORKER:
+        try:
+            _DRIVE_BACKUP_WORKER.stop()
+        except Exception:
+            pass
+        _DRIVE_BACKUP_WORKER = None
 
     with _ACTIVE_SERVER_LOCK:
         if _ACTIVE_SERVER is server:
@@ -746,10 +834,61 @@ def serve_mode():
             elif path == '/api/git-sync/status':
                 self._json_response(get_last_sync_status())
             elif path == '/api/cloud-sync/status':
-                self._json_response(_CLOUD_SYNC_WORKER.status() if _CLOUD_SYNC_WORKER else {
+                status = _CLOUD_SYNC_WORKER.status() if _CLOUD_SYNC_WORKER else {
                     'enabled': False, 'connected': False, 'last_error': '', 'conflict_count': 0,
                     'conflicts': [], 'url_configured': bool(os.environ.get('DISCOVER_CLOUD_URL')),
+                }
+                status['drive_backup'] = _DRIVE_BACKUP_WORKER.status() if _DRIVE_BACKUP_WORKER else {
+                    'enabled': False, 'connected': False, 'pending': 0,
+                    'last_success': '', 'last_error': '', 'uploaded': 0,
+                }
+                self._json_response(status)
+            elif path == '/api/drive-backup/status':
+                self._json_response(_DRIVE_BACKUP_WORKER.status() if _DRIVE_BACKUP_WORKER else {
+                    'enabled': False, 'connected': False, 'pending': 0,
+                    'last_success': '', 'last_error': '', 'uploaded': 0,
                 })
+            elif path == '/api/neg-keyword/report':
+                try:
+                    store_id, marketplace = _neg_report_scope(params.get('store_id'), params.get('marketplace'))
+                    target = _neg_report_path(store_id, marketplace)
+                    if not os.path.isfile(target):
+                        if _CLOUD_SYNC_WORKER:
+                            _CLOUD_SYNC_WORKER.trigger()
+                        self._json_response({'exists': False})
+                        return
+                    stat_before = os.stat(target)
+                    if stat_before.st_size <= 0 or stat_before.st_size > _NEG_REPORT_MAX_COMPRESSED_BYTES:
+                        self._json_response({'error': '服务器否词报告大小无效或超过 10 MB'}, 413)
+                        return
+                    try:
+                        offset = int(params.get('offset') or 0)
+                    except (TypeError, ValueError):
+                        self._json_response({'error': '报告分块位置无效'}, 400)
+                        return
+                    if offset < 0 or offset >= stat_before.st_size:
+                        self._json_response({'error': '报告分块位置超出范围'}, 416)
+                        return
+                    with open(target, 'rb') as stream:
+                        stream.seek(offset)
+                        chunk = stream.read(_NEG_REPORT_CHUNK_BYTES)
+                    stat_after = os.stat(target)
+                    revision_before = f'{stat_before.st_size}:{stat_before.st_mtime_ns}'
+                    revision_after = f'{stat_after.st_size}:{stat_after.st_mtime_ns}'
+                    if revision_before != revision_after:
+                        self._json_response({'error': '读取期间报告已更新，请重新读取'}, 409)
+                        return
+                    self._json_response({
+                        'exists': True,
+                        'total_bytes': stat_before.st_size,
+                        'offset': offset,
+                        'revision': revision_before,
+                        'chunk_base64': base64.b64encode(chunk).decode('ascii'),
+                    })
+                except ValueError as exc:
+                    self._json_response({'error': str(exc)}, 400)
+                except OSError as exc:
+                    self._json_response({'error': f'读取服务器否词报告失败: {exc}'}, 500)
             elif path == '/api/gemini-config':
                 with _lock:
                     self._json_response({'config': _assistant_safe_config()})
@@ -924,6 +1063,125 @@ def serve_mode():
 
         def do_POST(self):
             path, params = self._parse_query_params()
+            if path in ('/api/neg-keyword/report/chunk', '/api/neg-keyword/report/commit'):
+                content_length = int(self.headers.get('Content-Length', 0))
+                if content_length <= 0 or content_length > 384 * 1024:
+                    self._json_response({'error': '否词报告分块请求大小无效（每块上限 384 KB）'}, 413)
+                    return
+                try:
+                    data = json.loads(self.rfile.read(content_length).decode('utf-8-sig'))
+                    if not isinstance(data, dict):
+                        raise ValueError('报告请求必须是 JSON 对象')
+                    store_id, marketplace = _neg_report_scope(data.get('store_id'), data.get('marketplace'))
+                    upload_id = str(data.get('upload_id') or '')
+                    if not re.fullmatch(r'[A-Za-z0-9_-]{8,80}', upload_id):
+                        raise ValueError('报告上传编号无效')
+                    try:
+                        total_chunks = int(data.get('total_chunks'))
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError('报告分块数量无效') from exc
+                    if total_chunks < 1 or total_chunks > 60:
+                        raise ValueError('报告分块数量超出限制')
+                    staging_dir = _neg_report_staging_dir(store_id, marketplace, upload_id)
+
+                    if path.endswith('/chunk'):
+                        try:
+                            chunk_index = int(data.get('chunk_index'))
+                        except (TypeError, ValueError) as exc:
+                            raise ValueError('报告分块序号无效') from exc
+                        if chunk_index < 0 or chunk_index >= total_chunks:
+                            raise ValueError('报告分块序号超出范围')
+                        encoded = str(data.get('chunk_base64') or '')
+                        try:
+                            chunk = base64.b64decode(encoded, validate=True)
+                        except (ValueError, TypeError) as exc:
+                            raise ValueError('报告分块编码无效') from exc
+                        if not chunk or len(chunk) > _NEG_REPORT_CHUNK_BYTES:
+                            raise ValueError('报告分块内容大小无效')
+                        os.makedirs(staging_dir, exist_ok=True)
+                        received = 0
+                        for name in os.listdir(staging_dir):
+                            if name.endswith('.part'):
+                                try:
+                                    received += os.path.getsize(os.path.join(staging_dir, name))
+                                except OSError:
+                                    pass
+                        part_path = os.path.join(staging_dir, f'{chunk_index:04d}.part')
+                        previous_size = os.path.getsize(part_path) if os.path.isfile(part_path) else 0
+                        if received - previous_size + len(chunk) > _NEG_REPORT_MAX_COMPRESSED_BYTES:
+                            raise ValueError('否词报告压缩后超过 10 MB 限制')
+                        _write_bytes_atomically(part_path, chunk)
+                        self._json_response({'status': 'chunk_saved', 'chunk_index': chunk_index})
+                        return
+
+                    target = _neg_report_path(store_id, marketplace)
+                    try:
+                        chunks = []
+                        total_bytes = 0
+                        for chunk_index in range(total_chunks):
+                            part_path = os.path.join(staging_dir, f'{chunk_index:04d}.part')
+                            if not os.path.isfile(part_path):
+                                raise ValueError(f'缺少第 {chunk_index + 1} 块报告数据')
+                            with open(part_path, 'rb') as stream:
+                                chunk = stream.read(_NEG_REPORT_CHUNK_BYTES + 1)
+                            if len(chunk) > _NEG_REPORT_CHUNK_BYTES:
+                                raise ValueError('报告分块超过单块大小限制')
+                            chunks.append(chunk)
+                            total_bytes += len(chunk)
+                            if total_bytes > _NEG_REPORT_MAX_COMPRESSED_BYTES:
+                                raise ValueError('否词报告压缩后超过 10 MB 限制')
+
+                        compressed = b''.join(chunks)
+                        report = _decompress_neg_report(compressed)
+                        if report.get('storeId') != store_id or str(report.get('marketplace') or '').upper() != marketplace:
+                            raise ValueError('报告中的店铺或站点与上传目标不一致')
+                        report_rows = report.get('rows') or []
+                        if len(report_rows) > 250000:
+                            raise ValueError('否词报告超过 25 万行限制')
+                        try:
+                            expected_rows = int(data.get('expected_rows'))
+                        except (TypeError, ValueError) as exc:
+                            raise ValueError('报告行数校验值无效') from exc
+                        if expected_rows != len(report_rows):
+                            raise ValueError('报告行数校验未通过')
+
+                        incoming_updated_at = str(report.get('updatedAt') or '')
+                        if os.path.isfile(target):
+                            try:
+                                with open(target, 'rb') as stream:
+                                    current_report = _decompress_neg_report(stream.read())
+                                current_updated_at = str(current_report.get('updatedAt') or '')
+                            except Exception:
+                                current_updated_at = ''
+                            if current_updated_at and incoming_updated_at and incoming_updated_at < current_updated_at:
+                                self._json_response({
+                                    'status': 'stale_ignored',
+                                    'server_updated_at': current_updated_at,
+                                })
+                                return
+
+                        _write_bytes_atomically(target, compressed)
+                    finally:
+                        shutil.rmtree(staging_dir, ignore_errors=True)
+
+                    if _CLOUD_SYNC_WORKER:
+                        _CLOUD_SYNC_WORKER.trigger()
+                    if _DRIVE_BACKUP_WORKER:
+                        _DRIVE_BACKUP_WORKER.enqueue_report(store_id, marketplace, Path(target))
+                    self._json_response({
+                        'status': 'saved_local',
+                        'rows': len(report_rows),
+                        'cloud_sync_queued': bool(_CLOUD_SYNC_WORKER and _CLOUD_SYNC_WORKER.status().get('enabled')),
+                        'drive_backup_queued': bool(_DRIVE_BACKUP_WORKER and _DRIVE_BACKUP_WORKER.status().get('enabled')),
+                    })
+                except ValueError as exc:
+                    self._json_response({'error': str(exc)}, 400)
+                except (OSError, zlib.error) as exc:
+                    self._json_response({'error': f'保存否词报告失败: {exc}'}, 500)
+                except json.JSONDecodeError as exc:
+                    self._json_response({'error': f'报告请求格式无效: {exc}'}, 400)
+                return
+
             if path == '/api/roas-merge-config':
                 content_length = int(self.headers.get('Content-Length', 0))
                 if content_length > 2 * 1024 * 1024:
@@ -2423,7 +2681,7 @@ def serve_mode():
         def log_message(self, format, *args):
             pass  # Suppress request logging
 
-    global _ACTIVE_SERVER, _ACTIVE_FOLDER_WATCH, _ACTIVE_SERVER_THREAD, _CLOUD_SYNC_WORKER
+    global _ACTIVE_SERVER, _ACTIVE_FOLDER_WATCH, _ACTIVE_SERVER_THREAD, _CLOUD_SYNC_WORKER, _DRIVE_BACKUP_WORKER
     port = args.port
     host = os.environ.get('AMZ_NEG_HOST', '127.0.0.1')
     try:
@@ -2437,6 +2695,8 @@ def serve_mode():
 
     _CLOUD_SYNC_WORKER = CloudSyncWorker(get_stores_state)
     _CLOUD_SYNC_WORKER.start()
+    _DRIVE_BACKUP_WORKER = DriveReportBackupWorker()
+    _DRIVE_BACKUP_WORKER.start()
 
     # 启动文件夹监控服务（实时数据同步）
     try:
@@ -2465,6 +2725,12 @@ def serve_mode():
             except Exception:
                 pass
             _CLOUD_SYNC_WORKER = None
+        if _DRIVE_BACKUP_WORKER:
+            try:
+                _DRIVE_BACKUP_WORKER.stop()
+            except Exception:
+                pass
+            _DRIVE_BACKUP_WORKER = None
         if folder_watch:
             try:
                 folder_watch.stop()

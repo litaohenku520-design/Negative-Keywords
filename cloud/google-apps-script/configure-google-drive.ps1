@@ -12,7 +12,7 @@ try {
     $syncToken = [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
 
     Write-Host ''
-    Write-Host 'One-time Google Drive setup'
+    Write-Host 'Google Drive report-backup setup'
     Write-Host '1. Copy this 64-character token into Apps Script Project Settings > Script Properties.'
     Write-Host '   Property name: DISCOVER_SYNC_TOKEN'
     Write-Host '   Keep this value private; do not send it in chat.'
@@ -32,10 +32,8 @@ try {
         foreach ($line in [System.IO.File]::ReadAllLines($envPath)) { $lines.Add($line) }
     }
     $settings = [ordered]@{
-        DISCOVER_CLOUD_PROVIDER = 'google-apps-script'
-        DISCOVER_CLOUD_URL = $webAppUrl.TrimEnd('/')
-        DISCOVER_CLOUD_TOKEN = $syncToken
-        DISCOVER_CLOUD_SYNC_INTERVAL = '300'
+        DISCOVER_DRIVE_BACKUP_URL = $webAppUrl.TrimEnd('/')
+        DISCOVER_DRIVE_BACKUP_TOKEN = $syncToken
     }
     foreach ($entry in $settings.GetEnumerator()) {
         $pattern = '^\s*' + [regex]::Escape($entry.Key) + '\s*='
@@ -49,8 +47,8 @@ try {
     }
     [System.IO.File]::WriteAllLines($envPath, $lines, [System.Text.UTF8Encoding]::new($false))
     Write-Host ''
-    Write-Host 'Google Drive live sync settings were saved in the ignored repository .env file.'
-    Write-Host 'Restart Discover amzn, then use the sidebar sync button for the first sync.'
+    Write-Host 'Google Drive asynchronous report-backup settings were saved in the ignored repository .env file.'
+    Write-Host 'The primary HTTP cloud server settings were left unchanged. Restart Discover amzn to start the Drive backup worker.'
 }
 finally {
     if ($rng) { $rng.Dispose() }
