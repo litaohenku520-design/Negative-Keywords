@@ -1277,7 +1277,11 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
 
     // Handle recurring task next-occurrence spawn when marked done
     if (idx >= 0 && existing.status !== 'done' && task.status === 'done' && task.recurrence && task.recurrence !== 'none') {
-      const stepDays = task.recurrence === 'daily' ? 1 : task.recurrence === 'weekly' ? 7 : task.recurrence === 'biweekly' ? 14 : 30;
+      const stepDays = task.recurrence === 'daily' ? 1
+        : task.recurrence === 'every2days' ? 2
+        : task.recurrence === 'every3days' ? 3
+        : task.recurrence === 'weekly' ? 7
+        : task.recurrence === 'biweekly' ? 14 : 30;
       const nextStart = addDays(task.startDate, stepDays);
       const nextDue = addDays(task.dueDate, stepDays);
       store.tasks.push({
