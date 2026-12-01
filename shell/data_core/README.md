@@ -18,4 +18,12 @@ Import once per file hash and sheet; a repeated import is skipped:
 
 Run from the plugin root. Requires Python 3.12 and `openpyxl` for Excel files. Campaign/portfolio/ad group rows retain their original source row identity, even if SKU and ASIN are the same. Numeric Excel IDs above 15 digits are rejected because Excel may have already rounded them; export such IDs as text.
 
-The cache is additive and stores source file hashes, sheet names, row positions and detected column mappings for audit. It should be rebuilt from preserved source reports if the schema changes. API connectors, UI wiring, inbox watching and Drive/server replication are later Phase 1 steps.
+In the inventory sales page, new report uploads now enqueue a background import into this cache. The page shows the last result and only polls while a job is pending. Existing inventory calculations continue to use their current engine.
+
+Optional folder watching (one process per store; files must be stable before import):
+
+```powershell
+& 'C:\Users\admin\AppData\Local\Programs\Python\Python312\python.exe' -m shell.data_core.inbox_watch --store UPBestKS --inbox 'D:\AMZ_Inbox\UPBestKS'
+```
+
+Add `--once` to import existing files and exit. The cache is additive and stores source file hashes, sheet names, row positions and detected column mappings for audit. It should be rebuilt from preserved source reports if the schema changes. Automatic watcher startup, cross-module dashboards, API connectors and Drive/server replication are later steps.

@@ -2,6 +2,13 @@
 
 基于 Antigravity Plugin + MCP App 架构打造的亚马逊运营集成平台。应用代码由 GitHub 管理；店铺规则、运营数据、报表与配置由远程存储按店铺隔离同步；Google Drive 用于可恢复的异步备份。
 
+## v3.0 标准化数据底座（建设中）
+
+- 库存销售分析上传报告后，会在后台单队列写入当前店铺的 `stores/<store_id>/analytics.db`；页面可查看入库状态和最新报表概览。已有报告可在页面点“导入当前报告”补录。入库不阻塞现有库存计算和 Excel 导出。
+- `shell/data_core/` 提供 Excel/CSV 表头识别、来源追踪、幂等导入、店铺隔离 SQLite，以及可选的店铺收件箱监听。具体命令和当前支持的报表类型见 [数据底座说明](shell/data_core/README.md)。
+- 分析库是可重建缓存，不写入 GitHub；当前不会自动同步到 Drive 或主云服务器。原始上传报告仍按现有云同步规则处理。概览按**最新已导入文件的报表日期**计算，不等同实时 API 数据。
+- 统一跨模块数据总线、赛狐 ERP API、Amazon Ads/SP-API 和写回功能尚未接入，不能据此认为 v3.0 已完成。
+
 ## 仓库目录结构
 - `shell/`：Discover amzn 总控容器（`mcp_server.py`、`sub_mcp_bridge.py`、`git_sync.py` 与统一侧边栏前端 `shell/ui/`）
 - `tools/`：每个工具独立目录与各自数据目录：

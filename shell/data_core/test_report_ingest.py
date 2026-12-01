@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 
 from shell.data_core.report_ingest import detect, import_report, text_id
+from shell.data_core.overview import get_overview
+from shell.data_core.inbox_watch import InboxWatcher
 
 
 class ReportIngestTests(unittest.TestCase):
@@ -20,6 +22,19 @@ class ReportIngestTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "15 digits"):
             text_id(12345678901234567)
         self.assertEqual(text_id("12345678901234567"), "12345678901234567")
+
+    def test_inbox_waits_for_stable_file_and_imports_only_once(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            inbox = root / "inbox"
+            inbox.mkdir()
+            report = inbox / "fba.csv"
+            report.write_text("sku,asin,afn-fulfillable-quantity\nSKU-A,B012345678,4\n", encoding="utf-8")
+            watcher = InboxWatcher("UPBestKS", inbox, root / "stores", min_age_seconds=0)
+            self.assertEqual(watcher.scan(), [])
+            imported = watcher.scan()
+            self.assertEqual(imported[0]["imported_rows"], 1)
+            self.assertEqual(watcher.scan(), [])
 
     def test_ad_campaigns_remain_separate_and_retries_are_idempotent(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -41,6 +56,11 @@ class ReportIngestTests(unittest.TestCase):
                 self.assertEqual(campaigns, [("组合 A", "活动 A", "组 A"), ("组合 B", "活动 B", "组 B")])
             finally:
                 db.close()
+            overview = get_overview("UPBestKS", data_root)
+            self.assertTrue(overview["available"])
+            self.assertEqual(overview["ads"]["lines"], 2)
+            self.assertEqual(overview["ads"]["spend"], 22)
+            self.assertFalse(get_overview("OTHER", data_root)["available"])
 
 
 if __name__ == "__main__":

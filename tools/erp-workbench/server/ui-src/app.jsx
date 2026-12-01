@@ -108,6 +108,9 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
   const [resultRowsLoading, setResultRowsLoading] = useState(false);
   const [loadedResultRows, setLoadedResultRows] = useState(0);
   const [resultRestored, setResultRestored] = useState(false);
+  const [canonicalStatus, setCanonicalStatus] = useState(null);
+  const [canonicalPending, setCanonicalPending] = useState(false);
+  const [canonicalOverview, setCanonicalOverview] = useState(null);
   const [skipColMatch, setSkipColMatch] = useState(false);
   const [showMatchSettings, setShowMatchSettings] = useState(false);
   const [restockMemo, setRestockMemo] = useState([]);
@@ -165,6 +168,37 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
     });
   }, [ready, resultRestored]);
 
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    callTool('inventory_sales_canonical_status', {}, { showBusy: false }).then(async (status) => {
+      if (cancelled || !status) return;
+      setCanonicalStatus(status);
+      setCanonicalPending(Boolean(status.running || status.pending?.length));
+      if (!status.running && !status.pending?.length) {
+        const overview = await callTool('inventory_sales_canonical_overview', {}, { showBusy: false });
+        if (!cancelled && overview) setCanonicalOverview(overview);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [ready, storeId]);
+
+  useEffect(() => {
+    if (!ready || !canonicalPending) return;
+    const timer = window.setTimeout(async () => {
+      const status = await callTool('inventory_sales_canonical_status', {}, { showBusy: false });
+      if (status) {
+        setCanonicalStatus(status);
+        setCanonicalPending(Boolean(status.running || status.pending?.length));
+        if (!status.running && !status.pending?.length) {
+          const overview = await callTool('inventory_sales_canonical_overview', {}, { showBusy: false });
+          if (overview) setCanonicalOverview(overview);
+        }
+      }
+    }, 10000);
+    return () => window.clearTimeout(timer);
+  }, [ready, canonicalPending, canonicalStatus]);
+
   const handleUploadSlot = (setter, source) => async (file) => {
     if (!file?.size) {
       message.error('所选文件为空');
@@ -201,6 +235,7 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
 
       res = await callTool('inventory_sales_upload_finish', { uploadId }, { showBusy: false });
       if (!res?.path) throw new Error('服务端未返回已保存的文件');
+      if (res.canonicalImport?.queued) setCanonicalPending(true);
       uploadId = '';
       message.success({ key: uploadMessageKey, content: `已上传 ${file.name}`, duration: 2 });
     } catch (cause) {
@@ -251,6 +286,19 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
     if (preview) {
       setSourcePreviews((current) => ({ ...current, [source]: preview }));
       setHeaderPreview({ ...preview, source });
+    }
+  };
+
+  const rebuildCanonical = async () => {
+    const filePaths = [salesPath, fbaPath, restockPath, adYesterdayPath, ad30dPath, shipmentPath].filter(Boolean);
+    if (!filePaths.length) {
+      message.info('请先上传或恢复已分析的报告');
+      return;
+    }
+    const response = await callTool('inventory_sales_canonical_rebuild', { filePaths }, { showBusy: false });
+    if (response?.queued) {
+      setCanonicalPending(true);
+      message.success(`已将 ${response.queued} 份报告排入后台分析库`);
     }
   };
 
@@ -630,12 +678,42 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
         <Title level={4} style={{ margin: '0 0 6px' }}><Space><TableOutlined />库存销售分析<Tag color="blue">MSKU匹配</Tag>{storeId && <Tag color="orange">当前店铺：{storeId}</Tag>}</Space></Title>
         <Text type="secondary">导入赛狐库存销售、FBA 库存、广告商品报告、FBA 货件和补货建议表，按 SKU 关联动态销量与采购在途。</Text>
       </div>
+      <Card size="small" title="标准化数据概览（按最新已导入报表）" extra={<Space><Button size="small" onClick={rebuildCanonical}>导入当前报告</Button><Button size="small" onClick={async () => { const overview = await callTool('inventory_sales_canonical_overview', {}, { showBusy: false }); if (overview) setCanonicalOverview(overview); }}>刷新概览</Button></Space>}>
+        {canonicalOverview?.available ? <>
+          <Row gutter={[10, 10]}>
+            {[
+              ['近 7 天销量', canonicalOverview.sales?.units7d, canonicalOverview.sales?.lastDate ? `截至 ${canonicalOverview.sales.lastDate}` : '缺少销量报表'],
+              ['近 30 天销量', canonicalOverview.sales?.units30d, canonicalOverview.sales?.lastDate ? `截至 ${canonicalOverview.sales.lastDate}` : '缺少销量报表'],
+              ['广告花费', canonicalOverview.ads?.spend, canonicalOverview.ads?.lastDate ? `截至 ${canonicalOverview.ads.lastDate}` : '缺少广告报表'],
+              ['广告 ACoS', canonicalOverview.ads?.acos == null ? null : `${(canonicalOverview.ads.acos * 100).toFixed(1)}%`, '最新广告报表'],
+              ['FBA 零可售行', canonicalOverview.inventory?.zeroAvailable, '最新 FBA 快照'],
+              ['采购在途', canonicalOverview.restock?.procurementInTransit, '最新补货建议'],
+              ['货件数', canonicalOverview.shipments?.shipments, '最新货件报表'],
+            ].map(([label, value, hint]) => <Col xs={12} md={6} xl={3} key={label}><Card size="small"><Statistic title={label} value={value == null ? '—' : value} /><Text type="secondary" style={{ fontSize: 11 }}>{hint}</Text></Card></Col>)}
+          </Row>
+          <Text type="secondary" style={{ display: 'block', marginTop: 8 }}>数据来自当前店铺已导入的最新文件；报表日期与导入时间可能不同，未连接实时 API。</Text>
+        </> : <Text type="secondary">当前店铺尚无分析库数据。上传报告后会在后台自动建立，也可将当前已上传报告导入。</Text>}
+      </Card>
       <Card size="small" title={<Space><InboxOutlined /><span>数据导入</span></Space>} style={{ marginBottom: 4 }} extra={<Space wrap size={8}>
         <Space size={5}><Text type="secondary" style={{ fontSize: 12 }}>跳过列匹配</Text><Switch size="small" checked={skipColMatch} onChange={setSkipColMatch} /></Space>
         <Button size="small" icon={<SettingOutlined />} onClick={() => setShowMatchSettings(true)}>匹配设置</Button>
         <Button size="small" danger icon={<DeleteOutlined />} onClick={() => Modal.confirm({ title: '清除库存销售数据？', content: '这会删除此插件保存的上传报告、分析结果和导出文件。', okText: '清除', cancelText: '取消', okButtonProps: { danger: true }, onOk: handleClear })}>清除数据</Button>
       </Space>}>
         <Alert type="info" showIcon style={{ marginBottom: 12 }} message="补货建议表按 SKU 匹配；匹配成功后，日均销量使用表内「日均销量（动态）」，并补充采购在途及昨日、3/7/14/30/60/90 天销量。重复 SKU 会优先按 ASIN 区分；仍无法区分的记录不会套用补货数据。" />
+        {canonicalStatus && (canonicalStatus.running || canonicalStatus.pending?.length || canonicalStatus.last) && <Alert
+          style={{ marginBottom: 12 }} showIcon
+          type={canonicalStatus.running || canonicalStatus.pending?.length ? 'info' : canonicalStatus.last?.state === 'failed' ? 'error' : canonicalStatus.last?.state === 'unsupported' ? 'warning' : 'success'}
+          message={canonicalStatus.running || canonicalStatus.pending?.length
+            ? `标准化分析库后台导入中：${canonicalStatus.running?.fileName || canonicalStatus.pending?.[0]?.fileName}`
+            : canonicalStatus.last?.state === 'failed'
+              ? `标准化分析库导入失败：${canonicalStatus.last.fileName}`
+              : canonicalStatus.last?.state === 'unsupported'
+                ? `标准化分析库未识别此报表：${canonicalStatus.last.fileName}`
+                : canonicalStatus.last?.state === 'unchanged'
+                  ? `标准化分析库已有该文件：${canonicalStatus.last.fileName}`
+              : `标准化分析库已更新：${canonicalStatus.last?.fileName} · 新增 ${canonicalStatus.last?.importedRows || 0} 行`}
+          description={canonicalStatus.last?.state === 'failed' ? canonicalStatus.last.error : null}
+        />}
         <Row gutter={[12, 12]}>
           {renderSource('suanduck', '① 赛狐 ERP 库存表（C列=MSKU）', salesPath, setSalesPath, '.xlsx,.xlsm,.csv', '含销量 / 销售额 / 订单量三个 Sheet；重新上传覆盖旧文件。', true)}
           {renderSource('fba', '② 亚马逊 FBA 库存（验证用）', fbaPath, setFbaPath, '.csv,.txt,.xlsx,.xlsm', '核对赛狐 FBA 可售、总库存与在途数量。')}

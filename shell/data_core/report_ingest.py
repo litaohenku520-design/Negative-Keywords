@@ -234,7 +234,7 @@ def import_report(file: Path, store_id: str, db_root: Path, preview: bool = Fals
     if not preview:
         db_path = db_root / store_id / "analytics.db"
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        db = sqlite3.connect(db_path)
+        db = sqlite3.connect(db_path, timeout=30)
         db.executescript(DDL)
         output["database"] = str(db_path)
     try:
@@ -259,9 +259,13 @@ def import_report(file: Path, store_id: str, db_root: Path, preview: bool = Fals
                     result["status"] = "already_imported"
                     output["sheets"].append(result)
                     continue
-                cur = db.execute("INSERT INTO source_files(sha256,sheet,report_type,filename,header_row,mapping_json) VALUES(?,?,?,?,?,?)",
+                cur = db.execute("INSERT OR IGNORE INTO source_files(sha256,sheet,report_type,filename,header_row,mapping_json) VALUES(?,?,?,?,?,?)",
                                  (digest, sheet, info["kind"], file.name, info["header_row"],
                                   json.dumps({"columns": info["columns"], "date_columns": info["date_columns"]}, ensure_ascii=False)))
+                if cur.rowcount == 0:
+                    result["status"] = "already_imported"
+                    output["sheets"].append(result)
+                    continue
                 source_id = cur.lastrowid
                 cols = info["columns"]
                 def get(row: list[Any], key: str) -> Any:

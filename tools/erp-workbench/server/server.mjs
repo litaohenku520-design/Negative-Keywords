@@ -25,6 +25,7 @@ import {
   loadInventorySalesResult,
   previewInventoryFileHeaders,
 } from './engines/inventory-sales-engine.mjs';
+import { getCanonicalOverview, getCanonicalStatus, queueCanonicalImport } from './engines/canonical-bridge.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -166,7 +167,7 @@ async function finishUploadSession(uploadId) {
   fs.renameSync(session.partialPath, filePath);
   uploadSessions.delete(id);
   const preview = await previewInventoryFileHeaders(filePath, session.source, 0);
-  return { path: filePath, ...preview };
+  return { path: filePath, ...preview, canonicalImport: queueCanonicalImport(filePath) };
 }
 
 function abortUploadSession(uploadId) {
@@ -275,6 +276,30 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
           sheet: { type: ['number', 'string'] },
           source: { type: 'string' },
         },
+      },
+      _meta: { ui: { visibility: ['app'] } },
+    },
+    {
+      name: 'inventory_sales_canonical_status',
+      title: '标准化报表导入状态',
+      description: '查看当前店铺报表异步写入分析库的队列、完成行数和失败原因。',
+      inputSchema: { type: 'object', properties: {} },
+      _meta: { ui: { visibility: ['app'] } },
+    },
+    {
+      name: 'inventory_sales_canonical_overview',
+      title: '标准化分析库概览',
+      description: '查询当前店铺最新导入报表的销售、广告、库存和货件概览及来源日期。',
+      inputSchema: { type: 'object', properties: {} },
+      _meta: { ui: { visibility: ['app'] } },
+    },
+    {
+      name: 'inventory_sales_canonical_rebuild',
+      title: '将已上传报表写入分析库',
+      description: '将当前店铺已上传并选中的报告排入标准化分析库；已有同内容文件会自动跳过。',
+      inputSchema: {
+        type: 'object', required: ['filePaths'],
+        properties: { filePaths: { type: 'array', items: { type: 'string' }, maxItems: 20 } },
       },
       _meta: { ui: { visibility: ['app'] } },
     },
@@ -396,7 +421,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const preview = await previewInventoryFileHeaders(filePath, args.source || '', 0);
       return {
         content: [{ type: 'text', text: `已上传 ${preview.fileName}，共 ${preview.rowCount} 行。` }],
-        structuredContent: { path: filePath, ...preview },
+        structuredContent: { path: filePath, ...preview, canonicalImport: queueCanonicalImport(filePath) },
       };
     }
 
@@ -439,6 +464,22 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         content: [{ type: 'text', text: `已读取 ${preview.fileName} 表头，共 ${preview.headers.length} 列。` }],
         structuredContent: preview,
       };
+    }
+
+    if (name === 'inventory_sales_canonical_status') {
+      return { content: [{ type: 'text', text: '已读取标准化导入状态。' }], structuredContent: getCanonicalStatus() };
+    }
+
+    if (name === 'inventory_sales_canonical_overview') {
+      const overview = await getCanonicalOverview();
+      return { content: [{ type: 'text', text: overview.available ? '已读取分析库概览。' : '当前店铺尚无标准化分析库。' }], structuredContent: overview };
+    }
+
+    if (name === 'inventory_sales_canonical_rebuild') {
+      const paths = [...new Set(Array.isArray(args.filePaths) ? args.filePaths.slice(0, 20) : [])];
+      const jobs = paths.map(filePath => queueCanonicalImport(filePath));
+      return { content: [{ type: 'text', text: `已将 ${jobs.filter(job => job.queued).length} 份报告排入分析库。` }],
+        structuredContent: { queued: jobs.filter(job => job.queued).length, jobs } };
     }
 
     if (name === 'inventory_sales_analyze') {
