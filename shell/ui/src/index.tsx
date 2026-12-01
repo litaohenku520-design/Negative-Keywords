@@ -5787,4 +5787,4 @@ const NegKeywordTool: React.FC = () => {
     </div>
   );};
 
-export default NegKeywordTool;
+export default React.memo(NegKeywordTool);

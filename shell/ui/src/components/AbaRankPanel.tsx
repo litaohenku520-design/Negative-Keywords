@@ -126,7 +126,7 @@ interface AbaRulesState {
   samsungOnlyShort: string[];
 }
 
-export default function AbaRankPanel() {
+function AbaRankPanel() {
   const [state, setState] = useState<AbaRankState | null>(null);
   const [rules, setRules] = useState<AbaRulesState | null>(null);
   const [loading, setLoading] = useState(false);
@@ -896,3 +896,5 @@ export default function AbaRankPanel() {
     </div>
   );
 }
+
+export default React.memo(AbaRankPanel);

@@ -591,4 +591,4 @@ export const DaypartingV33Panel: React.FC = () => {
   );
 };
 
-export default DaypartingV33Panel;
+export default React.memo(DaypartingV33Panel);

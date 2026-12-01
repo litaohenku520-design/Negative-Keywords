@@ -3123,4 +3123,4 @@ const RoasMerge: React.FC = () => {
     </div>
   );};
 
-export default RoasMerge;
+export default React.memo(RoasMerge);

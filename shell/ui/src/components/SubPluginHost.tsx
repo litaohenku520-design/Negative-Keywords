@@ -14,7 +14,7 @@ interface SubPluginHostProps {
   active: boolean;
 }
 
-export default function SubPluginHost({ pluginId, storeId, title, mcpApp, isDark, active }: SubPluginHostProps) {
+function SubPluginHost({ pluginId, storeId, title, mcpApp, isDark, active }: SubPluginHostProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const lastOpenedKeyRef = useRef('');
   const [loading, setLoading] = useState(true);
@@ -240,3 +240,5 @@ export default function SubPluginHost({ pluginId, storeId, title, mcpApp, isDark
     </div>
   );
 }
+
+export default React.memo(SubPluginHost);
