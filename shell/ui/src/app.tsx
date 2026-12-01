@@ -160,6 +160,8 @@ function RootApp() {
     storeId: string;
   }>>({});
   const activeStoreIdRef = useRef(activeStoreId);
+  const publishedStoreSignatureRef = useRef('');
+  const storeRefreshInFlightRef = useRef(false);
   const aiRequestIdRef = useRef(0);
   activeStoreIdRef.current = activeStoreId;
 
@@ -225,25 +227,32 @@ function RootApp() {
   useEffect(() => {
     if (!ready || !window.__MCP_API_FETCH__) return;
     let mounted = true;
+    let inFlight = false;
     const refresh = async () => {
+      if (inFlight || document.hidden) return;
+      inFlight = true;
       try {
         const status = await window.__MCP_API_FETCH__!('/api/cloud-sync/status');
-        if (mounted) setCloudSync(status || null);
+        if (mounted) setCloudSync((previous) =>
+          JSON.stringify(previous) === JSON.stringify(status || null) ? previous : (status || null));
       } catch {
         if (mounted) setCloudSync((previous) => previous ? { ...previous, connected: false } : null);
+      } finally {
+        inFlight = false;
       }
     };
     void refresh();
-    const timer = window.setInterval(() => { void refresh(); }, 10000);
+    const timer = window.setInterval(() => { void refresh(); }, 30000);
     return () => { mounted = false; window.clearInterval(timer); };
   }, [ready]);
 
   const loadGlobalStores = useCallback(async () => {
-    if (!window.__MCP_API_FETCH__) return;
+    if (!window.__MCP_API_FETCH__ || storeRefreshInFlightRef.current) return;
+    storeRefreshInFlightRef.current = true;
     try {
       const st = await window.__MCP_API_FETCH__('/api/stores');
       if (Array.isArray(st?.stores)) {
-        setStores(st.stores);
+        setStores((previous) => JSON.stringify(previous) === JSON.stringify(st.stores) ? previous : st.stores);
         const sid = st.active_store_id || st.stores[0]?.id || 'default';
         if (sid !== activeStoreIdRef.current) {
           activeStoreIdRef.current = sid;
@@ -255,16 +264,24 @@ function RootApp() {
           setAiLoading(false);
           setStoreVersion((v) => v + 1);
         }
-        setGlobalStoreState({ activeStoreId: sid, stores: st.stores });
+        const signature = JSON.stringify([sid, st.stores]);
+        if (signature !== publishedStoreSignatureRef.current) {
+          publishedStoreSignatureRef.current = signature;
+          setGlobalStoreState({ activeStoreId: sid, stores: st.stores });
+        }
       }
     } catch {
       // ignore
+    } finally {
+      storeRefreshInFlightRef.current = false;
     }
   }, []);
 
   useEffect(() => {
     if (!ready) return;
-    const timer = window.setInterval(() => { void loadGlobalStores(); }, 20000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void loadGlobalStores();
+    }, 30000);
     return () => window.clearInterval(timer);
   }, [ready, loadGlobalStores]);
 

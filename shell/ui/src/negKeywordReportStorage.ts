@@ -101,6 +101,7 @@ type ApiFetch = (path: string, options?: RequestInit & { timeoutMs?: number }) =
 
 const pendingUploads = new Map<string, { report: PersistedKeywordReport<any>; apiFetch: ApiFetch }>();
 let uploadRunner: Promise<void> | null = null;
+let uploadTimer: number | null = null;
 
 export async function uploadKeywordReport<T>(report: PersistedKeywordReport<T>, apiFetch: ApiFetch): Promise<void> {
   const bytes = await gzipReport(report);
@@ -143,20 +144,22 @@ export async function uploadKeywordReport<T>(report: PersistedKeywordReport<T>, 
 
 export function queueKeywordReportUpload<T>(report: PersistedKeywordReport<T>, apiFetch: ApiFetch): void {
   pendingUploads.set(report.scope, { report, apiFetch });
-  if (uploadRunner) return;
-  uploadRunner = (async () => {
-    while (pendingUploads.size > 0) {
-      const [scope, item] = pendingUploads.entries().next().value as [string, { report: PersistedKeywordReport<any>; apiFetch: ApiFetch }];
-      pendingUploads.delete(scope);
-      try {
-        await uploadKeywordReport(item.report, item.apiFetch);
-      } catch (error) {
-        console.warn('[否词工具] 报告已本地保存，后台服务器同步失败:', error);
+  if (uploadTimer !== null) window.clearTimeout(uploadTimer);
+  uploadTimer = window.setTimeout(() => {
+    uploadTimer = null;
+    if (uploadRunner) return;
+    uploadRunner = (async () => {
+      while (pendingUploads.size > 0) {
+        const [scope, item] = pendingUploads.entries().next().value as [string, { report: PersistedKeywordReport<any>; apiFetch: ApiFetch }];
+        pendingUploads.delete(scope);
+        try {
+          await uploadKeywordReport(item.report, item.apiFetch);
+        } catch (error) {
+          console.warn('[否词工具] 报告已本地保存，后台服务器同步失败:', error);
+        }
       }
-    }
-  })().finally(() => {
-    uploadRunner = null;
-  });
+    })().finally(() => { uploadRunner = null; });
+  }, 2000);
 }
 
 export async function downloadKeywordReport<T>(

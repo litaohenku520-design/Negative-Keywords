@@ -2179,7 +2179,7 @@ const NegKeywordTool: React.FC = () => {
       void saveKeywordReport(snapshot)
         .then(() => queueKeywordReportUpload(snapshot, apiFetch))
         .catch((error) => console.warn('[否词工具] 报告本地自动保存失败，暂未排入服务器同步:', error));
-    }, 450);
+    }, 1500);
     return () => window.clearTimeout(timer);
   }, [data, processing, reportMarketplace, reportMeta, reportScope, reportStoreId]);
 

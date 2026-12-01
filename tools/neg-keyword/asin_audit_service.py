@@ -636,31 +636,36 @@ def _check_model_match(text: str, target: str, target_norm: str) -> Tuple[str, b
 
         if not s_in_text:
             if s_other_gen:
-                other_str = f"S{s_other_gen[0][1]} {(s_other_gen[0][2] or '').lower()}".strip()
+                # findall() returns the generation and optional variant as a
+                # two-item tuple. Keep the generation in group 1 and guard the
+                # optional variant in group 2.
+                other_str = f"S{s_other_gen[0][0]} {(s_other_gen[0][1] or '').lower()}".strip()
                 return (other_str, False, False)
             return (extracted, False, False)
 
         if not target_variant:
             for item in s_in_text:
-                var = (item[1] or "").upper()
+                # This regex has one capture group, so findall() returns a
+                # string (or an empty string), not a tuple.
+                var = (item or "").upper()
                 if var in ("PLUS", "+", "ULTRA", "FE"):
                     return (f"S{gen} {var.lower()}", False, False)
             return (f"S{gen}", True, False)
         elif target_variant == "ULTRA":
             for item in s_in_text:
-                var = (item[1] or "").upper()
+                var = (item or "").upper()
                 if var == "ULTRA":
                     return (f"S{gen} ultra", True, False)
             return (f"S{gen}", False, False)
         elif target_variant == "PLUS":
             for item in s_in_text:
-                var = (item[1] or "").upper()
+                var = (item or "").upper()
                 if var in ("PLUS", "+"):
                     return (f"S{gen} plus", True, False)
             return (f"S{gen}", False, False)
         elif target_variant == "FE":
             for item in s_in_text:
-                var = (item[1] or "").upper()
+                var = (item or "").upper()
                 if var == "FE":
                     return (f"S{gen} fe", True, False)
             return (f"S{gen}", False, False)
@@ -768,7 +773,19 @@ def audit_records_full(
                     target_model = m.group(1)
 
         info = asin_info_map.get(norm_asin)
-        res = judge_single_asin(norm_asin or raw_asin, target_model, info, country=country)
+        try:
+            res = judge_single_asin(norm_asin or raw_asin, target_model, info, country=country)
+        except Exception as exc:
+            # A malformed listing must not discard the other rows in a batch.
+            # Uncertain records stay review-only; never auto-negative them.
+            print(f"[asin_audit_service] Row {idx} judgment failed: {exc}")
+            res = {
+                "decision": "待复核",
+                "title": str((info or {}).get("title") or "未获取到有效商品信息"),
+                "reason": "机型判定未完成，请人工复核；暂不自动否定。",
+                "verifySource": str((info or {}).get("amazonUrl") or ""),
+                "verifyDate": datetime.now().strftime("%Y-%m-%d"),
+            }
 
         # 匹配 Campaign ID 与 Ad Group ID
         camp_lower = camp_name.lower()
