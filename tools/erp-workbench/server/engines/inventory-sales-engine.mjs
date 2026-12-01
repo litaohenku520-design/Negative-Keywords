@@ -43,7 +43,7 @@ const SUANDUCK_FIELDS = {
   fbaDaysSource: [/^fba可售天数$/], fbaAvailable: [/^fba可售$/, /afn.fulfillable.quantity$/],
   fbaUnsellable: [/^不可售$/, /^fba不可售$/, /afn.unsellable.quantity$/],
   fbaReserved: [/^fba预留数$/, /^fba预留$/, /afn.reserved.quantity$/],
-  reservedTransit: [/^预留转运$/], reservedProcessing: [/^预留处理中$/], inboundReceiving: [/^入库正在接收$/],
+  reservedTransit: [/^预留转运$/, /^转运途中$/, /^预留.?转运$/, /^转运中$/], reservedProcessing: [/^预留处理中$/], inboundReceiving: [/^入库正在接收$/],
   reservedOrder: [/^预留订单$/], inboundProcessing: [/^入库处理中$/], inboundShipped: [/^入库已发货$/],
   fbaInTransit: [/^fba在途$/], investigating: [/^调查中$/], fbaTotal: [/^fba总库存$/, /afn.total.quantity$/],
   avgDailySales: [/^均值$/, /^日均销量$/, /daily.sales/], subtotal: [/^小计$/, /^销量小计$/], monthSales: [/^month.sales$/],
@@ -526,6 +526,7 @@ function chooseSalesRows(source, dataDays, keyName) {
       totalRevenue,
       avgDailySales,
       fbaAvailable: numberValue(order.fbaAvailable || qty.fbaAvailable),
+      reservedTransit: numberValue(order.reservedTransit || qty.reservedTransit),
       fbaTotal: numberValue(order.fbaTotal || qty.fbaTotal),
       fbaInTransit: numberValue(order.fbaInTransit || qty.fbaInTransit),
       matchValue: normalizeMatch(qty[keyName] || qty.asin || qty.msku || qty.sku),
@@ -567,12 +568,14 @@ function buildRecord(sales, fba, adRows, shipmentRows, dataDays, restockMatch) {
   const totalSales = numberValue(sales?.totalSales);
   const totalRevenue = numberValue(sales?.totalRevenue);
   const fbaAvailable = sales ? numberValue(sales.fbaAvailable) : numberValue(fba?.afnFulfillable);
+  const reservedTransit = numberValue(sales?.reservedTransit);
+  const fbaSellableWithTransit = fbaAvailable + reservedTransit;
   const fbaTotal = sales ? numberValue(sales.fbaTotal) : numberValue(fba?.afnTotal);
   const erpAvgDailySales = totalSales > 0 ? totalSales / dataDays : numberValue(sales?.avgDailySales);
   const avgDailySales = restockMatch?.record?.dynamicDailySales == null
     ? erpAvgDailySales
     : numberValue(restockMatch.record.dynamicDailySales);
-  const fbaDays = avgDailySales > 0 ? Math.round(fbaAvailable / avgDailySales) : 0;
+  const fbaDays = avgDailySales > 0 ? Math.round(fbaSellableWithTransit / avgDailySales) : 0;
   const fbaVerified = Boolean(sales && fba && numberValue(fba.afnTotal) === fbaTotal && numberValue(fba.afnFulfillable) === fbaAvailable);
   const shipments = Array.isArray(shipmentRows) ? [...shipmentRows].sort(compareShipmentsByEarliest) : [];
   const firstShipment = shipments[0] || null;
