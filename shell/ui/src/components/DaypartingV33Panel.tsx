@@ -32,10 +32,10 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     hoursLabel: '03:00–14:59 (12h)',
     hours: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
     t3Base: 1.13,
-    t6Base: 0.92,
+    t6Base: 1.13,
     color: '#15803d',
     bgColor: '#dcfce7',
-    note: 'v34 提档 +0.05（11/27 实测 ROAS 2.05 / CPC $0.88）；第6档新品收紧至 0.92',
+    note: 'v35：03–14点基准 1.13；第6档新品已对齐 1.8–1.6 第3档 (1.13)',
   },
   {
     key: 'afternoon',
@@ -43,10 +43,10 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     hoursLabel: '15:00–17:59 (3h)',
     hours: [15, 16, 17],
     t3Base: 1.02,
-    t6Base: 0.88,
+    t6Base: 1.02,
     color: '#0284c7',
     bgColor: '#e0f2fe',
-    note: '锁死 1.02（第6档收紧 0.88），守住 17:00 曝光峰并严防 CPC 虚高',
+    note: '锁死 1.02（第6档新品对齐 1.02），守住 17:00 曝光峰并严防 CPC 虚高',
   },
   {
     key: 'evening',
@@ -54,10 +54,10 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     hoursLabel: '18:00–20:59 (3h)',
     hours: [18, 19, 20],
     t3Base: 0.90,
-    t6Base: 0.78,
+    t6Base: 0.90,
     color: '#b45309',
     bgColor: '#fef3c7',
-    note: '锁死 0.90（第6档收紧 0.78），兼顾 20:00 承接与防 18–19 点虚耗',
+    note: '锁死 0.90（第6档新品对齐 0.90），兼顾 20:00 承接与防 18–19 点虚耗',
   },
   {
     key: 'night',
@@ -65,10 +65,10 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     hoursLabel: '21:00–02:59 (6h)',
     hours: [21, 22, 23, 0, 1, 2],
     t3Base: 0.75,
-    t6Base: 0.68,
+    t6Base: 0.75,
     color: '#475569',
     bgColor: '#e2e8f0',
-    note: '跨 00:00 预算重置点零跳变，第6档收紧 0.68（周日 0.65）保底不失温',
+    note: '跨 00:00 预算重置点零跳变，第6档新品对齐 0.75（周日 0.71）保底不失温',
   },
 ];
 
@@ -78,7 +78,7 @@ const V33_TIERS = [
   { idx: 3, name: '第3档｜基准组 (1.60–1.80)', prop: 1.000, tagColor: 'blue' },
   { idx: 4, name: '第4档｜轻控费 (1.40–1.60)', prop: 0.972, tagColor: 'orange' },
   { idx: 5, name: '第5档｜重控费 (ROAS < 1.40)', prop: 0.910, tagColor: 'red' },
-  { idx: 6, name: '第6档｜新品观察 (<20clk 或 <3单)', prop: 1.000, tagColor: 'purple' },
+  { idx: 6, name: '第6档｜新品观察 (已对齐 1.8–1.6 第3档)', prop: 1.000, tagColor: 'purple' },
 ];
 
 const DISCOUNT_OPTIONS = [
@@ -389,8 +389,8 @@ export const DaypartingV33Panel: React.FC = () => {
       <Alert
         type="info"
         showIcon
-        message="v34 黑五实测优化版分时调价系统（03–14 白昼提档 1.13 + 第6档新品收紧）"
-        description="基于 11/27 黑五首日 ROAS 2.06 / CPC $0.88 实测：① 03–14 白昼主力从 1.08 提至 1.13（+0.05）；② 第6档新品组整体收紧至 0.92 / 0.88 / 0.78 / 0.68 止血；③ 15–17(1.02)、18–20(0.90)、21–02(0.75) 锁死不动，周日统一 ×0.95。"
+        message="v35 分时调价系统（03–14 白昼提档 1.13 + 第6档新品对齐 1.8–1.6 基准档）"
+        description="① 第6档新品广告组已全量对齐第3档（1.8–1.6 基准对照组：03–14点 1.13 / 15–17点 1.02 / 18–20点 0.90 / 21–02点 0.75）；② 其余 1–5 档采用比例系数 (×1.055 / ×1.028 / ×1.00 / ×0.972 / ×0.91)，周日统一 ×0.95，周一至周六同频。"
       />
 
       <Row gutter={[12, 12]}>
