@@ -1,0 +1,21 @@
+# Canonical report ingest (Phase 1 slice)
+
+This module reads Excel and CSV reports into a **separate analytical cache** at `stores/<store_id>/analytics.db`. The directory is ignored by Git. It does not replace the existing inventory/advertising engines, run automatically, or sync the database to Drive or the VM.
+
+Supported signatures: Saihu `销量` date columns, Amazon advertised products, Amazon FBA inventory, Saihu restock advice, FBA shipments, and search term reports that contain campaign plus search term columns. Unsupported sheets are reported and skipped. Sales amount and order count sheets are deliberately skipped until their measures are modeled separately.
+
+Preview header recognition without writing data:
+
+```powershell
+& 'C:\Users\admin\AppData\Local\Programs\Python\Python312\python.exe' -m shell.data_core.report_ingest --store UPBestKS --preview 'C:\path\to\report.xlsx'
+```
+
+Import once per file hash and sheet; a repeated import is skipped:
+
+```powershell
+& 'C:\Users\admin\AppData\Local\Programs\Python\Python312\python.exe' -m shell.data_core.report_ingest --store UPBestKS 'C:\path\to\report.xlsx'
+```
+
+Run from the plugin root. Requires Python 3.12 and `openpyxl` for Excel files. Campaign/portfolio/ad group rows retain their original source row identity, even if SKU and ASIN are the same. Numeric Excel IDs above 15 digits are rejected because Excel may have already rounded them; export such IDs as text.
+
+The cache is additive and stores source file hashes, sheet names, row positions and detected column mappings for audit. It should be rebuilt from preserved source reports if the schema changes. API connectors, UI wiring, inbox watching and Drive/server replication are later Phase 1 steps.

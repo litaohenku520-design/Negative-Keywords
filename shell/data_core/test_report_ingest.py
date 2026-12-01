@@ -1,0 +1,47 @@
+"""Focused regressions for report detection, IDs and store isolated imports."""
+
+import csv
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from shell.data_core.report_ingest import detect, import_report, text_id
+
+
+class ReportIngestTests(unittest.TestCase):
+    def test_sales_sheet_measure_is_not_mislabeled_inventory(self):
+        header = [["MSKU", "ASIN", "SKU", "FBA可售", "2026-11-25"]]
+        self.assertEqual(detect(header, "销量")["kind"], "sales_daily")
+        self.assertIsNone(detect(header, "销售额")["kind"])
+        self.assertIsNone(detect(header, "订单量")["kind"])
+
+    def test_long_numeric_id_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "15 digits"):
+            text_id(12345678901234567)
+        self.assertEqual(text_id("12345678901234567"), "12345678901234567")
+
+    def test_ad_campaigns_remain_separate_and_retries_are_idempotent(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            report = root / "ads.csv"
+            with report.open("w", newline="", encoding="utf-8-sig") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(["开始日期", "广告组合名称", "广告活动名称", "广告组名称", "广告SKU", "广告ASIN", "展示量", "花费"])
+                writer.writerow(["2026-11-30", "组合 A", "活动 A", "组 A", "SKU-1", "B012345678", 100, 12])
+                writer.writerow(["2026-11-30", "组合 B", "活动 B", "组 B", "SKU-1", "B012345678", 90, 10])
+            data_root = root / "stores"
+            first = import_report(report, "UPBestKS", data_root)
+            self.assertEqual(first["imported_rows"], 2)
+            self.assertEqual(import_report(report, "UPBestKS", data_root)["imported_rows"], 0)
+            self.assertEqual(import_report(report, "SUANDUCK", data_root)["imported_rows"], 2)
+            db = sqlite3.connect(data_root / "UPBestKS" / "analytics.db")
+            try:
+                campaigns = db.execute("SELECT portfolio,campaign,ad_group FROM fact_ad_products ORDER BY source_row").fetchall()
+                self.assertEqual(campaigns, [("组合 A", "活动 A", "组 A"), ("组合 B", "活动 B", "组 B")])
+            finally:
+                db.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

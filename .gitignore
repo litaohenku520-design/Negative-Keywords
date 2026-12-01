@@ -4,6 +4,7 @@
 tools/neg-keyword/backups/
 tools/neg-keyword/logs/
 *.db
+/stores/
 *.log
 .env
 .env.*
