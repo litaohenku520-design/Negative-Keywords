@@ -24,6 +24,19 @@ function compareShipmentsByEarliest(a, b) {
   return (a?.eta || '9999-99-99').localeCompare(b?.eta || '9999-99-99');
 }
 
+function formatSellableUntilDate(fbaDays, avgDailySales, baseDate = new Date()) {
+  if (numberValue(avgDailySales) <= 0) return '';
+  const days = Math.max(0, Math.round(numberValue(fbaDays)));
+  const target = new Date(baseDate.getTime());
+  target.setHours(0, 0, 0, 0);
+  target.setDate(target.getDate() + days);
+  const month = target.getMonth() + 1;
+  const day = target.getDate();
+  return target.getFullYear() !== baseDate.getFullYear()
+    ? `${target.getFullYear()}年${month}月${day}日`
+    : `${month}月${day}日`;
+}
+
 const SUANDUCK_FIELDS = {
   asin: [/^asin$/], parentAsin: [/^父asin$/, /^parentasin$/], msku: [/^msku$/], sku: [/^sku$/],
   productName: [/^品名$/, /^product.?name$/, /^title$/], site: [/^站点$/, /^site$/], shop: [/^店铺$/, /^shop$/],
@@ -583,6 +596,7 @@ function buildRecord(sales, fba, adRows, shipmentRows, dataDays, restockMatch) {
     productName: sales?.productName || fba?.productName || '',
     site: sales?.site || '', shop: sales?.shop || '',
     fbaAvailable, fbaTotal, fbaDays,
+    sellableUntilDate: formatSellableUntilDate(fbaDays, avgDailySales, today),
     procurementInTransit: restockMatch?.record?.procurementInTransit ?? null,
     yesterdaySales: restockMatch?.record?.yesterdaySales ?? null,
     sales3d: restockMatch?.record?.sales3d ?? null,
@@ -813,7 +827,7 @@ function writeInventoryWorkbook(result) {
 
   const sheet = wb.addWorksheet('库存销售明细');
   const periodSalesHeaders = ['昨日销量', '3天销量', '7天销量', '14天销量', '30天销量', '60天销量', '90天销量'];
-  const headers = ['ASIN', 'MSKU', 'SKU', '品名', '广告组合/Portfolio', '广告活动/Campaign', '广告组/Ad Group', 'FBA可售（产品级）', 'FBA总库存（产品级）', 'FBA在途（产品级）', '采购在途（产品级）', '日均销量（产品级）', ...periodSalesHeaders, 'ERP总销量（产品级）', '该活动广告销量', '自然销量估算（产品级）', 'ERP总销售额（产品级）', '该活动广告销售额', '该活动广告花费', '该活动ACOS%', '该活动ROAS', '该活动展示量', '该活动点击量', '该活动CTR%', '可售天数（产品级）', '货件名称', '货运方式', '最先发货时间', '预计到货', '到货前断货天数', 'FBA核对', '库存差异', '预警状态'];
+  const headers = ['ASIN', 'MSKU', 'SKU', '品名', '广告组合/Portfolio', '广告活动/Campaign', '广告组/Ad Group', 'FBA可售（产品级）', 'FBA总库存（产品级）', 'FBA在途（产品级）', '采购在途（产品级）', '日均销量（产品级）', ...periodSalesHeaders, 'ERP总销量（产品级）', '该活动广告销量', '自然销量估算（产品级）', 'ERP总销售额（产品级）', '该活动广告销售额', '该活动广告花费', '该活动ACOS%', '该活动ROAS', '该活动展示量', '该活动点击量', '该活动CTR%', '可售天数（产品级）', '预计可售至', '货件名称', '货运方式', '最先发货时间', '预计到货', '到货前断货天数', 'FBA核对', '库存差异', '预警状态'];
   sheet.addRow(headers);
   const uniqueProductByIdentity = new Map(uniqueProducts.map((product) => [product.identity, product]));
   // Keep each advertised product row attached to its source campaign. Product-level
@@ -827,7 +841,7 @@ function writeInventoryWorkbook(result) {
       row.yesterdaySales, row.sales3d, row.sales7d, row.sales14d, row.sales30d, row.sales60d, row.sales90d,
       product.totalSales, row.adSales, product.naturalSales,
       product.totalRevenue, row.adRevenue, row.adSpend, row.adACOS * 100, row.adROAS, row.adImpressions, row.adClicks,
-      row.adCTR * 100, product.fbaDays, row.shipmentId ? row.shipmentId + ' ' + row.shippingMethod : '', formatShippingMethod(row.shippingMethod), row.shipDate || '', row.estimatedArrivalDate,
+      row.adCTR * 100, product.fbaDays, formatSellableUntilDate(product.fbaDays, product.avgDailySales), row.shipmentId ? row.shipmentId + ' ' + row.shippingMethod : '', formatShippingMethod(row.shippingMethod), row.shipDate || '', row.estimatedArrivalDate,
       row.stockoutBeforeArrivalDays, row.fbaActualTotal < 0 ? '未提供 FBA 快照' : row.fbaVerified ? '一致' : '有差异', row.fbaDiscrepancy, row.alertLevel]);
   }
   sheet.views = [{ state: 'frozen', ySplit: 1 }];
