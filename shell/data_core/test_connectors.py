@@ -12,13 +12,19 @@ class ConnectorContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             sales = CanonicalBatch("api://saihu/sales", "2026-11-30", "sales_daily", (
-                {"sale_date": "2026-11-30", "sku": "SKU-A", "units": 3},
+                {"sale_date": "2026-11-30", "sku": "SKU-A", "units": 3, "sales_amount": 39.5, "orders": 2},
                 {"sale_date": "2026-11-30", "sku": "SKU-B", "units": 5},
             ))
             self.assertEqual(write_batch("SHOP_US", sales, root)["rows"], 2)
             self.assertEqual(write_batch("SHOP_US", sales, root)["status"], "already_imported")
             self.assertFalse(get_overview("SHOP_DE", root)["available"])
             self.assertEqual(get_overview("SHOP_US", root)["sales"]["units7d"], 8)
+            db = sqlite3.connect(root / "SHOP_US" / "analytics.db")
+            try:
+                self.assertEqual(db.execute("SELECT sales_amount,orders FROM fact_sales_daily WHERE sku='SKU-A'").fetchone(),
+                                 (39.5, 2))
+            finally:
+                db.close()
 
             ads = CanonicalBatch("api://amazon-ads/products", "2026-11-30", "ad_products", (
                 {"portfolio": "P1", "campaign": "C1", "ad_group": "G1", "sku": "SKU-A", "spend": 2},

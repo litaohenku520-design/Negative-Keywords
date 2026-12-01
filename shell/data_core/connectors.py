@@ -80,10 +80,12 @@ def write_batch(store_id: str, batch: CanonicalBatch, db_root: Path) -> dict:
                     day = iso_date(get("sale_date"))
                     if not day or not (get("sku") or get("msku") or get("asin")):
                         raise ValueError(f"sales_daily row {row_no} needs sale_date and product key")
-                    db.execute("INSERT INTO fact_sales_daily VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    db.execute("INSERT INTO fact_sales_daily "
+                               "(source_id,source_row,sale_date,marketplace,shop,asin,parent_asin,msku,sku,units,sales_amount,orders) "
+                               "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                                (source_id,row_no,day,text_id(get("marketplace")),text_id(get("shop")),
                                 text_id(get("asin")),text_id(get("parent_asin")),text_id(get("msku")),
-                                text_id(get("sku")),number(get("units"))))
+                                text_id(get("sku")),number(get("units")),number(get("sales_amount")),number(get("orders"))))
                 elif kind in ("fba_inventory", "restock"):
                     if not (get("sku") or get("asin") or get("msku")):
                         raise ValueError(f"{kind} row {row_no} needs a product key")

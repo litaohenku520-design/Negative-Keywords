@@ -177,8 +177,12 @@ def detect(rows: list[list[Any]], sheet: str) -> dict[str, Any]:
             kind = "shipment"
         elif "msku" in fields and "asin" in fields and dated and norm(sheet) in (norm("销量"), norm("Sales")):
             kind = "sales_daily"
+        elif "msku" in fields and "asin" in fields and dated and norm(sheet) in (norm("销售额"), norm("Sales Amount")):
+            kind = "sales_amount"
+        elif "msku" in fields and "asin" in fields and dated and norm(sheet) in (norm("订单量"), norm("Orders")):
+            kind = "sales_orders"
         elif "msku" in fields and "asin" in fields and dated:
-            # Sales-amount/order sheets are different measures; never label them inventory.
+            # Unknown dated measures must never be guessed as inventory or sales.
             kind = None
         elif "fba_available" in fields and ("sku" in fields or "asin" in fields):
             kind = "fba_inventory"
@@ -298,10 +302,13 @@ def import_report(file: Path, store_id: str, db_root: Path, preview: bool = Fals
                     if not any(v is not None and str(v).strip() for v in row):
                         continue
                     kind = info["kind"]
-                    if kind == "sales_daily":
+                    if kind in ("sales_daily", "sales_amount", "sales_orders"):
+                        measure = {"sales_daily": "units", "sales_amount": "sales_amount", "sales_orders": "orders"}[kind]
                         for day, idx in info["date_columns"].items():
                             if idx < len(row) and number(row[idx]) is not None:
-                                db.execute("INSERT INTO fact_sales_daily VALUES(?,?,?,?,?,?,?,?,?,?)",
+                                db.execute(f"INSERT INTO fact_sales_daily "
+                                           f"(source_id,source_row,sale_date,marketplace,shop,asin,parent_asin,msku,sku,{measure}) "
+                                           f"VALUES(?,?,?,?,?,?,?,?,?,?)",
                                            (source_id, row_no, day, text_id(get(row,"marketplace")), text_id(get(row,"shop")),
                                             text_id(get(row,"asin")), text_id(get(row,"parent_asin")), text_id(get(row,"msku")),
                                             text_id(get(row,"sku")), number(row[idx])))

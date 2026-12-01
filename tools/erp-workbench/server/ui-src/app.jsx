@@ -684,6 +684,10 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
             {[
               ['近 7 天销量', canonicalOverview.sales?.units7d, canonicalOverview.sales?.lastDate ? `截至 ${canonicalOverview.sales.lastDate}` : '缺少销量报表'],
               ['近 30 天销量', canonicalOverview.sales?.units30d, canonicalOverview.sales?.lastDate ? `截至 ${canonicalOverview.sales.lastDate}` : '缺少销量报表'],
+               ['近 7 天销售额', canonicalOverview.sales?.amount7d, canonicalOverview.sales?.amountLastDate ? `截至 ${canonicalOverview.sales.amountLastDate} · 源币种` : '缺少销售额报表'],
+               ['近 30 天销售额', canonicalOverview.sales?.amount30d, canonicalOverview.sales?.amountLastDate ? `截至 ${canonicalOverview.sales.amountLastDate} · 源币种` : '缺少销售额报表'],
+               ['近 7 天订单量', canonicalOverview.sales?.orders7d, canonicalOverview.sales?.ordersLastDate ? `截至 ${canonicalOverview.sales.ordersLastDate}` : '缺少订单量报表'],
+               ['近 30 天订单量', canonicalOverview.sales?.orders30d, canonicalOverview.sales?.ordersLastDate ? `截至 ${canonicalOverview.sales.ordersLastDate}` : '缺少订单量报表'],
               ['广告花费', canonicalOverview.ads?.spend, canonicalOverview.ads?.lastDate ? `截至 ${canonicalOverview.ads.lastDate}` : '缺少广告报表'],
               ['广告 ACoS', canonicalOverview.ads?.acos == null ? null : `${(canonicalOverview.ads.acos * 100).toFixed(1)}%`, '最新广告报表'],
               ['FBA 零可售行', canonicalOverview.inventory?.zeroAvailable, '最新 FBA 快照'],

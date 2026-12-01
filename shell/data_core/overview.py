@@ -37,6 +37,24 @@ def get_overview(store_id: str, db_root: Path) -> dict:
                                  "totalUnits": row["total_units"] or 0, "units7d": recent["units_7d"] or 0,
                                  "units30d": recent["units_30d"] or 0, "skuCount": row["sku_count"] or 0}
 
+        for report_type, measure, field in (("sales_amount", "sales_amount", "amount"),
+                                            ("sales_orders", "orders", "orders")):
+            source = latest(report_type)
+            if not source:
+                continue
+            last_date = db.execute("SELECT MAX(sale_date) FROM fact_sales_daily WHERE source_id=?",
+                                   (source["id"],)).fetchone()[0]
+            if not last_date:
+                continue
+            row = db.execute(f"SELECT SUM(CASE WHEN sale_date >= date(?, '-6 days') THEN {measure} ELSE 0 END) value_7d, "
+                             f"SUM(CASE WHEN sale_date >= date(?, '-29 days') THEN {measure} ELSE 0 END) value_30d "
+                             "FROM fact_sales_daily WHERE source_id=?", (last_date,last_date,source["id"])).fetchone()
+            if overview["sales"] is None:
+                overview["sales"] = {}
+            overview["sales"].update({f"{field}7d": row["value_7d"] or 0,
+                                      f"{field}30d": row["value_30d"] or 0,
+                                      f"{field}Source": source["filename"], f"{field}LastDate": last_date})
+
         source = latest("ad_products")
         if source:
             row = db.execute("SELECT MIN(start_date) first_date, MAX(end_date) last_date, COUNT(*) lines, "

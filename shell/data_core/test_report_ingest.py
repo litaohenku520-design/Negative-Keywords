@@ -6,17 +6,55 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from shell.data_core.report_ingest import detect, import_report, text_id
+import openpyxl
+
+from core.schema import ensure_additive_schema
+from shell.data_core.report_ingest import DDL, detect, import_report, text_id
 from shell.data_core.overview import get_overview
 from shell.data_core.inbox_watch import InboxWatcher
 
 
 class ReportIngestTests(unittest.TestCase):
-    def test_sales_sheet_measure_is_not_mislabeled_inventory(self):
+    def test_sales_sheet_measures_are_recognized_separately(self):
         header = [["MSKU", "ASIN", "SKU", "FBA可售", "2026-11-25"]]
         self.assertEqual(detect(header, "销量")["kind"], "sales_daily")
-        self.assertIsNone(detect(header, "销售额")["kind"])
-        self.assertIsNone(detect(header, "订单量")["kind"])
+        self.assertEqual(detect(header, "销售额")["kind"], "sales_amount")
+        self.assertEqual(detect(header, "订单量")["kind"], "sales_orders")
+        self.assertIsNone(detect(header, "库存汇总")["kind"])
+
+    def test_three_sales_sheets_keep_their_measures_and_dates(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            file = root / "saihu.xlsx"
+            book = openpyxl.Workbook()
+            for index, (name, amounts) in enumerate((("销量", (2, 3)), ("销售额", (20.5, 30.25)),
+                                                      ("订单量", (1, 2)))):
+                sheet = book.active if index == 0 else book.create_sheet()
+                sheet.title = name
+                sheet.append(["MSKU", "ASIN", "SKU", "2026-11-29", "2026-11-30"])
+                sheet.append(["MSKU-A", "B012345678", "SKU-A", *amounts])
+            book.save(file)
+            data = import_report(file, "SHOP", root / "stores")
+            self.assertEqual([item["kind"] for item in data["sheets"]],
+                             ["sales_daily", "sales_amount", "sales_orders"])
+            overview = get_overview("SHOP", root / "stores")["sales"]
+            self.assertEqual((overview["units7d"], overview["amount7d"], overview["orders7d"]),
+                             (5, 50.75, 3))
+            self.assertEqual((overview["lastDate"], overview["amountLastDate"], overview["ordersLastDate"]),
+                             ("2026-11-30", "2026-11-30", "2026-11-30"))
+
+    def test_existing_sales_rows_survive_additive_migration(self):
+        db = sqlite3.connect(":memory:")
+        try:
+            db.executescript(DDL)
+            db.execute("INSERT INTO fact_sales_daily VALUES(?,?,?,?,?,?,?,?,?,?)",
+                       (1, 2, "2026-11-30", "US", "SHOP", "B012345678", "", "MSKU-A", "SKU-A", 4))
+            ensure_additive_schema(db)
+            ensure_additive_schema(db)
+            self.assertEqual(db.execute("SELECT units,sales_amount,orders FROM fact_sales_daily").fetchone(),
+                             (4, None, None))
+        finally:
+            db.close()
 
     def test_long_numeric_id_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "15 digits"):

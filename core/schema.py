@@ -33,3 +33,8 @@ CREATE TABLE IF NOT EXISTS sync_jobs (
 def ensure_additive_schema(db: sqlite3.Connection) -> None:
     """Migrate an existing store database without rewriting historical records."""
     db.executescript(ADDITIVE_DDL)
+    columns = {row[1] for row in db.execute("PRAGMA table_info(fact_sales_daily)")}
+    if "sales_amount" not in columns:
+        db.execute("ALTER TABLE fact_sales_daily ADD COLUMN sales_amount REAL")
+    if "orders" not in columns:
+        db.execute("ALTER TABLE fact_sales_daily ADD COLUMN orders REAL")
