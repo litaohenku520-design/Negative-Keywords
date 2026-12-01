@@ -6,7 +6,7 @@ import { STORE_ID, resolveUploadedFile } from './file-io.mjs';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 const pluginRoot = path.resolve(dirname, '../../../..');
-const scriptPath = path.join(pluginRoot, 'shell', 'data_core', 'report_ingest.py');
+const ingestModule = 'shell.data_core.report_ingest';
 const overviewPath = path.join(pluginRoot, 'shell', 'data_core', 'overview.py');
 const dbRoot = path.join(pluginRoot, 'stores');
 const statusPath = path.join(dbRoot, STORE_ID, 'last-ingest.json');
@@ -68,8 +68,8 @@ function runNext() {
   job.startedAt = new Date().toISOString();
   const executable = process.env.DISCOVER_PYTHON_EXECUTABLE || (process.platform === 'win32' ? 'py' : 'python3');
   const args = executable === 'py'
-    ? ['-3', scriptPath, '--store', STORE_ID, '--db-root', dbRoot, job.filePath]
-    : [scriptPath, '--store', STORE_ID, '--db-root', dbRoot, job.filePath];
+    ? ['-3', '-m', ingestModule, '--store', STORE_ID, '--db-root', dbRoot, job.filePath]
+    : ['-m', ingestModule, '--store', STORE_ID, '--db-root', dbRoot, job.filePath];
   let stdout = '';
   let stderr = '';
   const child = spawn(executable, args, { cwd: pluginRoot, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -108,7 +108,7 @@ function runNext() {
 
 export function queueCanonicalImport(filePath) {
   const safePath = resolveUploadedFile(filePath);
-  if (!fs.existsSync(scriptPath)) return { queued: false, reason: '标准化导入脚本未安装' };
+  if (!fs.existsSync(path.join(pluginRoot, 'shell', 'data_core', 'report_ingest.py'))) return { queued: false, reason: '标准化导入脚本未安装' };
   if (queuedPaths.has(safePath)) return { queued: true, alreadyQueued: true };
   const job = { filePath: safePath, fileName: path.basename(safePath), state: 'pending' };
   queuedPaths.add(safePath);

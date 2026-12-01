@@ -44,6 +44,23 @@ class ConnectorContractTests(unittest.TestCase):
             try:
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM source_files").fetchone()[0], 0)
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM fact_search_terms").fetchone()[0], 0)
+                self.assertEqual(db.execute("SELECT status FROM sync_jobs").fetchone()[0], "failed")
+            finally:
+                db.close()
+
+    def test_api_placement_rows_keep_distinct_campaigns(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            batch = CanonicalBatch("api://amazon-ads/placement", "2026-11-30", "placement", (
+                {"campaign": "A", "placement": "TOS", "spend": 3},
+                {"campaign": "B", "placement": "TOS", "spend": 4},
+            ))
+            self.assertEqual(write_batch("SHOP", batch, root)["rows"], 2)
+            self.assertEqual(write_batch("SHOP", batch, root)["status"], "already_imported")
+            db = sqlite3.connect(root / "SHOP" / "analytics.db")
+            try:
+                self.assertEqual(db.execute("SELECT campaign,spend FROM fact_placement ORDER BY source_row").fetchall(),
+                                 [("A", 3), ("B", 4)])
             finally:
                 db.close()
 

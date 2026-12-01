@@ -10,14 +10,17 @@ import hashlib
 import json
 import re
 import sqlite3
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Mapping, Protocol
 
+from core.schema import ensure_additive_schema
 from .report_ingest import DDL, iso_date, number, text_id
 
 
-SUPPORTED = {"sales_daily", "fba_inventory", "restock", "ad_products", "search_terms", "shipment"}
+SUPPORTED = {"sales_daily", "fba_inventory", "restock", "ad_products", "search_terms", "shipment",
+             "placement", "campaign_metadata"}
 
 
 @dataclass(frozen=True)
@@ -52,13 +55,21 @@ def write_batch(store_id: str, batch: CanonicalBatch, db_root: Path) -> dict:
     database = db_root / store_id / "analytics.db"
     database.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(database, timeout=30)
+    job_id = uuid.uuid4().hex
+    job_started = False
     try:
         db.executescript(DDL)
+        ensure_additive_schema(db)
+        db.execute("INSERT INTO sync_jobs(job_id,connector,store_id,status,cursor_date) VALUES(?,?,?,?,?)",
+                   (job_id, batch.source_name, store_id, "running", batch.batch_key))
+        db.commit()
+        job_started = True
         with db:
             cur = db.execute("INSERT OR IGNORE INTO source_files(sha256,sheet,report_type,filename,header_row,mapping_json) "
                              "VALUES(?,?,?,?,?,?)", (digest, batch.batch_key, batch.report_type, batch.source_name, 0,
                                                        json.dumps({"connector": batch.source_name}, ensure_ascii=False)))
             if cur.rowcount == 0:
+                db.execute("UPDATE sync_jobs SET status='success',finished_at=CURRENT_TIMESTAMP WHERE job_id=?", (job_id,))
                 return {"storeId": store_id, "source": batch.source_name, "reportType": batch.report_type,
                         "rows": 0, "status": "already_imported"}
             source_id = cur.lastrowid
@@ -108,7 +119,31 @@ def write_batch(store_id: str, batch: CanonicalBatch, db_root: Path) -> dict:
                                (source_id,row_no,text_id(get("shipment_id")),text_id(get("shipment_status")),
                                 str(get("shipment_eta") or ""),text_id(get("asin")),text_id(get("msku")),
                                 text_id(get("sku")),number(get("shipment_units"))))
+                elif kind == "placement":
+                    if not get("campaign") or not get("placement"):
+                        raise ValueError(f"placement row {row_no} needs campaign and placement")
+                    db.execute("INSERT INTO fact_placement VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                               (source_id,row_no,iso_date(get("start_date")),iso_date(get("end_date")),
+                                text_id(get("marketplace")),text_id(get("portfolio")),text_id(get("campaign")),
+                                text_id(get("campaign_id")),text_id(get("placement")),number(get("impressions")),
+                                number(get("clicks")),number(get("spend")),number(get("ad_sales")),
+                                number(get("orders_7d"))))
+                elif kind == "campaign_metadata":
+                    if not get("campaign") or not get("campaign_id"):
+                        raise ValueError(f"campaign_metadata row {row_no} needs campaign and campaign_id")
+                    db.execute("INSERT INTO fact_campaign_metadata VALUES(?,?,?,?,?,?,?,?,?)",
+                               (source_id,row_no,text_id(get("campaign_id")),text_id(get("campaign")),
+                                text_id(get("marketplace")),text_id(get("portfolio")),text_id(get("state")),
+                                number(get("daily_budget")),text_id(get("bidding_strategy"))))
             db.execute("UPDATE source_files SET row_count=? WHERE id=?", (len(rows), source_id))
+            db.execute("UPDATE sync_jobs SET status='success',rows_affected=?,finished_at=CURRENT_TIMESTAMP WHERE job_id=?",
+                       (len(rows), job_id))
+    except Exception as exc:
+        if job_started:
+            db.execute("UPDATE sync_jobs SET status='failed',error_message=?,finished_at=CURRENT_TIMESTAMP WHERE job_id=?",
+                       (str(exc)[:2000], job_id))
+            db.commit()
+        raise
     finally:
         db.close()
     return {"storeId": store_id, "source": batch.source_name, "reportType": batch.report_type,

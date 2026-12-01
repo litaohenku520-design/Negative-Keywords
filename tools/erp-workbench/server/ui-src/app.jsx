@@ -689,6 +689,8 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
               ['FBA 零可售行', canonicalOverview.inventory?.zeroAvailable, '最新 FBA 快照'],
               ['采购在途', canonicalOverview.restock?.procurementInTransit, '最新补货建议'],
               ['货件数', canonicalOverview.shipments?.shipments, '最新货件报表'],
+               ['广告位明细', canonicalOverview.placements?.lines, canonicalOverview.placements?.lastDate ? `截至 ${canonicalOverview.placements.lastDate}` : '缺少广告位报表'],
+               ['Campaign ID', canonicalOverview.campaignMetadata?.distinctIds, '最新活动元数据文件'],
             ].map(([label, value, hint]) => <Col xs={12} md={6} xl={3} key={label}><Card size="small"><Statistic title={label} value={value == null ? '—' : value} /><Text type="secondary" style={{ fontSize: 11 }}>{hint}</Text></Card></Col>)}
           </Row>
           <Text type="secondary" style={{ display: 'block', marginTop: 8 }}>数据来自当前店铺已导入的最新文件；报表日期与导入时间可能不同，未连接实时 API。</Text>

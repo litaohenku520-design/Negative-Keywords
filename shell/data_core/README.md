@@ -2,7 +2,7 @@
 
 This module reads Excel and CSV reports into a **separate analytical cache** at `stores/<store_id>/analytics.db`. The directory is ignored by Git. It does not replace the existing inventory/advertising engines, run automatically, or sync the database to Drive or the VM.
 
-Supported signatures: Saihu `销量` date columns, Amazon advertised products, Amazon FBA inventory, Saihu restock advice, FBA shipments, and search term reports that contain campaign plus search term columns. Unsupported sheets are reported and skipped. Sales amount and order count sheets are deliberately skipped until their measures are modeled separately.
+Supported signatures: Saihu `销量` date columns, Amazon advertised products, Amazon FBA inventory, Saihu restock advice, FBA shipments, search term reports containing campaign plus search term columns, Amazon placement reports containing campaign plus placement columns, and Campaign ID exports. Unsupported sheets are reported and skipped. Placement reports without a campaign column are skipped to avoid assigning the wrong campaign. Sales amount and order count sheets are deliberately skipped until their measures are modeled separately.
 
 Preview header recognition without writing data:
 
@@ -28,6 +28,8 @@ Optional folder watching (one process per store; files must be stable before imp
 
 Add `--once` to import existing files and exit. The cache is additive and stores source file hashes, sheet names, row positions and detected column mappings for audit. It should be rebuilt from preserved source reports if the schema changes.
 
-`connectors.py` defines `BaseConnector.pull(store_id, cursor)` and `CanonicalBatch`, plus a transactional `write_batch()` that accepts canonical sales, inventory, advertised-product, search-term and shipment records. API batches use the same SQLite fact tables and source audit trail as file imports. It does **not** authenticate to or call Saihu/Amazon yet; no API credentials are required or stored in this module.
+`core/schema.py` adds placement rows, Campaign ID metadata and `sync_jobs` to existing store databases without rewriting historical data. Each placement and Campaign row keeps its source file and row number; identical ASIN/MSKU values never merge separate campaigns. File and API batch writes record success or failure in `sync_jobs`.
+
+`connectors.py` defines `BaseConnector.pull(store_id, cursor)` and `CanonicalBatch`, plus a transactional `write_batch()` that accepts canonical sales, inventory, advertised-product, search-term, shipment, placement and Campaign metadata records. API batches use the same SQLite fact tables and source audit trail as file imports. It does **not** authenticate to or call Saihu/Amazon yet; no API credentials are required or stored in this module.
 
 Automatic watcher startup, cross-module dashboards, live Saihu/Amazon API fetching and Drive/server replication are later steps.

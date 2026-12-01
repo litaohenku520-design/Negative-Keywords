@@ -15,9 +15,12 @@ import re
 import sqlite3
 import sys
 import unicodedata
+import uuid
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Iterable
+
+from core.schema import ensure_additive_schema
 
 try:
     import openpyxl
@@ -41,12 +44,18 @@ ALIASES = {
     "campaign": ("广告活动名称", "Campaign name"),
     "ad_group": ("广告组名称", "Ad group name"),
     "campaign_id": ("Campaign ID", "广告活动ID"),
+    "campaign_export_id": ("广告活动编号",),
     "ad_group_id": ("Ad Group ID", "广告组ID"),
+    "placement": ("放置", "广告位", "广告位名称", "Placement", "Placement name"),
+    "campaign_state": ("状态", "广告活动状态", "Campaign state"),
+    "campaign_budget": ("广告活动预算金额", "Daily budget", "Campaign budget"),
+    "bidding_strategy": ("广告活动竞价方案", "竞价策略", "Bidding strategy"),
+    "orders_7d": ("7天总订单数(#)", "7 day total orders"),
     "start_date": ("开始日期", "Start date"),
     "end_date": ("结束日期", "End date"),
     "impressions": ("展示量", "Impressions"),
     "clicks": ("点击量", "Clicks"),
-    "spend": ("花费", "Spend"),
+    "spend": ("花费", "Spend", "总成本", "总成本 (USD)"),
     "ad_sales": ("7天总销售额", "7 day total sales"),
     "search_term": ("客户搜索词", "搜索词", "Customer Search Term"),
     "match_type": ("匹配类型", "Match Type"),
@@ -88,6 +97,7 @@ def number(value: Any) -> float | None:
     if value is None or str(value).strip() in ("", "-", "--"):
         return None
     raw = str(value).strip().replace(",", "").replace("$", "").replace("€", "").replace("£", "")
+    raw = re.sub(r"^(?:US|USD|EUR|GBP)\s*", "", raw, flags=re.IGNORECASE)
     try:
         return float(raw)
     except ValueError:
@@ -159,6 +169,10 @@ def detect(rows: list[list[Any]], sheet: str) -> dict[str, Any]:
             kind = "ad_products"
         elif "search_term" in fields and "campaign" in fields:
             kind = "search_terms"
+        elif {"campaign", "placement", "spend"} <= fields:
+            kind = "placement"
+        elif "campaign" in fields and ("campaign_id" in fields or "campaign_export_id" in fields) and not ({"placement", "ad_group", "search_term"} & fields):
+            kind = "campaign_metadata"
         elif "shipment_id" in fields and ("sku" in fields or "asin" in fields):
             kind = "shipment"
         elif "msku" in fields and "asin" in fields and dated and norm(sheet) in (norm("销量"), norm("Sales")):
@@ -239,7 +253,13 @@ def import_report(file: Path, store_id: str, db_root: Path, preview: bool = Fals
         db_path.parent.mkdir(parents=True, exist_ok=True)
         db = sqlite3.connect(db_path, timeout=30)
         db.executescript(DDL)
+        ensure_additive_schema(db)
         output["database"] = str(db_path)
+        job_id = uuid.uuid4().hex
+        db.execute("INSERT INTO sync_jobs(job_id,connector,store_id,status) VALUES(?,?,?,?)",
+                   (job_id, "excel_import", store_id, "running"))
+        db.commit()
+        output["job_id"] = job_id
     try:
         for sheet, row_stream in read_sheets(file):
             head = list(itertools.islice(row_stream, 30))
@@ -313,6 +333,26 @@ def import_report(file: Path, store_id: str, db_root: Path, preview: bool = Fals
                                     number(get(row,"impressions")),number(get(row,"clicks")),number(get(row,"spend")),
                                     number(get(row,"ad_sales"))))
                         result["rows"] += 1
+                    elif kind == "placement":
+                        if not get(row,"campaign") or not get(row,"placement"):
+                            continue
+                        db.execute("INSERT INTO fact_placement VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                   (source_id,row_no,iso_date(get(row,"start_date")),iso_date(get(row,"end_date")),
+                                    text_id(get(row,"marketplace")),text_id(get(row,"portfolio")),
+                                    text_id(get(row,"campaign")),text_id(get(row,"campaign_id")),
+                                    text_id(get(row,"placement")),number(get(row,"impressions")),
+                                    number(get(row,"clicks")),number(get(row,"spend")),
+                                    number(get(row,"ad_sales")),number(get(row,"orders_7d"))))
+                        result["rows"] += 1
+                    elif kind == "campaign_metadata":
+                        if not get(row,"campaign") or not (get(row,"campaign_id") or get(row,"campaign_export_id")):
+                            continue
+                        db.execute("INSERT INTO fact_campaign_metadata VALUES(?,?,?,?,?,?,?,?,?)",
+                                   (source_id,row_no,text_id(get(row,"campaign_id") or get(row,"campaign_export_id")),
+                                    text_id(get(row,"campaign")),text_id(get(row,"marketplace")),
+                                    text_id(get(row,"portfolio")),text_id(get(row,"campaign_state")),
+                                    number(get(row,"campaign_budget")),text_id(get(row,"bidding_strategy"))))
+                        result["rows"] += 1
                     elif kind == "shipment":
                         db.execute("INSERT INTO fact_shipment VALUES(?,?,?,?,?,?,?,?,?)",
                                    (source_id,row_no,text_id(get(row,"shipment_id")),text_id(get(row,"shipment_status")),
@@ -323,6 +363,16 @@ def import_report(file: Path, store_id: str, db_root: Path, preview: bool = Fals
             result["status"] = "imported"
             output["imported_rows"] += result["rows"]
             output["sheets"].append(result)
+        if db is not None:
+            db.execute("UPDATE sync_jobs SET status='success',rows_affected=?,finished_at=CURRENT_TIMESTAMP WHERE job_id=?",
+                       (output["imported_rows"], output["job_id"]))
+            db.commit()
+    except Exception as exc:
+        if db is not None:
+            db.execute("UPDATE sync_jobs SET status='failed',rows_affected=?,error_message=?,finished_at=CURRENT_TIMESTAMP WHERE job_id=?",
+                       (output["imported_rows"], str(exc)[:2000], output["job_id"]))
+            db.commit()
+        raise
     finally:
         if db is not None:
             db.close()

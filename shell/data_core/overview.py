@@ -14,7 +14,8 @@ def get_overview(store_id: str, db_root: Path) -> dict:
         raise ValueError("Invalid store ID")
     database = db_root / store_id / "analytics.db"
     overview = {"storeId": store_id, "available": database.is_file(), "sales": None, "ads": None,
-                "inventory": None, "restock": None, "shipments": None, "searchTerms": None}
+                "inventory": None, "restock": None, "shipments": None, "searchTerms": None,
+                "placements": None, "campaignMetadata": None}
     if not database.is_file():
         return overview
     db = sqlite3.connect(f"file:{database.as_posix()}?mode=ro", uri=True)
@@ -69,6 +70,22 @@ def get_overview(store_id: str, db_root: Path) -> dict:
         if source:
             row = db.execute("SELECT COUNT(*) lines FROM fact_search_terms WHERE source_id=?", (source["id"],)).fetchone()
             overview["searchTerms"] = {"source": source["filename"], "lines": row["lines"]}
+
+        source = latest("placement")
+        if source:
+            row = db.execute("SELECT COUNT(*) lines, COUNT(DISTINCT campaign) campaigns, SUM(spend) spend, "
+                             "MIN(start_date) first_date, MAX(end_date) last_date "
+                             "FROM fact_placement WHERE source_id=?", (source["id"],)).fetchone()
+            overview["placements"] = {"source": source["filename"], "lines": row["lines"],
+                                      "campaigns": row["campaigns"], "spend": row["spend"] or 0,
+                                      "firstDate": row["first_date"], "lastDate": row["last_date"]}
+
+        source = latest("campaign_metadata")
+        if source:
+            row = db.execute("SELECT COUNT(*) lines, COUNT(DISTINCT campaign_id) distinctIds "
+                             "FROM fact_campaign_metadata WHERE source_id=?", (source["id"],)).fetchone()
+            overview["campaignMetadata"] = {"source": source["filename"], "lines": row["lines"],
+                                            "distinctIds": row["distinctIds"], "importedAt": source["imported_at"]}
     finally:
         db.close()
     return overview

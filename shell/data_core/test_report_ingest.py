@@ -62,6 +62,36 @@ class ReportIngestTests(unittest.TestCase):
             self.assertEqual(overview["ads"]["spend"], 22)
             self.assertFalse(get_overview("OTHER", data_root)["available"])
 
+    def test_placement_and_campaign_exports_are_recognized_without_collapsing_rows(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            placement = root / "placements.csv"
+            with placement.open("w", newline="", encoding="utf-8-sig") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(["开始日期", "结束日期", "广告组合名称", "广告活动名称", "国家/地区", "放置",
+                                 "展示量", "点击量", "花费", "7天总销售额", "7天总订单数(#)"])
+                writer.writerow(["2026-11-01", "2026-11-30", "组合 A", "活动 A", "美国", "商品页面", 100, 2, 3, 10, 1])
+                writer.writerow(["2026-11-01", "2026-11-30", "组合 B", "活动 B", "美国", "商品页面", 90, 1, 2, 5, 1])
+            campaigns = root / "campaigns.csv"
+            with campaigns.open("w", newline="", encoding="utf-8-sig") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(["广告活动名称", "广告活动编号", "国家/地区", "广告组合名称", "状态",
+                                 "广告活动预算金额", "广告活动竞价方案"])
+                writer.writerow(["活动 A", "A012345678901", "美国", "组合 A", "已启用", "US$150.00", "动态竞价"])
+            db_root = root / "stores"
+            self.assertEqual(import_report(placement, "SHOP", db_root)["imported_rows"], 2)
+            self.assertEqual(import_report(campaigns, "SHOP", db_root)["imported_rows"], 1)
+            self.assertEqual(import_report(placement, "SHOP", db_root)["imported_rows"], 0)
+            db = sqlite3.connect(db_root / "SHOP" / "analytics.db")
+            try:
+                self.assertEqual(db.execute("SELECT portfolio,campaign,placement FROM fact_placement ORDER BY source_row").fetchall(),
+                                 [("组合 A", "活动 A", "商品页面"), ("组合 B", "活动 B", "商品页面")])
+                self.assertEqual(db.execute("SELECT campaign_id,daily_budget FROM fact_campaign_metadata").fetchone(),
+                                 ("A012345678901", 150))
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM sync_jobs WHERE status='success'").fetchone()[0], 3)
+            finally:
+                db.close()
+
 
 if __name__ == "__main__":
     unittest.main()
