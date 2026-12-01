@@ -8,6 +8,21 @@ const SALES_DAYS_DEFAULT = 22;
 const ALERT_DANGER_DAYS = 15;
 const ALERT_WARNING_DAYS = 30;
 const TRANSIT_DAYS = { usSea: 40, usAir: 15, usExpress: 30, euTruck: 30, euAir: 15 };
+const SHIPPING_METHOD_LABELS = { usAir: '空运', euAir: '空运', usExpress: '快船', euTruck: '卡航', usSea: '海运' };
+const SHIPPING_METHOD_PRIORITY = { usAir: 1, euAir: 1, usExpress: 2, euTruck: 3, usSea: 4 };
+
+function formatShippingMethod(method) {
+  return SHIPPING_METHOD_LABELS[method] || (method ? String(method) : '');
+}
+
+function compareShipmentsByEarliest(a, b) {
+  const dateCmp = (a?.shipDate || '9999-99-99').localeCompare(b?.shipDate || '9999-99-99');
+  if (dateCmp !== 0) return dateCmp;
+  const prioA = SHIPPING_METHOD_PRIORITY[a?.method] ?? 9;
+  const prioB = SHIPPING_METHOD_PRIORITY[b?.method] ?? 9;
+  if (prioA !== prioB) return prioA - prioB;
+  return (a?.eta || '9999-99-99').localeCompare(b?.eta || '9999-99-99');
+}
 
 const SUANDUCK_FIELDS = {
   asin: [/^asin$/], parentAsin: [/^父asin$/, /^parentasin$/], msku: [/^msku$/], sku: [/^sku$/],
@@ -479,7 +494,7 @@ async function parseShipmentFile(filePath, keyName = 'asin', columnMapping = {})
     list.push(shipment);
     groups.set(key, list);
   }
-  for (const list of groups.values()) list.sort((a, b) => (a.eta || '9999').localeCompare(b.eta || '9999'));
+  for (const list of groups.values()) list.sort(compareShipmentsByEarliest);
   return groups;
 }
 
@@ -546,7 +561,7 @@ function buildRecord(sales, fba, adRows, shipmentRows, dataDays, restockMatch) {
     : numberValue(restockMatch.record.dynamicDailySales);
   const fbaDays = avgDailySales > 0 ? Math.round(fbaAvailable / avgDailySales) : 0;
   const fbaVerified = Boolean(sales && fba && numberValue(fba.afnTotal) === fbaTotal && numberValue(fba.afnFulfillable) === fbaAvailable);
-  const shipments = Array.isArray(shipmentRows) ? shipmentRows : [];
+  const shipments = Array.isArray(shipmentRows) ? [...shipmentRows].sort(compareShipmentsByEarliest) : [];
   const firstShipment = shipments[0] || null;
   const activeShipmentQty = shipments.reduce((sum, shipment) => {
     const delivered = /received|delivered|closed|completed|已完成|已接收|已送达|签收/i.test(String(shipment.status || ''));
@@ -798,7 +813,7 @@ function writeInventoryWorkbook(result) {
 
   const sheet = wb.addWorksheet('库存销售明细');
   const periodSalesHeaders = ['昨日销量', '3天销量', '7天销量', '14天销量', '30天销量', '60天销量', '90天销量'];
-  const headers = ['ASIN', 'MSKU', 'SKU', '品名', '广告组合/Portfolio', '广告活动/Campaign', '广告组/Ad Group', 'FBA可售（产品级）', 'FBA总库存（产品级）', 'FBA在途（产品级）', '采购在途（产品级）', '日均销量（产品级）', ...periodSalesHeaders, 'ERP总销量（产品级）', '该活动广告销量', '自然销量估算（产品级）', 'ERP总销售额（产品级）', '该活动广告销售额', '该活动广告花费', '该活动ACOS%', '该活动ROAS', '该活动展示量', '该活动点击量', '该活动CTR%', '可售天数（产品级）', '货件名称', '预计到货', '到货前断货天数', 'FBA核对', '库存差异', '预警状态'];
+  const headers = ['ASIN', 'MSKU', 'SKU', '品名', '广告组合/Portfolio', '广告活动/Campaign', '广告组/Ad Group', 'FBA可售（产品级）', 'FBA总库存（产品级）', 'FBA在途（产品级）', '采购在途（产品级）', '日均销量（产品级）', ...periodSalesHeaders, 'ERP总销量（产品级）', '该活动广告销量', '自然销量估算（产品级）', 'ERP总销售额（产品级）', '该活动广告销售额', '该活动广告花费', '该活动ACOS%', '该活动ROAS', '该活动展示量', '该活动点击量', '该活动CTR%', '可售天数（产品级）', '货件名称', '货运方式', '最先发货时间', '预计到货', '到货前断货天数', 'FBA核对', '库存差异', '预警状态'];
   sheet.addRow(headers);
   const uniqueProductByIdentity = new Map(uniqueProducts.map((product) => [product.identity, product]));
   // Keep each advertised product row attached to its source campaign. Product-level
@@ -812,7 +827,7 @@ function writeInventoryWorkbook(result) {
       row.yesterdaySales, row.sales3d, row.sales7d, row.sales14d, row.sales30d, row.sales60d, row.sales90d,
       product.totalSales, row.adSales, product.naturalSales,
       product.totalRevenue, row.adRevenue, row.adSpend, row.adACOS * 100, row.adROAS, row.adImpressions, row.adClicks,
-      row.adCTR * 100, product.fbaDays, row.shipmentId ? row.shipmentId + ' ' + row.shippingMethod : '', row.estimatedArrivalDate,
+      row.adCTR * 100, product.fbaDays, row.shipmentId ? row.shipmentId + ' ' + row.shippingMethod : '', formatShippingMethod(row.shippingMethod), row.shipDate || '', row.estimatedArrivalDate,
       row.stockoutBeforeArrivalDays, row.fbaActualTotal < 0 ? '未提供 FBA 快照' : row.fbaVerified ? '一致' : '有差异', row.fbaDiscrepancy, row.alertLevel]);
   }
   sheet.views = [{ state: 'frozen', ySplit: 1 }];
