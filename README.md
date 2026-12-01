@@ -8,6 +8,7 @@
 - `shell/data_core/` 提供 Excel/CSV 表头识别、来源追踪、幂等导入、店铺隔离 SQLite，以及可选的店铺收件箱监听。具体命令和当前支持的报表类型见 [数据底座说明](shell/data_core/README.md)。
 - 分析库是可重建缓存，不写入 GitHub；当前不会自动同步到 Drive 或主云服务器。原始上传报告仍按现有云同步规则处理。概览按**最新已导入文件的报表日期**计算，不等同实时 API 数据。
 - 统一跨模块数据总线、赛狐 ERP API、Amazon Ads/SP-API 和写回功能尚未接入，不能据此认为 v3.0 已完成。
+- 已定义来源无关的 `BaseConnector` 批次契约，API 适配器今后可把标准记录写入同一分析表；当前尚无赛狐或 Amazon 的在线拉取器。
 
 ## 仓库目录结构
 - `shell/`：Discover amzn 总控容器（`mcp_server.py`、`sub_mcp_bridge.py`、`git_sync.py` 与统一侧边栏前端 `shell/ui/`）

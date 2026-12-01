@@ -78,7 +78,10 @@ def text_id(value: Any) -> str:
         if not value.is_integer() or len(str(abs(int(value)))) > 15:
             raise ValueError("Excel numeric ID may be rounded; re-export the ID column as text")
         return str(int(value))
-    return str(value).strip()
+    value = str(value).strip()
+    if re.fullmatch(r"[+-]?\d+(?:\.\d+)?[eE][+-]?\d+", value):
+        raise ValueError("Scientific notation ID is unsafe; re-export the ID column as text")
+    return value
 
 
 def number(value: Any) -> float | None:

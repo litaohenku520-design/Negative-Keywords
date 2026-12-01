@@ -26,4 +26,8 @@ Optional folder watching (one process per store; files must be stable before imp
 & 'C:\Users\admin\AppData\Local\Programs\Python\Python312\python.exe' -m shell.data_core.inbox_watch --store UPBestKS --inbox 'D:\AMZ_Inbox\UPBestKS'
 ```
 
-Add `--once` to import existing files and exit. The cache is additive and stores source file hashes, sheet names, row positions and detected column mappings for audit. It should be rebuilt from preserved source reports if the schema changes. Automatic watcher startup, cross-module dashboards, API connectors and Drive/server replication are later steps.
+Add `--once` to import existing files and exit. The cache is additive and stores source file hashes, sheet names, row positions and detected column mappings for audit. It should be rebuilt from preserved source reports if the schema changes.
+
+`connectors.py` defines `BaseConnector.pull(store_id, cursor)` and `CanonicalBatch`, plus a transactional `write_batch()` that accepts canonical sales, inventory, advertised-product, search-term and shipment records. API batches use the same SQLite fact tables and source audit trail as file imports. It does **not** authenticate to or call Saihu/Amazon yet; no API credentials are required or stored in this module.
+
+Automatic watcher startup, cross-module dashboards, live Saihu/Amazon API fetching and Drive/server replication are later steps.
