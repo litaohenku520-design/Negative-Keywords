@@ -146,7 +146,7 @@ def fetch_xiyou_asin_info(
                         result_map[asin_curr] = {
                             "asin": asin_curr,
                             "title": ent.get("title") or "",
-                            "bulletPoints": ent.get("bulletPoints") or [],
+                            "bulletPoints": ent.get("bulletPoints") or ent.get("bulletPoint") or [],
                             "brand": ent.get("brand") or "",
                             "amazonUrl": ent.get("amazonUrl") or f"https://www.amazon.{domain}/dp/{asin_curr}",
                             "internalCategoryTree": ent.get("internalCategoryTree") or "",
@@ -216,6 +216,7 @@ def judge_single_asin(
     target_model_raw: str,
     asin_info: Optional[Dict[str, Any]],
     country: str = "US",
+    compatible_groups: Optional[List[List[str]]] = None,
 ) -> Dict[str, Any]:
     """对单个 ASIN 进行类型与机型兼容性判定。"""
     domain = MARKETPLACE_DOMAINS.get(country.upper(), "com")
@@ -231,7 +232,13 @@ def judge_single_asin(
     eval_text = raw_title if has_valid_title else " ".join(bullet_points[:2])
     is_fallback_bullet = not has_valid_title and bool(eval_text)
 
-    display_title = raw_title if has_valid_title else "未返回有效标题（参照兼容性五点）"
+    if has_valid_title:
+        display_title = raw_title
+    elif bullet_points:
+        first_bp = str(bullet_points[0]).strip()
+        display_title = f"[五点] {first_bp[:110]}{'...' if len(first_bp) > 110 else ''}"
+    else:
+        display_title = "未返回有效标题（参照兼容性五点）"
     source_prefix = "西柚标题识别为" if has_valid_title else "西柚兼容性五点识别为"
     verify_date = datetime.now().strftime("%Y-%m-%d")
 
@@ -286,7 +293,7 @@ def judge_single_asin(
         }
 
     # 4. 机型兼容性比对
-    identified_model, is_match, is_ambiguous = _check_model_match(eval_text, target, target_norm)
+    identified_model, is_match, is_ambiguous = _check_model_match(eval_text, target, target_norm, compatible_groups=compatible_groups)
 
     if is_ambiguous:
         return {
@@ -459,9 +466,61 @@ def _extract_model_from_text(text: str) -> str:
     return "未知机型"
 
 
-def _check_model_match(text: str, target: str, target_norm: str) -> Tuple[str, bool, bool]:
+def _alias_variants(alias: str) -> List[str]:
+    norm = _clean_model_token(alias).upper()
+    if not norm:
+        return []
+    variants = {norm}
+    if norm.startswith("IP") and not norm.startswith("IPHONE"):
+        variants.add("IPHONE" + norm[2:])
+    elif norm.startswith("IPHONE"):
+        variants.add("IP" + norm[6:])
+    return list(variants)
+
+
+def _alias_regex(norm_alias: str) -> str:
+    # Allow optional spaces between letters and digits, e.g. IPHONE17E -> iPhone\s*17\s*E
+    parts = re.findall(r"[A-Z]+|\d+", norm_alias)
+    return r"\b" + r"\s*".join(re.escape(p) for p in parts) + r"\b"
+
+
+def _match_compatible_groups(
+    text: str,
+    extracted: str,
+    target_norm: str,
+    compatible_groups: Optional[List[List[str]]],
+) -> Optional[Tuple[str, bool, bool]]:
+    if not compatible_groups or not target_norm:
+        return None
+    for group in compatible_groups:
+        if not isinstance(group, list):
+            continue
+        group_norms: List[str] = []
+        for item in group:
+            group_norms.extend(_alias_variants(str(item or "")))
+        if target_norm not in group_norms:
+            continue
+        for norm_alias in group_norms:
+            m = re.search(_alias_regex(norm_alias), text, re.I)
+            if m:
+                return (m.group(0), True, False)
+            if extracted and _clean_model_token(extracted).upper() == norm_alias:
+                return (extracted, True, False)
+    return None
+
+
+def _check_model_match(
+    text: str,
+    target: str,
+    target_norm: str,
+    compatible_groups: Optional[List[List[str]]] = None,
+) -> Tuple[str, bool, bool]:
     """比对识别机型与目标机型，返回 (identified_model_str, is_match, is_ambiguous)"""
     extracted = _extract_model_from_text(text)
+
+    custom_hit = _match_compatible_groups(text, extracted, target_norm, compatible_groups)
+    if custom_hit is not None:
+        return custom_hit
 
     # 1. iPhone (IP / IPHONE) 系列通用与细分匹配
     # 支持 IP15, IP15Pro, IP15PM, IP15ProMax, IP15Plus, IP16e, IP12/12Pro, IP13, IP17ProMax 等
@@ -477,6 +536,13 @@ def _check_model_match(text: str, target: str, target_norm: str) -> Tuple[str, b
     if target_norm in ("IP17PROMAX", "IPHONE17PROMAX", "IP18PROMAX", "IPHONE18PROMAX"):
         if re.search(r"\b(?:iPhone|IP)\s*(17|18)\s*Pro\s*Max\b", text, re.I):
             m = re.search(r"\b(?:iPhone|IP)\s*(17|18)\s*Pro\s*Max\b", text, re.I)
+            return (m.group(0), True, False)
+        return (extracted, False, False)
+
+    # B2. 特殊用户确认规则：iPhone 16e 与 iPhone 17e 通用保留（含 "17 E" / "16 E" 带空格写法）
+    if target_norm in ("IP16E", "IPHONE16E", "IP17E", "IPHONE17E"):
+        m = re.search(r"\b(?:iPhone|IP)\s*(16|17)\s*E\b", text, re.I)
+        if m:
             return (m.group(0), True, False)
         return (extracted, False, False)
 
@@ -729,6 +795,7 @@ def audit_records_full(
     records: List[Dict[str, Any]],
     country: str = "US",
     campaign_id_mappings: Optional[List[Dict[str, Any]]] = None,
+    compatible_groups: Optional[List[List[str]]] = None,
 ) -> List[Dict[str, Any]]:
     """
     对完整广告报表行列表进行端到端智能判定：
@@ -774,7 +841,7 @@ def audit_records_full(
 
         info = asin_info_map.get(norm_asin)
         try:
-            res = judge_single_asin(norm_asin or raw_asin, target_model, info, country=country)
+            res = judge_single_asin(norm_asin or raw_asin, target_model, info, country=country, compatible_groups=compatible_groups)
         except Exception as exc:
             # A malformed listing must not discard the other rows in a batch.
             # Uncertain records stay review-only; never auto-negative them.
