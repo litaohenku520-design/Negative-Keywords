@@ -206,6 +206,7 @@ SCREEN_PROTECTOR_COMBO_RE = re.compile(
 def _clean_model_token(token: str) -> str:
     """标准化机型标识符，例如 Moto/G/2026 -> MOTO G 2026, S23Plus -> S23 PLUS"""
     t = str(token or "").strip()
+    t = re.sub(r"pixle", "Pixel", t, flags=re.I)
     t = t.replace("/", " ").replace("-", " ").replace("_", " ")
     t = re.sub(r"\s+", " ", t).strip()
     return t
@@ -225,7 +226,7 @@ def judge_single_asin(
     bullet_points = (asin_info.get("bulletPoints") or []) if asin_info else []
 
     target = str(target_model_raw or "").strip()
-    target_norm = target.upper().replace("/", "").replace("-", "").replace(" ", "").replace("_", "")
+    target_norm = target.upper().replace("/", "").replace("-", "").replace(" ", "").replace("_", "").replace("PIXLE", "PIXEL")
 
     # 判断标题有效性
     has_valid_title = len(raw_title) >= 5
@@ -802,6 +803,15 @@ def _check_model_match(
                 return ("Pixel 10A", False, True)
             if re.search(r"\bPixel\s+10\s*Pro\b|\bPixel\s+10\b", text, re.I):
                 return ("Pixel 10 / 10 Pro", True, False)
+            return (extracted, False, False)
+        pm = re.match(r"^(?:GOOGLE)?PIXEL(\d{1,2})(PROXL|PRO|XL|A)?$", target_norm)
+        if pm:
+            t_num, t_var = pm.group(1), (pm.group(2) or "")
+            for fm in re.finditer(r"\b(?:Google\s+)?Pixel\s*(\d{1,2})\s*(Pro\s*XL|Pro|XL|A)?\b", text, re.I):
+                f_num = fm.group(1)
+                f_var = (fm.group(2) or "").upper().replace(" ", "")
+                if f_num == t_num and f_var == t_var:
+                    return (fm.group(0).strip(), True, False)
             return (extracted, False, False)
 
     # 9. 通用宽松包含 (当 target 是简单词时)
