@@ -4,12 +4,13 @@ import { message } from 'antd';
 const EXPORT_CHUNK_CHARS = 262_144; // 256 KB base64 (divisible by 4), safe for MCP WebSocket limit
 
 async function saveViaMcpBackend(fileName: string, base64Content: string): Promise<string | null> {
+  const safeFileName = String(fileName || 'export.xlsx').replace(/[\\/:*?"<>|]+/g, '_').replace(/^[.\s]+|[.\s]+$/g, '') || 'export.xlsx';
   if (typeof window !== 'undefined' && typeof (window as any).__MCP_API_FETCH__ === 'function') {
     const apiFetch = (window as any).__MCP_API_FETCH__;
     if (base64Content.length <= EXPORT_CHUNK_CHARS) {
       const res = await apiFetch('/api/export/save', {
         method: 'POST',
-        body: JSON.stringify({ fileName, base64Content }),
+        body: JSON.stringify({ fileName: safeFileName, base64Content }),
       });
       if (res?.path) {
         message.success(`文件已保存到：${res.path}`, 6);
@@ -26,7 +27,7 @@ async function saveViaMcpBackend(fileName: string, base64Content: string): Promi
       lastRes = await apiFetch('/api/export/save', {
         method: 'POST',
         body: JSON.stringify({
-          fileName,
+          fileName: safeFileName,
           base64Content: slice,
           uploadId,
           chunkIndex: i,

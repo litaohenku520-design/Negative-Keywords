@@ -2153,7 +2153,8 @@ def serve_mode():
                 except json.JSONDecodeError as e:
                     self._json_response({'error': f'Invalid JSON: {e}'}, 400)
                     return
-                file_name = os.path.basename((data.get('fileName') or 'export.xlsx').strip()) or 'export.xlsx'
+                raw_name = os.path.basename((data.get('fileName') or 'export.xlsx').strip()) or 'export.xlsx'
+                file_name = re.sub(r'[\\/:*?"<>|]+', '_', raw_name).strip('. ') or 'export.xlsx'
                 b64 = data.get('base64Content') or ''
                 if not b64:
                     self._json_response({'error': 'base64Content 不能为空'}, 400)
