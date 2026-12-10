@@ -101,6 +101,31 @@ export function buildFullKey(rowKeys: string[], requiredCols?: boolean[]): strin
   return safeKeys.join('||');
 }
 
+function formatDisplayCellValue(raw: any, displayFormat?: 'number' | 'percent'): any {
+  if (raw === null || raw === undefined || raw === '') return raw;
+  if (typeof raw === 'string' && raw.trim().endsWith('%')) {
+    return raw.trim();
+  }
+  const num = Number(raw);
+  if (isNaN(num)) return raw;
+  if (displayFormat === 'percent') {
+    return `${(num * 100).toFixed(2)}%`;
+  }
+  return Math.round(num * 100) / 100;
+}
+
+function detectMetricFamily(headerOrLabel: string): string | null {
+  const s = String(headerOrLabel || '').trim();
+  if (!s) return null;
+  if (/roas/i.test(s)) return 'roas';
+  if (/acos/i.test(s)) return 'acos';
+  if (/点击率|click.?thru|click.?through|\bctr\b/i.test(s)) return 'ctr';
+  if (/转化率|\bcvr\b/i.test(s)) return 'cvr';
+  if (/花费|spend|cost/i.test(s) && !/click|cpc/i.test(s)) return 'spend';
+  if (/订单|order/i.test(s)) return 'orders';
+  return null;
+}
+
 /** 核心合并：把非主报告的 ROAS + 追加列，按 key 精确匹配追加到主报告 */
 export function mergeReports(input: MergeInput): MergeResult {
   const { main, matchMode = 'all', minMatchN = 0 } = input;
@@ -165,13 +190,7 @@ export function mergeReports(input: MergeInput): MergeResult {
       const appendVals = appendCols.map((ac) => {
         const raw = ext.data[i]?.[ac.colIdx] ?? null;
         if (raw === null || raw === undefined || raw === '') return null;
-        const num = Number(raw);
-        if (ac.displayFormat === 'percent') {
-          if (!isNaN(num)) return `${(num * 100).toFixed(2)}%`;
-        } else {
-          if (!isNaN(num)) return Math.round(num * 100) / 100;
-        }
-        return raw;
+        return formatDisplayCellValue(raw, ac.displayFormat);
       });
       if (hasAppendCols && appendVals.some((v) => v !== null && v !== undefined && v !== '')) {
         fullKeyMap[fullKey] = { append: appendVals };
@@ -217,6 +236,27 @@ export function mergeReports(input: MergeInput): MergeResult {
   ];
   resultRows.push(newHeader);
 
+  // 主报告原生列也按「追加列设置」中的 数值 / 百分比 格式展示（先按 colIdx 精确匹配，再按指标族匹配）
+  const mainFormatByCol = new Map<number, 'number' | 'percent'>();
+  const formatByFamily = new Map<string, 'number' | 'percent'>();
+  for (const ac of appendCols) {
+    const fmt = ac.displayFormat || 'number';
+    if (ac.colIdx != null && ac.colIdx >= 0 && !mainFormatByCol.has(ac.colIdx)) {
+      mainFormatByCol.set(ac.colIdx, fmt);
+    }
+    const fam = detectMetricFamily(ac.label || '');
+    if (fam && !formatByFamily.has(fam)) {
+      formatByFamily.set(fam, fmt);
+    }
+  }
+  for (let ci = 0; ci < headerRow.length; ci++) {
+    if (mainFormatByCol.has(ci)) continue;
+    const fam = detectMetricFamily(String(headerRow[ci] ?? ''));
+    if (fam && formatByFamily.has(fam)) {
+      mainFormatByCol.set(ci, formatByFamily.get(fam)!);
+    }
+  }
+
   for (let i = 1; i < mainData.length; i++) {
     const mainRowKeys = mainKeys[i];
     if (mainRowKeys.includes('__HEADER__')) continue;
@@ -234,10 +274,14 @@ export function mergeReports(input: MergeInput): MergeResult {
     }
 
     const mainRow = Array.isArray(mainData[i]) ? mainData[i] : [];
+    const formattedMain = mainRow.map((val, ci) => {
+      const fmt = mainFormatByCol.get(ci);
+      return fmt ? formatDisplayCellValue(val, fmt) : val;
+    });
     const newRow = [
-      ...mainRow.slice(0, roasColIdx + 1),
+      ...formattedMain.slice(0, roasColIdx + 1),
       ...extraValues,
-      ...mainRow.slice(roasColIdx + 1),
+      ...formattedMain.slice(roasColIdx + 1),
     ];
     resultRows.push(newRow);
   }
