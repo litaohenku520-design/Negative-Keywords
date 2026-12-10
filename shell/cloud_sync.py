@@ -13,8 +13,19 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
+
+
+def _parse_remote_mtime(remote_meta: dict) -> float | None:
+    raw = str((remote_meta or {}).get("modifiedAt") or (remote_meta or {}).get("updatedAt") or "").strip()
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 SHELL_DIR = Path(__file__).resolve().parent
@@ -201,15 +212,18 @@ class CloudSyncWorker:
             hashlib.sha256(f"{self.provider}:{self.base_url}".encode("utf-8")).hexdigest()[:16]
             if self.provider == "google-apps-script" else ""
         )
-        self.interval = max(30, int(os.environ.get("DISCOVER_CLOUD_SYNC_INTERVAL", "300") or 300))
+        self.interval = max(5, int(os.environ.get("DISCOVER_CLOUD_SYNC_INTERVAL", "15") or 15))
+        self.watch_interval = max(1.0, float(os.environ.get("DISCOVER_CLOUD_WATCH_INTERVAL", "1.5") or 1.5))
         self.get_store_state = get_store_state
         self._stop = threading.Event()
         self._trigger = threading.Event()
         self._thread: threading.Thread | None = None
+        self._watch_thread: threading.Thread | None = None
         self._sync_lock = threading.Lock()
         self._status_lock = threading.RLock()
         self._initial_done = threading.Event()
         self._local_hash_cache: dict[str, tuple[int, int, str]] = {}
+        self._last_snapshot: dict[str, tuple[int, int]] | None = None
         self._status = {
             "enabled": bool(self.base_url and self.token), "connected": False, "provider": self.provider,
             "last_success": "", "last_error": "", "uploaded": 0, "downloaded": 0,
@@ -221,12 +235,16 @@ class CloudSyncWorker:
             return
         self._thread = threading.Thread(target=self._run, daemon=True, name="discover-cloud-sync")
         self._thread.start()
+        self._watch_thread = threading.Thread(target=self._watch_loop, daemon=True, name="discover-cloud-watch")
+        self._watch_thread.start()
 
     def stop(self) -> None:
         self._stop.set()
         self._trigger.set()
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=2)
+        if self._watch_thread and self._watch_thread.is_alive():
+            self._watch_thread.join(timeout=2)
 
     def trigger(self) -> None:
         if self._thread is not None:
@@ -244,10 +262,50 @@ class CloudSyncWorker:
             result["url_configured"] = bool(self.base_url)
             return result
 
+    def _snapshot_local(self) -> dict[str, tuple[int, int]]:
+        """Collect (mtime_ns, size) for all tracked files across active stores."""
+        snap: dict[str, tuple[int, int]] = {}
+        try:
+            store_state = self.get_store_state() or {}
+        except Exception:
+            store_state = {}
+        store_ids = ["shared"]
+        for item in store_state.get("stores", []) or []:
+            if isinstance(item, dict) and item.get("id"):
+                sid = _safe_id(str(item["id"]))
+                if sid and sid not in store_ids:
+                    store_ids.append(sid)
+        if "default" not in store_ids:
+            store_ids.append("default")
+        known_store_ids = set(store_ids)
+        for sid in store_ids:
+            for module, roots in _module_roots(sid).items():
+                files = _exclude_default_inventory_mirrors(sid, module, _collect_files(roots), known_store_ids)
+                for path in files.values():
+                    try:
+                        st = path.stat()
+                        snap[str(path)] = (st.st_mtime_ns, st.st_size)
+                    except OSError:
+                        continue
+        return snap
+
+    def _watch_loop(self) -> None:
+        """Poll local tracked files and trigger immediate cloud sync on any change."""
+        self._initial_done.wait(timeout=10)
+        self._last_snapshot = self._snapshot_local()
+        while not self._stop.wait(self.watch_interval):
+            if self._sync_lock.locked():
+                continue
+            current = self._snapshot_local()
+            if self._last_snapshot is not None and current != self._last_snapshot:
+                self._last_snapshot = current
+                self.trigger()
+
     def _run(self) -> None:
         while not self._stop.is_set():
             try:
                 self.sync_once()
+                self._last_snapshot = self._snapshot_local()
             except Exception as exc:
                 with self._status_lock:
                     self._status.update(connected=False, last_error=str(exc)[:400])
@@ -520,7 +578,28 @@ class CloudSyncWorker:
                             except Exception as exc:
                                 conflicts.append({"store": store_id, "module": module, "path": relative, "reason": str(exc)[:240]})
                         else:
-                            conflicts.append({"store": store_id, "module": module, "path": relative, "reason": "本地与云端内容不同，未自动覆盖"})
+                            remote_mtime = _parse_remote_mtime(remote_files.get(relative, {}))
+                            try:
+                                local_mtime = local_path.stat().st_mtime if local_path else None
+                            except OSError:
+                                local_mtime = None
+                            if local_mtime is not None and remote_mtime is not None:
+                                try:
+                                    if local_mtime >= remote_mtime:
+                                        new_remote = self._upload(store_id, module, relative, local_path, remote_version or "0")
+                                        state[state_key] = {"local": self._local_version(local_path), "remote": new_remote}
+                                        uploaded += 1
+                                    else:
+                                        self._preserve_initial_copy(local_path, store_id, module, relative)
+                                        body = self._download(store_id, module, relative)
+                                        self._write_download(local_path, body)
+                                        new_local = self._local_version(local_path)
+                                        state[state_key] = {"local": new_local, "remote": remote_version}
+                                        downloaded += 1
+                                except Exception as exc:
+                                    conflicts.append({"store": store_id, "module": module, "path": relative, "reason": str(exc)[:240]})
+                            else:
+                                conflicts.append({"store": store_id, "module": module, "path": relative, "reason": "本地与云端内容不同，且缺少时间戳，未自动覆盖"})
                 if store_id == "shared":
                     restored_store_state = self.get_store_state() or {}
                     store_ids.update(

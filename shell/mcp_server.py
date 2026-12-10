@@ -10,6 +10,7 @@ UPBestKS 否词工具 MCP Server (stdio JSON-RPC 2.0 + MCP App UI)
 """
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import re
@@ -123,14 +124,20 @@ def _http_call(method: str, path: str, body: dict | list | str | None = None, ti
             data_bytes = json.dumps(body, ensure_ascii=False).encode("utf-8")
         headers["Content-Type"] = "application/json; charset=utf-8"
 
-    req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method.upper())
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
-            return json.loads(raw) if raw else {}
-    except urllib.error.HTTPError as e:
-        err_body = e.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"HTTP {e.code} {path}: {err_body}") from e
+    for attempt in range(2):
+        req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method.upper())
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                return json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"HTTP {e.code} {path}: {err_body}") from e
+        except Exception as e:
+            if attempt == 0 and ("Remote end closed connection" in str(e) or isinstance(e, ConnectionResetError)):
+                time.sleep(0.2)
+                continue
+            raise
 
 
 def _load_rules_json() -> dict:
@@ -145,6 +152,47 @@ def _backup_rules_file() -> str:
     if not bak.exists() and RULES_PATH.exists():
         shutil.copy2(RULES_PATH, bak)
     return str(bak)
+
+
+def _load_live_neg_report(store_id: str | None = None, marketplace: str | None = None) -> tuple[dict | None, str, str]:
+    """加载持久化在 stores/<store_id>/reports/<marketplace>/latest.json.gz 的实时否词报告。"""
+    from config import get_stores_state  # noqa: WPS433
+
+    state = get_stores_state() or {}
+    resolved_store = str(store_id or state.get("active_store_id") or "UPBestKS").strip()
+    active_store = state.get("active_store") or {}
+    default_mkt = (active_store.get("marketplace") if isinstance(active_store, dict) else None) or "US"
+    resolved_mkt = str(marketplace or default_mkt).strip() or "US"
+
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", resolved_store):
+        raise ValueError("店铺 ID 格式无效")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{2,12}", resolved_mkt):
+        raise ValueError("站点格式无效")
+
+    mkt_lower = resolved_mkt.lower()
+    candidates = [mkt_lower]
+    alias = {"us": "usa", "usa": "us"}.get(mkt_lower)
+    if alias and alias not in candidates:
+        candidates.append(alias)
+
+    reports_root = NEG_BACKEND_DIR / "stores" / resolved_store / "reports"
+    target_path = None
+    matched_mkt = resolved_mkt
+    for cand in candidates:
+        p = reports_root / cand / "latest.json.gz"
+        if p.is_file():
+            target_path = p
+            matched_mkt = cand.upper() if cand != "usa" else "usa"
+            break
+
+    if target_path is None:
+        return None, resolved_store, resolved_mkt
+
+    raw_bytes = gzip.decompress(target_path.read_bytes())
+    report = json.loads(raw_bytes.decode("utf-8"))
+    if not isinstance(report, dict) or not isinstance(report.get("rows"), list):
+        raise ValueError("实时否词报告格式无效")
+    return report, resolved_store, str(report.get("marketplace") or matched_mkt)
 
 
 def _rules_summary_dict() -> dict:
@@ -176,7 +224,7 @@ TOOLS = [
             "properties": {
                 "module": {
                     "type": "string",
-                    "enum": ["planner", "neg", "dayparting", "roas", "ad-scout", "sales-hub", "weekly-planner", "erp-workbench", "product-hub", "xydc", "aba-rank"],
+                    "enum": ["planner", "erp-cockpit", "neg", "dayparting", "roas", "ad-scout", "sales-hub", "weekly-planner", "erp-workbench", "product-hub", "xydc", "aba-rank", "review-audit", "monthly-report"],
                     "description": "可选：初始打开的功能模块（默认 planner=运营计划）",
                 }
             },
@@ -308,6 +356,36 @@ TOOLS = [
         },
     },
     {
+        "name": "get_live_neg_report",
+        "description": "读取当前店铺在否词工作台最新保存/同步的实时否词分类报告（latest.json.gz），支持按 tag 过滤和分页。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "store_id": {"type": "string", "description": "店铺 ID，默认使用当前激活店铺"},
+                "marketplace": {"type": "string", "description": "站点，如 US / usa / UK / DE，默认使用当前店铺站点"},
+                "tag": {
+                    "type": "string",
+                    "enum": ["all", "deny", "keep", "review"],
+                    "default": "all",
+                    "description": "按分类标签过滤（all/deny/keep/review）",
+                },
+                "limit": {"type": "integer", "default": 100, "description": "返回行数上限（默认 100，最大 1000）"},
+                "offset": {"type": "integer", "default": 0, "description": "分页起始偏移量（默认 0）"},
+            },
+        },
+    },
+    {
+        "name": "audit_live_neg_report",
+        "description": "自动读取当前店铺最新保存的实时否词报告，并结合 rules_config.json 规则库运行 neg_audit_engine 深度审计。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "store_id": {"type": "string", "description": "店铺 ID，默认使用当前激活店铺"},
+                "marketplace": {"type": "string", "description": "站点，如 US / usa / UK / DE，默认使用当前店铺站点"},
+            },
+        },
+    },
+    {
         "name": "update_neg_rules_partial",
         "description": "受控更新 rules_config.json 的指定字段（如 deny_brands/keep_case_words/campaign_group_map 等），更新前自动备份到 backups/。",
         "inputSchema": {
@@ -319,6 +397,73 @@ TOOLS = [
                 },
             },
             "required": ["patch"],
+        },
+    },
+    {
+        "name": "erp_sync_product_master",
+        "description": "同步、查询或更新店铺产品主数据中心（dim_product：SKU/ASIN/采购成本/头程/FBA费/交期），支持从已入库报表自动补全或批量写入成本参数。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "store_id": {"type": "string", "default": "UPBestKS", "description": "店铺 ID，如 UPBestKS 或 SUANPOT"},
+                "action": {"type": "string", "enum": ["sync", "list", "upsert"], "default": "sync"},
+                "limit": {"type": "integer", "default": 200},
+                "items": {
+                    "type": "array",
+                    "description": "可选：批量更新产品成本/交期参数（含 sku/asin/unit_cost/shipping_cost/fba_fee/lead_time_days/moq）",
+                    "items": {"type": "object"},
+                },
+            },
+        },
+    },
+    {
+        "name": "erp_stock_ad_linkage",
+        "description": "执行库存×广告跨模块联动诊断：识别断货高危仍在烧钱的广告活动（建议降预算控流速）以及高库龄积压待推的 SKU。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "store_id": {"type": "string", "default": "UPBestKS"},
+                "danger_days": {"type": "integer", "default": 15},
+                "overstock_days": {"type": "integer", "default": 90},
+            },
+        },
+    },
+    {
+        "name": "erp_profit_summary",
+        "description": "基于店铺 analytics.db 及库存销售快照汇总销售、广告花费与产品主数据成本，计算店铺及单 SKU 预估毛利/净利与 TACoS。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "store_id": {"type": "string", "default": "UPBestKS"},
+                "days": {"type": "integer", "default": 30},
+            },
+        },
+    },
+    {
+        "name": "erp_workspace_summary",
+        "description": "汇总当前店铺在 Discover amzn 所有功能页面（库存销售、否词助手、运营计划、广告汇总、周复盘、采购补货、产品库、月报）的实时数据状态。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "store_id": {"type": "string", "default": "UPBestKS"},
+            },
+        },
+    },
+    {
+        "name": "erp_action_audit",
+        "description": "管理 ERP 待执行动作与审计日志（支持 list/record/mark_executed/export_csv，导出自动落盘到桌面 AMZ否词导出）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "store_id": {"type": "string", "default": "UPBestKS"},
+                "action": {"type": "string", "enum": ["list", "record", "mark_executed", "export_csv"], "default": "list"},
+                "action_id": {"type": "string"},
+                "module": {"type": "string"},
+                "action_type": {"type": "string"},
+                "target_key": {"type": "string"},
+                "summary": {"type": "string"},
+                "payload": {"type": "object"},
+            },
         },
     },
 ]
@@ -433,6 +578,108 @@ def _handle_tool_call(name: str, args: dict) -> dict:
         report = run_audit(rows, site=site) if "site" in run_audit.__code__.co_varnames else run_audit(rows)
         return {"content": [{"type": "text", "text": json.dumps(report, ensure_ascii=False, indent=2)}]}
 
+    if name == "get_live_neg_report":
+        report, store_id, marketplace = _load_live_neg_report(
+            args.get("store_id"), args.get("marketplace")
+        )
+        if report is None:
+            res = {
+                "exists": False,
+                "store_id": store_id,
+                "marketplace": marketplace,
+                "message": f"未找到店铺 {store_id} ({marketplace}) 的实时否词报告，请先在否词助手中导入或同步报告。",
+            }
+            return {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}]}
+
+        all_rows = report.get("rows") or []
+        tag_counts = {"deny": 0, "keep": 0, "review": 0}
+        for r in all_rows:
+            if isinstance(r, dict):
+                t = str(r.get("tag") or "").lower()
+                if t in tag_counts:
+                    tag_counts[t] += 1
+
+        tag_filter = str(args.get("tag") or "all").strip().lower()
+        if tag_filter not in ("all", "deny", "keep", "review"):
+            tag_filter = "all"
+        limit = max(1, min(int(args.get("limit") or 100), 1000))
+        offset = max(0, int(args.get("offset") or 0))
+
+        filtered = (
+            all_rows
+            if tag_filter == "all"
+            else [r for r in all_rows if isinstance(r, dict) and str(r.get("tag") or "").lower() == tag_filter]
+        )
+        res = {
+            "exists": True,
+            "store_id": report.get("storeId") or store_id,
+            "marketplace": report.get("marketplace") or marketplace,
+            "fileName": report.get("fileName") or "",
+            "updatedAt": report.get("updatedAt") or "",
+            "totalRows": len(all_rows),
+            "tagCounts": tag_counts,
+            "tag": tag_filter,
+            "filteredTotal": len(filtered),
+            "offset": offset,
+            "limit": limit,
+            "rows": filtered[offset : offset + limit],
+        }
+        return {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}]}
+
+    if name == "audit_live_neg_report":
+        from neg_audit_engine import run_audit  # noqa: WPS433
+
+        report, store_id, marketplace = _load_live_neg_report(
+            args.get("store_id"), args.get("marketplace")
+        )
+        if report is None:
+            res = {
+                "exists": False,
+                "store_id": store_id,
+                "marketplace": marketplace,
+                "message": f"未找到店铺 {store_id} ({marketplace}) 的实时否词报告，请先在否词助手中导入或同步报告。",
+            }
+            return {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}]}
+
+        all_rows = report.get("rows") or []
+        tag_counts = {"deny": 0, "keep": 0, "review": 0}
+        mapped_items = []
+        for r in all_rows:
+            if not isinstance(r, dict):
+                continue
+            t = str(r.get("tag") or "").lower()
+            if t in tag_counts:
+                tag_counts[t] += 1
+            mapped_items.append({
+                **r,
+                "term": r.get("searchTerm") or r.get("term") or "",
+                "campaign": r.get("campaign") or "",
+                "tag": t,
+                "reason": r.get("reason") or "",
+                "targetGroupName": r.get("mappedGroup") or r.get("targetGroupName") or r.get("model") or "",
+            })
+
+        cfg = _load_rules_json()
+        audit_report = run_audit(
+            items=mapped_items,
+            model_groups=cfg.get("model_groups"),
+            deny_brands=cfg.get("deny_brands"),
+            keep_case_words=cfg.get("keep_case_words"),
+            deny_model_library=cfg.get("deny_model_library"),
+            alias_rules=cfg.get("alias_rules"),
+        )
+        res = {
+            "exists": True,
+            "store_id": report.get("storeId") or store_id,
+            "marketplace": report.get("marketplace") or marketplace,
+            "updatedAt": report.get("updatedAt") or "",
+            "totalRows": len(all_rows),
+            "tagCounts": tag_counts,
+            "summary": audit_report.get("summary") or {},
+            "report": audit_report,
+        }
+        return {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}]}
+
     if name == "update_neg_rules_partial":
         patch = args.get("patch")
         if not isinstance(patch, dict) or not patch:
@@ -445,6 +692,85 @@ def _handle_tool_call(name: str, args: dict) -> dict:
                 "text": json.dumps({"ok": True, "backup": backup_path, "result": res}, ensure_ascii=False, indent=2),
             }]
         }
+
+    if name in ("erp_sync_product_master", "erp_stock_ad_linkage", "erp_profit_summary", "erp_workspace_summary", "erp_action_audit"):
+        import csv as _csv
+        import re as _re
+        import sqlite3 as _sqlite3
+        import time as _time
+        from shell.data_core.product_master import list_products, sync_product_master, upsert_product_costs
+        from shell.data_core.erp_linkage import (
+            get_stock_ad_linkage,
+            get_profit_summary,
+            get_workspace_summary,
+            list_action_audits,
+            record_action_audit,
+            update_action_audit_status,
+        )
+
+        plugin_root = Path(__file__).resolve().parent.parent
+        store_id = str(args.get("store_id") or "UPBestKS").strip()
+        if not _re.fullmatch(r"[A-Za-z0-9_-]{1,80}", store_id):
+            raise ValueError("Invalid store_id")
+        if name == "erp_workspace_summary":
+            res = get_workspace_summary(store_id, plugin_root)
+            return {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}]}
+        db_path = plugin_root / "stores" / store_id / "analytics.db"
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = _sqlite3.connect(str(db_path))
+        conn.row_factory = _sqlite3.Row
+        try:
+            if name == "erp_action_audit":
+                act = str(args.get("action") or "list").lower()
+                if act == "record":
+                    aid = record_action_audit(
+                        conn,
+                        store_id,
+                        str(args.get("module") or "erp-cockpit"),
+                        str(args.get("action_type") or "adjust"),
+                        str(args.get("target_key") or ""),
+                        str(args.get("summary") or ""),
+                        args.get("payload") or {},
+                    )
+                    res = {"ok": True, "actionId": aid}
+                elif act == "mark_executed":
+                    ok = update_action_audit_status(conn, str(args.get("action_id") or ""), "executed")
+                    res = {"ok": ok}
+                elif act == "export_csv":
+                    rows = list_action_audits(conn, store_id, limit=500)
+                    export_dir = Path(os.environ.get("DISCOVER_EXPORT_DIR") or (Path.home() / "Desktop" / "AMZ否词导出"))
+                    export_dir.mkdir(parents=True, exist_ok=True)
+                    out_file = export_dir / f"{store_id}_ERP联动执行清单_{_time.strftime('%Y%m%d_%H%M%S')}.csv"
+                    with out_file.open("w", encoding="utf-8-sig", newline="") as fp:
+                        w = _csv.writer(fp)
+                        w.writerow(["动作ID", "店铺", "模块", "动作类型", "目标活动/SKU", "建议说明", "状态", "创建时间", "执行时间"])
+                        for item in rows:
+                            w.writerow([item["actionId"], item["storeId"], item["module"], item["actionType"], item["targetKey"], item["summary"], item["status"], item["createdAt"], item["executedAt"] or ""])
+                    res = {"ok": True, "exportPath": str(out_file), "count": len(rows)}
+                else:
+                    res = {"rows": list_action_audits(conn, store_id, limit=100)}
+            elif name == "erp_sync_product_master":
+                items = args.get("items") or []
+                action = str(args.get("action") or ("upsert" if items else "sync")).lower()
+                if items or action == "upsert":
+                    res = upsert_product_costs(conn, items)
+                elif action == "list":
+                    res = list_products(conn, limit=int(args.get("limit") or 200))
+                else:
+                    res = sync_product_master(conn, store_id=store_id, plugin_root=plugin_root)
+            elif name == "erp_stock_ad_linkage":
+                res = get_stock_ad_linkage(
+                    conn,
+                    danger_days=int(args.get("danger_days") or 15),
+                    overstock_days=int(args.get("overstock_days") or 90),
+                    store_id=store_id,
+                    plugin_root=plugin_root,
+                )
+            else:
+                res = get_profit_summary(conn, days=int(args.get("days") or 30), store_id=store_id, plugin_root=plugin_root)
+        finally:
+            conn.close()
+        return {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}]}
 
     raise ValueError(f"Unknown tool: {name}")
 

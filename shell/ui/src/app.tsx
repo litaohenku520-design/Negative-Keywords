@@ -20,7 +20,9 @@ import {
   ScheduleOutlined,
   SendOutlined,
   ShopOutlined,
+  StarOutlined,
   StopOutlined,
+  TrophyOutlined,
 } from '@ant-design/icons';
 import {
   App as McpApp,
@@ -33,6 +35,10 @@ import SubPluginHost from './components/SubPluginHost';
 import { callServerToolQueued } from './mcpCallQueue';
 import AbaRankPanel from './components/AbaRankPanel';
 import DaypartingV33Panel from './components/DaypartingV33Panel';
+import ReviewAuditPanel from './components/ReviewAuditPanel';
+import ErpCockpitPanel from './components/ErpCockpitPanel';
+import BsrMonitorPanel from './components/BsrMonitorPanel';
+import CompetitorMonitorPanel from './components/CompetitorMonitorPanel';
 import { setGlobalStoreState } from './shims/erpShims';
 
 const { Text } = Typography;
@@ -69,6 +75,7 @@ class ErrorBoundary extends React.Component<
 
 type ModuleKey =
   | 'planner'
+  | 'erp-cockpit'
   | 'neg'
   | 'dayparting'
   | 'roas'
@@ -78,7 +85,11 @@ type ModuleKey =
   | 'erp-workbench'
   | 'product-hub'
   | 'xydc'
-  | 'aba-rank';
+  | 'aba-rank'
+  | 'bsr-monitor'
+  | 'competitor-monitor'
+  | 'review-audit'
+  | 'monthly-report';
 
 interface SidebarModule {
   key: ModuleKey;
@@ -117,6 +128,7 @@ interface CloudSyncState {
 
 const MODULES: SidebarModule[] = [
   { key: 'planner', label: '运营计划', group: '工作台主页', icon: <CalendarOutlined />, subPluginId: 'amz-ops-planner', badge: '主' },
+  { key: 'erp-cockpit', label: 'ERP 经营驾驶舱', group: '工作台主页', icon: <RadarChartOutlined />, badge: 'ERP' },
   { key: 'neg', label: '否词助手', group: '广告工具', icon: <StopOutlined /> },
   { key: 'dayparting', label: '分时调价优化', group: '广告工具', icon: <ClockCircleOutlined /> },
   { key: 'roas', label: '搜索词劣词优化', group: '广告工具', icon: <BarChartOutlined /> },
@@ -127,6 +139,10 @@ const MODULES: SidebarModule[] = [
   { key: 'product-hub', label: '产品库', group: '经营与选品', icon: <AppstoreOutlined />, subPluginId: 'upbestks-product-hub' },
   { key: 'xydc', label: '西柚竞品分析', group: '经营与选品', icon: <CompassOutlined />, subPluginId: 'xydc-asin-analyzer' },
   { key: 'aba-rank', label: '搜索词排名统计', group: '经营与选品', icon: <LineChartOutlined />, badge: '新' },
+  { key: 'bsr-monitor', label: '机型 BSR 监控', group: '经营与选品', icon: <TrophyOutlined />, badge: '新' },
+  { key: 'competitor-monitor', label: '竞品监控', group: '经营与选品', icon: <RadarChartOutlined />, badge: '新' },
+  { key: 'review-audit', label: '评价与差评统计', group: '经营与选品', icon: <StarOutlined />, badge: '新' },
+  { key: 'monthly-report', label: '月报汇总', group: '经营与选品', icon: <BarChartOutlined />, subPluginId: 'upbestks-monthly-report', badge: '新' },
 ];
 
 function RootApp() {
@@ -637,7 +653,9 @@ function RootApp() {
         theme={{
           algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
           token: {
-            colorPrimary: '#2563eb',
+            colorPrimary: '#1677ff',
+            colorBgLayout: isDark ? undefined : '#f4f8ff',
+            colorBorderSecondary: isDark ? undefined : '#dbeafe',
             borderRadius: 8,
             fontSize: 13,
           },
@@ -645,6 +663,8 @@ function RootApp() {
             Table: {
               cellPaddingBlockSM: 7,
               cellPaddingInlineSM: 10,
+              headerBg: isDark ? undefined : '#eff6ff',
+              headerColor: isDark ? undefined : '#1e3a8a',
             },
             Card: {
               paddingLG: 16,
@@ -652,14 +672,14 @@ function RootApp() {
           },
         }}
       >
-        <div style={{ display: 'flex', minHeight: '100vh', width: '100%', background: 'var(--neg-bg)' }}>
+        <div style={{ display: 'flex', minHeight: '100vh', width: '100%', background: isDark ? 'var(--neg-bg)' : '#f4f8ff' }}>
           {/* 左侧集成侧边栏 */}
           <aside
             style={{
               width: collapsed ? 62 : 216,
               flexShrink: 0,
-              background: 'var(--neg-surface)',
-              borderRight: '1px solid var(--neg-border)',
+              background: isDark ? 'var(--neg-surface)' : '#ffffff',
+              borderRight: isDark ? '1px solid var(--neg-border)' : '1px solid #dbeafe',
               display: 'flex',
               flexDirection: 'column',
               transition: 'width 0.18s ease',
@@ -681,21 +701,24 @@ function RootApp() {
             >
               {!collapsed && (
                 <Flex align="center" gap={8}>
-                  <div
-                    style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: 8,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      background: 'linear-gradient(135deg, #1d4ed8 0%, #6366f1 100%)',
-                      color: '#fff',
-                      fontSize: 14,
-                    }}
-                  >
-                    <AppstoreOutlined />
-                  </div>
+                  <svg viewBox="0 0 64 64" width={28} height={28} style={{ flexShrink: 0, display: 'block' }}>
+                    <defs>
+                      <linearGradient id="brandBgGrad" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stopColor="#1677ff" />
+                        <stop offset="60%" stopColor="#2563eb" />
+                        <stop offset="100%" stopColor="#3b82f6" />
+                      </linearGradient>
+                    </defs>
+                    <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#brandBgGrad)" />
+                    <rect x="15" y="11" width="34" height="6.5" rx="3" fill="#ffffff" />
+                    <rect x="28.5" y="15.5" width="7" height="17.5" rx="3" fill="#ffffff" />
+                    <rect x="13" y="47" width="7" height="6" rx="2" fill="#fde047" opacity="0.88" />
+                    <rect x="23" y="44" width="7" height="9" rx="2" fill="#fde047" opacity="0.92" />
+                    <rect x="33" y="40" width="7" height="13" rx="2" fill="#fde047" opacity="0.96" />
+                    <rect x="43" y="35" width="7" height="18" rx="2" fill="#fde047" />
+                    <path d="M13 43.5 L26 40 L36 36 L49.5 29.5" fill="none" stroke="#fef08a" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+                    <path d="M44.5 28.5 L50.5 29 L49 35" fill="none" stroke="#fef08a" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
                   <div>
                     <Text strong style={{ fontSize: 14, display: 'block', lineHeight: 1.2 }}>Discover amzn</Text>
                     <Text type="secondary" style={{ fontSize: 10 }}>全能运营工作台</Text>
@@ -891,7 +914,11 @@ function RootApp() {
               if (mod.key === 'neg') {
                 return (
                   <div key={`${mod.key}-${storeVersion}`} style={{ display: visible ? 'block' : 'none' }}>
-                    <NegKeywordTool />
+                    <NegKeywordTool
+                      mcpApp={mcpAppRef.current}
+                      storeId={activeStoreId}
+                      marketplace={currentStoreObj?.marketplace || 'US'}
+                    />
                   </div>
                 );
               }
@@ -913,6 +940,47 @@ function RootApp() {
                 return (
                   <div key={mod.key} style={{ display: visible ? 'block' : 'none' }}>
                     <AbaRankPanel />
+                  </div>
+                );
+              }
+              if (mod.key === 'bsr-monitor') {
+                return (
+                  <div key={mod.key} style={{ display: visible ? 'block' : 'none' }}>
+                    <BsrMonitorPanel />
+                  </div>
+                );
+              }
+              if (mod.key === 'competitor-monitor') {
+                return (
+                  <div key={`${mod.key}-${storeVersion}`} style={{ display: visible ? 'block' : 'none' }}>
+                    <CompetitorMonitorPanel />
+                  </div>
+                );
+              }
+              if (mod.key === 'erp-cockpit') {
+                return (
+                  <div key={`${mod.key}-${storeVersion}`} style={{ display: visible ? 'block' : 'none' }}>
+                    <ErpCockpitPanel
+                      mcpApp={mcpAppRef.current}
+                      storeId={activeStoreId}
+                      storeName={currentStoreObj?.name || activeStoreId}
+                      isDark={isDark}
+                      onNavigateModule={(key) => {
+                        const target = key as ModuleKey;
+                        setActiveKey(target);
+                        setMountedKeys((prev) => (prev.includes(target) ? prev : [...prev, target]));
+                      }}
+                    />
+                  </div>
+                );
+              }
+              if (mod.key === 'review-audit') {
+                return (
+                  <div key={`${mod.key}-${storeVersion}`} style={{ display: visible ? 'block' : 'none' }}>
+                    <ReviewAuditPanel
+                      storeId={activeStoreId}
+                      storeName={currentStoreObj?.name || activeStoreId}
+                    />
                   </div>
                 );
               }

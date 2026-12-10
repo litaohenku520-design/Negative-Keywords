@@ -32,12 +32,26 @@ import { exportWorkbook } from '../shims/exportUtils';
 import { colIndexToLetter, mergeReports, computeSelfCheck, validateReportData, type AppendColConfig, type MatchMode } from './mergeCore';
 import {
   CAMPAIGN_LABELS, CAMPAIGN_TYPE_OPTIONS, detectCampaignTypeFromName,
+  BRAND_RULES, BRAND_RULE_OPTIONS, buildRuleClassifiedSheets,
   buildAutoAppendCols, buildJudgedSheet, LEVEL_COLOR, LEVEL_DISPLAY, RULES, templateToRules, parseDayLabel,
-  type CampaignType, type JudgeLevel, type JudgedSheet,
+  type BrandRuleProfile, type CampaignType, type JudgeLevel, type JudgedSheet, type RuleClassifiedSheet,
   type JudgeTemplate, type JudgeRuleDef, type JudgeCondition, type JudgeMetric, type JudgeOp,
   JUDGE_OP_OPTIONS, JUDGE_LEVEL_OPTIONS, METRIC_LABELS,
 } from './judge';
 import type { SelfCheckResult } from './mergeCore';
+import {
+  BASE_FILTER_TPL_KEY,
+  BASE_ACTIVE_FILTER_IDS_KEY,
+  FILTER_OP_OPTIONS,
+  loadCustomFilterTemplates,
+  saveCustomFilterTemplates,
+  loadActiveFilterIds,
+  saveActiveFilterIds,
+  buildCustomFilterSheets,
+  type CustomFilterSheetTemplate,
+  type FilterSheetCondition,
+  type FilterSheetOp,
+} from './customFilterSheets';
 
 const { Title, Text, Paragraph } = Typography;
 const { Option } = Select;
@@ -721,6 +735,22 @@ const RoasMerge: React.FC = () => {
   const [judgeTplModalOpen, setJudgeTplModalOpen] = useState(false);
   const [editingTpl, setEditingTpl] = useState<JudgeTemplate | null>(null); // null = 新建
 
+  // 品牌否词规则 & 广告模式否词规则（SUANPOT / SUANDUCK + 自动/精确/品牌/Attack&Defend/视频&广泛）
+  const [brandRuleProfile, setBrandRuleProfile] = useState<BrandRuleProfile>(() =>
+    /suanduck/i.test(String(activeShopKey || '')) ? 'suanduck' : 'suanpot',
+  );
+  const [adModeRuleOverride, setAdModeRuleOverride] = useState<'byReport' | CampaignType>('byReport');
+  const [autoBuildRuleSheets, setAutoBuildRuleSheets] = useState<boolean>(true);
+  const [ruleClassifiedSheets, setRuleClassifiedSheets] = useState<RuleClassifiedSheet[]>([]);
+  const [activeRuleSheetTab, setActiveRuleSheetTab] = useState<string>('');
+
+  // 自定义筛选 Sheet 模板（合并前勾选，合并后自动生成独立 Sheet）
+  const [customFilterTemplates, setCustomFilterTemplates] = useState<CustomFilterSheetTemplate[]>([]);
+  const [activeFilterIds, setActiveFilterIds] = useState<string[]>([]);
+  const [filterTplModalOpen, setFilterTplModalOpen] = useState(false);
+  const [editingFilterTpl, setEditingFilterTpl] = useState<CustomFilterSheetTemplate | null>(null);
+  const [activeCustomFilterTab, setActiveCustomFilterTab] = useState<string>('');
+
   // 启动水合标记：首次挂载时加载效果会用 localStorage 还原状态，必须等还原提交后再允许自动保存，
   // 否则挂载时自动保存会用初始空状态（appendCols=[] 等）覆盖已持久化的配置，导致刷新后配置丢失。
   const [hydrated, setHydrated] = useState(false);
@@ -900,6 +930,7 @@ const RoasMerge: React.FC = () => {
     if (!stores.length || !activeShopKey) return;
     _shopKey = activeShopKey || '';
     hydratedShopKeyRef.current = '';
+    setBrandRuleProfile(/suanduck/i.test(_shopKey) ? 'suanduck' : 'suanpot');
     // 等待下面的后端恢复完成，避免用初始状态覆盖该店铺已经保存的配置。
     setHydrated(false);
     // 重新加载预设列表
@@ -909,6 +940,9 @@ const RoasMerge: React.FC = () => {
     // 重新加载判定规则模板
     setJudgeTemplates(loadJudgeTemplates());
     setActiveJudgeTemplateId(null); // 切换店铺回到内置默认规则
+    // 重新加载自定义筛选 Sheet 模板
+    setCustomFilterTemplates(loadCustomFilterTemplates(scopedKeyFor(BASE_FILTER_TPL_KEY, activeShopKey)));
+    setActiveFilterIds(loadActiveFilterIds(scopedKeyFor(BASE_ACTIVE_FILTER_IDS_KEY, activeShopKey)));
     // 重新加载上次配置
     const last = loadLastConfig();
     if (last && Array.isArray(last.cols) && last.cols.length > 0) {
@@ -1540,21 +1574,39 @@ const RoasMerge: React.FC = () => {
       );
 
       // —— 按推广类型分组，构建「判定 Sheet」（每类型一 Sheet，末尾带判定等级列）——
-      const groups: Record<CampaignType, ReportFile[]> = { auto: [], exact: [], brand: [] };
+      const groups: Record<CampaignType, ReportFile[]> = {
+        auto: [],
+        exact: [],
+        brand: [],
+        attackDefend: [],
+        videoBroad: [],
+      };
       reports.forEach((r) => { groups[r.campaignType || 'auto'].push(r); });
 
-      // 判定规则模板：选中模板则按模板规则（需 campaignType 匹配），否则回退内置 RULES
+      // 判定规则模板：选中模板则按模板规则（需 campaignType 匹配），否则按品牌 + 广告模式规则
       const activeTpl = activeJudgeTemplateId
         ? judgeTemplates.find((t) => t.id === activeJudgeTemplateId) ?? null
         : null;
-      const rulesFor = (tp: CampaignType) => {
-        if (activeTpl && (activeTpl.campaignType === 'all' || activeTpl.campaignType === tp)) {
-          return templateToRules(activeTpl);
-        }
-        return RULES[tp];
+      const brandRulesMap = BRAND_RULES[brandRuleProfile] || RULES;
+      const effectiveRulesByType: Record<CampaignType, typeof RULES.auto> = {
+        auto: [],
+        exact: [],
+        brand: [],
+        attackDefend: [],
+        videoBroad: [],
       };
-      if (activeTpl) log(`📐 判定规则模板生效：${activeTpl.name}（适用范围：${activeTpl.campaignType === 'all' ? '全部推广类型' : CAMPAIGN_LABELS[activeTpl.campaignType]}）`);
-      else log('📐 判定规则：使用内置默认规则（未选择判定模板）');
+      const rulesFor = (tp: CampaignType) => {
+        const modeToUse: CampaignType = adModeRuleOverride === 'byReport' ? tp : adModeRuleOverride;
+        const resolved = activeTpl && (activeTpl.campaignType === 'all' || activeTpl.campaignType === modeToUse)
+          ? templateToRules(activeTpl)
+          : (brandRulesMap[modeToUse] || RULES.auto);
+        effectiveRulesByType[tp] = resolved;
+        return resolved;
+      };
+      const brandLabel = brandRuleProfile === 'suanduck' ? 'SUANDUCK' : 'SUANPOT';
+      const modeLabel = adModeRuleOverride === 'byReport' ? '按报告各自广告模式' : CAMPAIGN_LABELS[adModeRuleOverride];
+      if (activeTpl) log(`📐 判定规则模板生效：${activeTpl.name}（品牌：${brandLabel}，模式：${modeLabel}）`);
+      else log(`📐 判定规则生效：${brandLabel} 否词规则（广告模式：${modeLabel}）`);
 
       const builtSheets: JudgedSheet[] = [];
       (Object.keys(groups) as CampaignType[]).forEach((type) => {
@@ -1598,6 +1650,14 @@ const RoasMerge: React.FC = () => {
         }
       });
       setSheets(builtSheets);
+      const nextRuleSheets = autoBuildRuleSheets
+        ? buildRuleClassifiedSheets(builtSheets, effectiveRulesByType, builtSheets.length > 1)
+        : [];
+      setRuleClassifiedSheets(nextRuleSheets);
+      setActiveRuleSheetTab(nextRuleSheets[0]?.id || '');
+      if (nextRuleSheets.length > 0) {
+        log(`📑 已按「${brandLabel} · ${modeLabel}」自动新建 ${nextRuleSheets.length} 个分类 Sheet：${nextRuleSheets.map((s) => `${s.name}(${s.rows.length - 1}行)`).join('、')}`);
+      }
       setActiveSheet(0);
       setFilterLevel('全部');
       setColFilters([]);
@@ -1607,7 +1667,7 @@ const RoasMerge: React.FC = () => {
 
       if (builtSheets.length > 0) {
         const totalRows = builtSheets.reduce((s, sh) => s + (sh.rows.length - 1), 0);
-        message.success(`合并完成！生成 ${builtSheets.length} 个判定 Sheet（共 ${totalRows} 行），可在下方预览/筛选并导出`);
+        message.success(`合并完成！生成 ${builtSheets.length} 个主 Sheet（共 ${totalRows} 行）${nextRuleSheets.length > 0 ? ` + ${nextRuleSheets.length} 个规则分类 Sheet` : ''}`);
       } else {
         message.success('合并完成！（未形成可判定的推广类型分组，每个类型需≥2个报告）');
       }
@@ -1666,6 +1726,91 @@ const RoasMerge: React.FC = () => {
     // 始终保留表头：表格展示会 slice(1)，导出则直接使用完整二维数组。
     return [header, ...rows];
   }, [activeSheetData, filterLevel, colFilters]);
+
+  const customFilterSheets = useMemo(
+    () => buildCustomFilterSheets(sheets, customFilterTemplates, activeFilterIds),
+    [sheets, customFilterTemplates, activeFilterIds],
+  );
+
+  const filterColumnOptions = useMemo(() => {
+    const names = new Set<string>();
+    const addHeader = (h: any) => {
+      const s = String(h ?? '').trim();
+      if (s) names.add(s);
+    };
+    if (sheets.length > 0 && sheets[0].rows[0]) {
+      sheets[0].rows[0].forEach(addHeader);
+    } else {
+      const mainRep = reports[mainIdx];
+      if (mainRep?.data?.[0]) mainRep.data[0].forEach(addHeader);
+      reports.forEach((rep, idx) => {
+        if (idx === mainIdx || !rep.data?.[0]) return;
+        const day = rep.dayLabel ? `(${rep.dayLabel}天)` : '';
+        appendCols.forEach((ac) => names.add(`${day}${ac.label || ''}`));
+        ['花费', '7天总订单数(#)', '总广告投资回报率 (ROAS)', '点击率 (CTR)'].forEach((std) => names.add(`${day}${std}`));
+      });
+      ['判定等级', '命中规则', '建议操作'].forEach(addHeader);
+    }
+    return [...names].map((n) => ({ value: n, label: n }));
+  }, [sheets, reports, mainIdx, appendCols]);
+
+  const toggleCustomFilterId = useCallback((id: string, checked: boolean) => {
+    setActiveFilterIds((prev) => {
+      const next = checked ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((x) => x !== id);
+      saveActiveFilterIds(scopedKeyFor(BASE_ACTIVE_FILTER_IDS_KEY, _shopKey), next);
+      return next;
+    });
+  }, []);
+
+  const openNewFilterTpl = useCallback(() => {
+    setEditingFilterTpl({
+      id: `flt_${Date.now()}`,
+      name: `筛选Sheet_${customFilterTemplates.length + 1}`,
+      logic: 'AND',
+      conditions: [{ column: '花费', op: 'gt', value: '10' }],
+    });
+    setFilterTplModalOpen(true);
+  }, [customFilterTemplates.length]);
+
+  const openEditFilterTpl = useCallback((tpl: CustomFilterSheetTemplate) => {
+    setEditingFilterTpl(JSON.parse(JSON.stringify(tpl)));
+    setFilterTplModalOpen(true);
+  }, []);
+
+  const handleSaveFilterTpl = useCallback(() => {
+    if (!editingFilterTpl) return;
+    const cleanName = editingFilterTpl.name.trim().replace(/[:\\/?*[\]]/g, '').slice(0, 31);
+    if (!cleanName) {
+      message.warning('请输入有效的模板/Sheet 名称');
+      return;
+    }
+    const validConds = editingFilterTpl.conditions.filter((c) => c.column.trim());
+    if (validConds.length === 0) {
+      message.warning('请至少保留一条筛选条件');
+      return;
+    }
+    const toSave: CustomFilterSheetTemplate = { ...editingFilterTpl, name: cleanName, conditions: validConds };
+    setCustomFilterTemplates((prev) => {
+      const exists = prev.some((x) => x.id === toSave.id);
+      const next = exists ? prev.map((x) => (x.id === toSave.id ? toSave : x)) : [...prev, toSave];
+      saveCustomFilterTemplates(scopedKeyFor(BASE_FILTER_TPL_KEY, _shopKey), next);
+      return next;
+    });
+    toggleCustomFilterId(toSave.id, true);
+    setFilterTplModalOpen(false);
+    setEditingFilterTpl(null);
+    message.success(`已保存并勾选筛选模板「${cleanName}」`);
+  }, [editingFilterTpl, toggleCustomFilterId]);
+
+  const handleDeleteFilterTpl = useCallback((id: string) => {
+    setCustomFilterTemplates((prev) => {
+      const next = prev.filter((x) => x.id !== id);
+      saveCustomFilterTemplates(scopedKeyFor(BASE_FILTER_TPL_KEY, _shopKey), next);
+      return next;
+    });
+    toggleCustomFilterId(id, false);
+    message.success('已删除筛选模板');
+  }, [toggleCustomFilterId]);
 
   // —— 导出（按推广类型分多 Sheet，判定等级列着色）——
   const handleExport = useCallback(async () => {
@@ -1773,16 +1918,87 @@ const RoasMerge: React.FC = () => {
           XLSX.utils.book_append_sheet(wb, ws, safeName);
           exportedSheetCount += 1;
         });
+        let ruleExportCount = 0;
+        ruleClassifiedSheets.forEach((rc) => {
+          const rowsToWrite = normalizeRowsForExport(rc.rows);
+          if (rowsToWrite.length < 2) return;
+          // 对齐参考表 `suanpot 劣词优化 11.25`：第 1 行为筛选标准说明，第 2 行为表头，第 3 行起为命中明细
+          const bannerRow = [rc.criterionText, ...new Array(Math.max(0, rowsToWrite[0].length - 1)).fill('')];
+          const sheetRows = [bannerRow, ...rowsToWrite];
+          const ws = XLSX.utils.aoa_to_sheet(sheetRows);
+          const bannerBg = rc.level === '极差' ? 'FEE695' : rc.level === '差' ? 'FCE6D5' : 'FFF2CA';
+          const bannerCell = ws['A1'];
+          if (bannerCell) {
+            bannerCell.s = {
+              fill: { fgColor: { rgb: bannerBg } },
+              font: { bold: true, color: { rgb: '000000' } },
+            };
+          }
+          const header = rowsToWrite[0];
+          const levelColIdx = header.length - 3;
+          for (let c = 0; c < header.length; c++) {
+            const hRef = XLSX.utils.encode_cell({ r: 1, c });
+            if (ws[hRef]) ws[hRef].s = { ...(ws[hRef].s || {}), font: { ...(ws[hRef].s?.font || {}), bold: true } };
+          }
+          for (let r = 2; r < sheetRows.length; r++) {
+            for (let c = 0; c < header.length; c++) {
+              const bg = rc.columnColors?.[c];
+              if (bg) {
+                const ref = XLSX.utils.encode_cell({ r, c });
+                if (ws[ref]) ws[ref].s = { ...(ws[ref].s || {}), fill: { fgColor: { rgb: bg.replace('#', '').toUpperCase() } } };
+              }
+            }
+            const lv = sheetRows[r][levelColIdx] as JudgeLevel;
+            const rgb = (LEVEL_COLOR[lv] || '#BFBFBF').replace('#', '').toUpperCase();
+            const lRef = XLSX.utils.encode_cell({ r, c: levelColIdx });
+            if (ws[lRef]) {
+              ws[lRef].s = {
+                fill: { fgColor: { rgb } },
+                font: { bold: true, color: { rgb: lv === '较差' ? '000000' : 'FFFFFF' } },
+                alignment: { horizontal: 'center' },
+              };
+            }
+          }
+          ws['!cols'] = header.map((_: any, ci: number) => ({ wch: ci >= levelColIdx ? 18 : 16 }));
+          const baseName = (rc.name || '分类结果').replace(/[:\\/?*[\]]/g, '').slice(0, 31) || '分类结果';
+          let safeName = baseName;
+          let suffix = 2;
+          while (usedSheetNames.has(safeName)) {
+            const suffixText = `_${suffix++}`;
+            safeName = `${baseName.slice(0, 31 - suffixText.length)}${suffixText}`;
+          }
+          usedSheetNames.add(safeName);
+          XLSX.utils.book_append_sheet(wb, ws, safeName);
+          exportedSheetCount += 1;
+          ruleExportCount += 1;
+        });
+        let customExportCount = 0;
+        customFilterSheets.forEach((cf) => {
+          const rowsToWrite = normalizeRowsForExport(cf.rows);
+          const ws = XLSX.utils.aoa_to_sheet(rowsToWrite);
+          writeJudgedSheet(ws, rowsToWrite, cf.columnColors);
+          const baseName = (cf.name || '筛选结果').replace(/[:\\/?*[\]]/g, '').slice(0, 31) || '筛选结果';
+          let safeName = baseName;
+          let suffix = 2;
+          while (usedSheetNames.has(safeName)) {
+            const suffixText = `_${suffix++}`;
+            safeName = `${baseName.slice(0, 31 - suffixText.length)}${suffixText}`;
+          }
+          usedSheetNames.add(safeName);
+          XLSX.utils.book_append_sheet(wb, ws, safeName);
+          exportedSheetCount += 1;
+          customExportCount += 1;
+        });
         if (exportedSheetCount === 0) throw new Error('没有可导出的有效 Sheet');
         const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
         const shopSuffix = activeShopKey ? `_${activeShopKey}` : '';
         await exportWorkbook({ wb, fileName: `ROAS判定合并${shopSuffix}_${dateStr}`, cellStyles: true, throwOnError: true });
-        message.success(`已导出 ${exportedSheetCount} 个 Sheet（按推广类型分表，判定等级列已着色）`);
+        message.success(`已导出 ${exportedSheetCount} 个 Sheet（含 ${ruleExportCount} 个规则分类 Sheet、${customExportCount} 个自定义筛选 Sheet）`);
       }
     } catch (e: any) {
       message.error(`导出失败: ${e.message}`);
     }
-  }, [sheets, activeShopKey, exportScope, activeSheetData, filteredRows, filterLevel, colFilters]);
+  }, [sheets, ruleClassifiedSheets, customFilterSheets, activeShopKey, exportScope, activeSheetData, filteredRows, filterLevel, colFilters]);
 
   // —— 预览表格 columns（带追加列彩色表头）——
   const PREVIEW_DAY_COLORS: Record<string, string> = {
@@ -2386,6 +2602,45 @@ const RoasMerge: React.FC = () => {
         </Space>
       </Card>
 
+      {/* —— 自定义筛选 Sheet 模板（合并前勾选，合并后自动生成独立 Sheet）—— */}
+      <Card
+        size="small"
+        style={{ marginBottom: 16 }}
+        title={<Space><SearchOutlined />自定义筛选 Sheet 模板（合并后自动单独建表）</Space>}
+        extra={
+          <Button size="small" type="primary" icon={<PlusOutlined />} onClick={openNewFilterTpl}>
+            新增筛选模板
+          </Button>
+        }
+      >
+        <Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 8 }}>
+          在合并前勾选需要筛选的规则模板（支持任意列、大于/小于/等于/包含/不包含等 12 种条件及多条件 AND/OR 组合）。保存并勾选后，执行合并与导出时将自动为每个模板单独创建独立 Sheet。
+        </Paragraph>
+        {customFilterTemplates.length === 0 ? (
+          <Text type="secondary" style={{ fontSize: 12 }}>暂无筛选模板，点击右上角「新增筛选模板」即可自由创建。</Text>
+        ) : (
+          <Space wrap size={10}>
+            {customFilterTemplates.map((t) => {
+              const checked = activeFilterIds.includes(t.id);
+              return (
+                <span key={t.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 8px', border: '1px solid #dbeafe', borderRadius: 6, background: checked ? '#eff6ff' : '#fff' }}>
+                  <Checkbox checked={checked} onChange={(e) => toggleCustomFilterId(t.id, e.target.checked)}>
+                    <Text strong={checked}>{t.name}</Text>
+                    <Tag style={{ marginLeft: 4, fontSize: 10 }}>{t.logic} · {t.conditions.length}条</Tag>
+                  </Checkbox>
+                  <Tooltip title="编辑筛选模板">
+                    <Button size="small" type="text" icon={<EditOutlined />} onClick={() => openEditFilterTpl(t)} />
+                  </Tooltip>
+                  <Popconfirm title="删除该筛选模板？" onConfirm={() => handleDeleteFilterTpl(t.id)} okText="删除" cancelText="取消">
+                    <Button size="small" type="text" danger icon={<DeleteOutlined />} />
+                  </Popconfirm>
+                </span>
+              );
+            })}
+          </Space>
+        )}
+      </Card>
+
       <Card
         title="报告列表（双击设为主报告）"
         size="small"
@@ -2537,6 +2792,36 @@ const RoasMerge: React.FC = () => {
 
       {/* —— 执行合并 —— */}
       <Card size="small" style={{ marginBottom: 16 }}>
+        <Space wrap size={[12, 8]}>
+          <Space size={6}>
+            <Text strong>品牌否词规则：</Text>
+            <Select
+              value={brandRuleProfile}
+              onChange={(v: BrandRuleProfile) => setBrandRuleProfile(v)}
+              style={{ width: 150 }}
+              options={BRAND_RULE_OPTIONS}
+            />
+          </Space>
+          <Space size={6}>
+            <Text strong>广告模式规则：</Text>
+            <Select
+              value={adModeRuleOverride}
+              onChange={(v: 'byReport' | CampaignType) => setAdModeRuleOverride(v)}
+              style={{ width: 185 }}
+              options={[
+                { value: 'byReport', label: '按报告各自广告模式' },
+                ...CAMPAIGN_TYPE_OPTIONS,
+              ]}
+            />
+          </Space>
+          <Checkbox
+            checked={autoBuildRuleSheets}
+            onChange={(e) => setAutoBuildRuleSheets(e.target.checked)}
+          >
+            合并时按规则自动新建分类 Sheet（极差 / 差 / 较差）
+          </Checkbox>
+        </Space>
+        <Divider style={{ margin: '10px 0' }} />
         <Space>
           <Button
             type="primary"
@@ -2571,6 +2856,45 @@ const RoasMerge: React.FC = () => {
             </Text>
           )}
         </Space>
+      </Card>
+
+      {/* —— 自定义筛选 Sheet 模板（合并前勾选，合并后自动生成独立 Sheet）—— */}
+      <Card
+        size="small"
+        style={{ marginBottom: 16 }}
+        title={<Space><SearchOutlined />自定义筛选 Sheet 模板（合并后自动单独建表）</Space>}
+        extra={
+          <Button size="small" type="primary" icon={<PlusOutlined />} onClick={openNewFilterTpl}>
+            新增筛选模板
+          </Button>
+        }
+      >
+        <Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 8 }}>
+          在合并前勾选需要筛选的规则模板（支持任意列、大于/小于/等于/包含/不包含等 12 种条件及多条件 AND/OR 组合）。保存并勾选后，执行合并与导出时将自动为每个模板单独创建独立 Sheet。
+        </Paragraph>
+        {customFilterTemplates.length === 0 ? (
+          <Text type="secondary" style={{ fontSize: 12 }}>暂无筛选模板，点击右上角「新增筛选模板」即可自由创建。</Text>
+        ) : (
+          <Space wrap size={10}>
+            {customFilterTemplates.map((t) => {
+              const checked = activeFilterIds.includes(t.id);
+              return (
+                <span key={t.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 8px', border: '1px solid #dbeafe', borderRadius: 6, background: checked ? '#eff6ff' : '#fff' }}>
+                  <Checkbox checked={checked} onChange={(e) => toggleCustomFilterId(t.id, e.target.checked)}>
+                    <Text strong={checked}>{t.name}</Text>
+                    <Tag style={{ marginLeft: 4, fontSize: 10 }}>{t.logic} · {t.conditions.length}条</Tag>
+                  </Checkbox>
+                  <Tooltip title="编辑筛选模板">
+                    <Button size="small" type="text" icon={<EditOutlined />} onClick={() => openEditFilterTpl(t)} />
+                  </Tooltip>
+                  <Popconfirm title="删除该筛选模板？" onConfirm={() => handleDeleteFilterTpl(t.id)} okText="删除" cancelText="取消">
+                    <Button size="small" type="text" danger icon={<DeleteOutlined />} />
+                  </Popconfirm>
+                </span>
+              );
+            })}
+          </Space>
+        )}
       </Card>
 
       {/* —— ABA 搜索词排名设置 —— */}
@@ -2632,6 +2956,45 @@ const RoasMerge: React.FC = () => {
             </Space>
           )}
         </Space>
+      </Card>
+
+      {/* —— 自定义筛选 Sheet 模板（合并前勾选，合并后自动生成独立 Sheet）—— */}
+      <Card
+        size="small"
+        style={{ marginBottom: 16 }}
+        title={<Space><SearchOutlined />自定义筛选 Sheet 模板（合并后自动单独建表）</Space>}
+        extra={
+          <Button size="small" type="primary" icon={<PlusOutlined />} onClick={openNewFilterTpl}>
+            新增筛选模板
+          </Button>
+        }
+      >
+        <Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 8 }}>
+          在合并前勾选需要筛选的规则模板（支持任意列、大于/小于/等于/包含/不包含等 12 种条件及多条件 AND/OR 组合）。保存并勾选后，执行合并与导出时将自动为每个模板单独创建独立 Sheet。
+        </Paragraph>
+        {customFilterTemplates.length === 0 ? (
+          <Text type="secondary" style={{ fontSize: 12 }}>暂无筛选模板，点击右上角「新增筛选模板」即可自由创建。</Text>
+        ) : (
+          <Space wrap size={10}>
+            {customFilterTemplates.map((t) => {
+              const checked = activeFilterIds.includes(t.id);
+              return (
+                <span key={t.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 8px', border: '1px solid #dbeafe', borderRadius: 6, background: checked ? '#eff6ff' : '#fff' }}>
+                  <Checkbox checked={checked} onChange={(e) => toggleCustomFilterId(t.id, e.target.checked)}>
+                    <Text strong={checked}>{t.name}</Text>
+                    <Tag style={{ marginLeft: 4, fontSize: 10 }}>{t.logic} · {t.conditions.length}条</Tag>
+                  </Checkbox>
+                  <Tooltip title="编辑筛选模板">
+                    <Button size="small" type="text" icon={<EditOutlined />} onClick={() => openEditFilterTpl(t)} />
+                  </Tooltip>
+                  <Popconfirm title="删除该筛选模板？" onConfirm={() => handleDeleteFilterTpl(t.id)} okText="删除" cancelText="取消">
+                    <Button size="small" type="text" danger icon={<DeleteOutlined />} />
+                  </Popconfirm>
+                </span>
+              );
+            })}
+          </Space>
+        )}
       </Card>
       {mergeLog.length > 0 && (
         <Card size="small" title="执行日志" style={{ marginBottom: 16 }}>
@@ -3119,6 +3482,213 @@ const RoasMerge: React.FC = () => {
         </div>
       )}
     </Modal>
+
+    {/* —— 自定义筛选 Sheet 模板编辑弹窗 —— */}
+    <Modal
+      title="编辑自定义筛选 Sheet 模板"
+      open={filterTplModalOpen}
+      width={720}
+      onOk={handleSaveFilterTpl}
+      onCancel={() => { setFilterTplModalOpen(false); setEditingFilterTpl(null); }}
+      okText="保存并勾选"
+      cancelText="取消"
+    >
+      {editingFilterTpl && (
+        <Space direction="vertical" style={{ width: '100%' }} size={12}>
+          <Row gutter={12} align="middle">
+            <Col flex="auto">
+              <Text strong>模板 / 独立 Sheet 名称：</Text>
+              <Input
+                style={{ marginTop: 4 }}
+                placeholder="例如：高花费零单否定 / 低ROAS词"
+                value={editingFilterTpl.name}
+                onChange={(e) => setEditingFilterTpl({ ...editingFilterTpl, name: e.target.value })}
+              />
+            </Col>
+            <Col>
+              <Text strong>多条件关系：</Text>
+              <div style={{ marginTop: 4 }}>
+                <Select
+                  value={editingFilterTpl.logic}
+                  onChange={(v: 'AND' | 'OR') => setEditingFilterTpl({ ...editingFilterTpl, logic: v })}
+                  style={{ width: 150 }}
+                  options={[
+                    { value: 'AND', label: '全部满足 (AND)' },
+                    { value: 'OR', label: '任一满足 (OR)' },
+                  ]}
+                />
+              </div>
+            </Col>
+          </Row>
+          <Divider style={{ margin: '6px 0' }} />
+          {editingFilterTpl.conditions.map((cond, idx) => (
+            <Row key={idx} gutter={8} align="middle">
+              <Col flex="1 1 220px">
+                <Select
+                  showSearch
+                  allowClear={false}
+                  style={{ width: '100%' }}
+                  placeholder="选择或输入列名"
+                  value={cond.column}
+                  options={filterColumnOptions}
+                  onChange={(v) => {
+                    const next = [...editingFilterTpl.conditions];
+                    next[idx] = { ...next[idx], column: v };
+                    setEditingFilterTpl({ ...editingFilterTpl, conditions: next });
+                  }}
+                />
+              </Col>
+              <Col>
+                <Select
+                  style={{ width: 130 }}
+                  value={cond.op}
+                  options={FILTER_OP_OPTIONS}
+                  onChange={(v: FilterSheetOp) => {
+                    const next = [...editingFilterTpl.conditions];
+                    next[idx] = { ...next[idx], op: v };
+                    setEditingFilterTpl({ ...editingFilterTpl, conditions: next });
+                  }}
+                />
+              </Col>
+              <Col flex="1 1 160px">
+                <Input
+                  placeholder="筛选值（数字或文本）"
+                  value={cond.value}
+                  onChange={(e) => {
+                    const next = [...editingFilterTpl.conditions];
+                    next[idx] = { ...next[idx], value: e.target.value };
+                    setEditingFilterTpl({ ...editingFilterTpl, conditions: next });
+                  }}
+                />
+              </Col>
+              <Col>
+                <Button
+                  type="text"
+                  danger
+                  icon={<CloseOutlined />}
+                  onClick={() => {
+                    const next = editingFilterTpl.conditions.filter((_, i) => i !== idx);
+                    setEditingFilterTpl({ ...editingFilterTpl, conditions: next });
+                  }}
+                />
+              </Col>
+            </Row>
+          ))}
+          <Button
+            type="dashed"
+            block
+            icon={<PlusOutlined />}
+            onClick={() =>
+              setEditingFilterTpl({
+                ...editingFilterTpl,
+                conditions: [...editingFilterTpl.conditions, { column: '客户搜索词', op: 'contains', value: '' }],
+              })
+            }
+          >
+            添加筛选条件
+          </Button>
+        </Space>
+      )}
+    </Modal>
+
+      {/* —— 按品牌+广告模式自动新建分类 Sheet 预览 —— */}
+      {ruleClassifiedSheets.length > 0 && (
+        <Card
+          size="small"
+          title={<Space><FileExcelOutlined />按「{brandRuleProfile === 'suanduck' ? 'SUANDUCK' : 'SUANPOT'}」否词规则自动分类 Sheet（导出时同步生成，第1行带筛选标准）</Space>}
+          style={{ marginBottom: 16 }}
+        >
+          <Tabs
+            activeKey={activeRuleSheetTab || ruleClassifiedSheets[0]?.id}
+            onChange={setActiveRuleSheetTab}
+            items={ruleClassifiedSheets.map((rc) => {
+              const header = rc.rows[0] || [];
+              const previewRows = rc.rows.slice(1, 201).map((r, ri) => {
+                const obj: Record<string, any> = { key: ri };
+                header.forEach((_h: any, ci: number) => { obj[`c${ci}`] = r[ci]; });
+                return obj;
+              });
+              return {
+                key: rc.id,
+                label: (
+                  <Space size={4}>
+                    <Tag color={levelToAntdColor(rc.level)} style={{ marginRight: 0 }}>{rc.level}</Tag>
+                    <span>{rc.name}</span>
+                    <Tag color="blue">{rc.rows.length - 1} 行</Tag>
+                  </Space>
+                ),
+                children: (
+                  <div>
+                    <Alert
+                      type={rc.level === '极差' ? 'error' : rc.level === '差' ? 'warning' : 'info'}
+                      showIcon
+                      style={{ marginBottom: 8 }}
+                      message={`筛选标准：${rc.criterionText}`}
+                    />
+                    <Table
+                      size="small"
+                      dataSource={previewRows}
+                      pagination={{ pageSize: 15 }}
+                      scroll={{ x: Math.max(800, header.length * 120) }}
+                      columns={header.map((h: any, ci: number) => ({
+                        title: String(h ?? ''),
+                        dataIndex: `c${ci}`,
+                        width: 130,
+                        ellipsis: true,
+                      }))}
+                    />
+                  </div>
+                ),
+              };
+            })}
+          />
+        </Card>
+      )}
+
+      {/* —— 自定义筛选 Sheet 预览 —— */}
+      {customFilterSheets.length > 0 && (
+        <Card
+          size="small"
+          title={<Space><FileExcelOutlined />自定义筛选独立 Sheet 预览（导出时将自动单独生成以下 Sheet）</Space>}
+          style={{ marginBottom: 16 }}
+        >
+          <Tabs
+            activeKey={activeCustomFilterTab || customFilterSheets[0]?.id}
+            onChange={setActiveCustomFilterTab}
+            items={customFilterSheets.map((cf) => {
+              const header = cf.rows[0] || [];
+              const previewRows = cf.rows.slice(1, 201).map((r, ri) => {
+                const obj: Record<string, any> = { key: ri };
+                header.forEach((h: any, ci: number) => { obj[`c${ci}`] = r[ci]; });
+                return obj;
+              });
+              return {
+                key: cf.id,
+                label: (
+                  <Space size={4}>
+                    <span>{cf.name}</span>
+                    <Tag color="blue">{cf.hitCount} 行</Tag>
+                  </Space>
+                ),
+                children: (
+                  <Table
+                    size="small"
+                    dataSource={previewRows}
+                    pagination={{ pageSize: 15 }}
+                    scroll={{ x: Math.max(800, header.length * 120) }}
+                    columns={header.map((h: any, ci: number) => ({
+                      title: String(h ?? ''),
+                      dataIndex: `c${ci}`,
+                      width: 130,
+                      ellipsis: true,
+                    }))}
+                  />
+                ),
+              };
+            })}
+          />
+        </Card>
+      )}
 
     </div>
   );};

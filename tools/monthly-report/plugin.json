@@ -1,0 +1,12 @@
+{
+  "name": "upbestks-monthly-report",
+  "displayName": "UPBestKS 月报汇总",
+  "version": "1.0.0",
+  "logo": "assets/logo.svg",
+  "description": "UPBestKS 月度运营与损益汇总看板：集成全成本 P&L 核算（FBA/采购+头程/佣金/广告）、14款机型 TACoS 与退款合并分析、8大颜色表现、新老品对比及全量 SKU 明细，常驻侧边栏。",
+  "suggestedPrompts": [
+    "打开 UPBestKS 月报汇总看板",
+    "查看 2026年11月各机型 TACoS 与退款率",
+    "调整单件 FBA 或头程参数重算本月净利润"
+  ]
+}

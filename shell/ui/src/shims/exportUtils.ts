@@ -1,15 +1,42 @@
 import * as XLSX from 'xlsx-js-style';
 import { message } from 'antd';
 
+const EXPORT_CHUNK_CHARS = 262_144; // 256 KB base64 (divisible by 4), safe for MCP WebSocket limit
+
 async function saveViaMcpBackend(fileName: string, base64Content: string): Promise<string | null> {
   if (typeof window !== 'undefined' && typeof (window as any).__MCP_API_FETCH__ === 'function') {
-    const res = await (window as any).__MCP_API_FETCH__('/api/export/save', {
-      method: 'POST',
-      body: JSON.stringify({ fileName, base64Content }),
-    });
-    if (res?.path) {
-      message.success(`文件已保存到：${res.path}`, 6);
-      return res.path;
+    const apiFetch = (window as any).__MCP_API_FETCH__;
+    if (base64Content.length <= EXPORT_CHUNK_CHARS) {
+      const res = await apiFetch('/api/export/save', {
+        method: 'POST',
+        body: JSON.stringify({ fileName, base64Content }),
+      });
+      if (res?.path) {
+        message.success(`文件已保存到：${res.path}`, 6);
+        return res.path;
+      }
+      return null;
+    }
+
+    const totalChunks = Math.ceil(base64Content.length / EXPORT_CHUNK_CHARS);
+    const uploadId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    let lastRes: any = null;
+    for (let i = 0; i < totalChunks; i += 1) {
+      const slice = base64Content.slice(i * EXPORT_CHUNK_CHARS, (i + 1) * EXPORT_CHUNK_CHARS);
+      lastRes = await apiFetch('/api/export/save', {
+        method: 'POST',
+        body: JSON.stringify({
+          fileName,
+          base64Content: slice,
+          uploadId,
+          chunkIndex: i,
+          totalChunks,
+        }),
+      });
+    }
+    if (lastRes?.path) {
+      message.success(`文件已保存到：${lastRes.path}`, 6);
+      return lastRes.path;
     }
   }
   return null;

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "monthly_report": {
+      "command": "C:\\Users\\admin\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "args": ["${PLUGIN_ROOT}/server/mcp_server.py"],
+      "env": {
+        "PYTHONIOENCODING": "utf-8",
+        "PYTHONUTF8": "1"
+      }
+    }
+  }
+}

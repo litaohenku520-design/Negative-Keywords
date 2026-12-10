@@ -22,7 +22,10 @@ import {
 } from './engines/file-io.mjs';
 import {
   analyzeInventorySales,
+  clearModelMapping,
+  importModelMappingFile,
   loadInventorySalesResult,
+  loadModelMapping,
   previewInventoryFileHeaders,
 } from './engines/inventory-sales-engine.mjs';
 import { getCanonicalOverview, getCanonicalStatus, queueCanonicalImport } from './engines/canonical-bridge.mjs';
@@ -383,6 +386,31 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       inputSchema: { type: 'object', properties: {} },
       _meta: { ui: { visibility: ['app'] } },
     },
+    {
+      name: 'inventory_sales_get_model_mapping',
+      title: '读取机型SKU映射',
+      description: '读取当前店铺已保存的 MSKU 到机型映射表摘要。',
+      inputSchema: { type: 'object', properties: {} },
+      _meta: { ui: { visibility: ['app'] } },
+    },
+    {
+      name: 'inventory_sales_import_model_mapping',
+      title: '导入机型SKU映射文件',
+      description: '从已上传的 Excel/CSV/TXT 映射文件导入原始MSKU到映射机型规则并持久化保存。',
+      inputSchema: {
+        type: 'object',
+        required: ['filePath'],
+        properties: { filePath: { type: 'string' } },
+      },
+      _meta: { ui: { visibility: ['app'] } },
+    },
+    {
+      name: 'inventory_sales_clear_model_mapping',
+      title: '清空机型SKU映射',
+      description: '清除当前店铺自定义的机型SKU映射文件。',
+      inputSchema: { type: 'object', properties: {} },
+      _meta: { ui: { visibility: ['app'] } },
+    },
   ],
 }));
 
@@ -577,6 +605,30 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       return {
         content: [{ type: 'text', text: '已清空本插件保存的库存销售上传文件、结果和导出文件。' }],
         structuredContent: { cleared: true },
+      };
+    }
+
+    if (name === 'inventory_sales_get_model_mapping') {
+      const info = loadModelMapping();
+      return {
+        content: [{ type: 'text', text: info.count ? `已加载 ${info.count} 条机型映射（${info.fileName}）。` : '当前未配置机型SKU映射。' }],
+        structuredContent: { fileName: info.fileName, updatedAt: info.updatedAt, count: info.count },
+      };
+    }
+
+    if (name === 'inventory_sales_import_model_mapping') {
+      const info = await importModelMappingFile(resolveUploadedFile(args.filePath));
+      return {
+        content: [{ type: 'text', text: `已导入 ${info.count} 条机型SKU映射（${info.fileName}）。` }],
+        structuredContent: { fileName: info.fileName, updatedAt: info.updatedAt, count: info.count },
+      };
+    }
+
+    if (name === 'inventory_sales_clear_model_mapping') {
+      const info = clearModelMapping();
+      return {
+        content: [{ type: 'text', text: '已清空自定义机型SKU映射。' }],
+        structuredContent: { fileName: info.fileName, updatedAt: info.updatedAt, count: info.count },
       };
     }
 

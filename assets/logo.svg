@@ -1,5 +1,35 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect x="4" y="4" width="56" height="56" rx="14" fill="#1677ff"/>
-  <circle cx="32" cy="32" r="18" fill="none" stroke="#ffffff" stroke-width="5"/>
-  <line x1="19" y1="19" x2="45" y2="45" stroke="#ff4d4f" stroke-width="5.5" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="bgGrad" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="55%" stop-color="#1E3A8A"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="tGrad" x1="15" y1="12" x2="49" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#DBEAFE"/>
+    </linearGradient>
+    <linearGradient id="riseGrad" x1="13" y1="53" x2="51" y2="33" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#FDE047"/>
+    </linearGradient>
+  </defs>
+
+  <!-- App Icon Base -->
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#bgGrad)"/>
+  <rect x="4.75" y="4.75" width="54.5" height="54.5" rx="15.25" fill="none" stroke="#60A5FA" stroke-opacity="0.35" stroke-width="1.5"/>
+
+  <!-- Bold Upper-Center Letter T -->
+  <rect x="15" y="12" width="34" height="6.5" rx="3" fill="url(#tGrad)"/>
+  <rect x="28.5" y="16.5" width="7" height="17.5" rx="3" fill="url(#tGrad)"/>
+
+  <!-- Bottom Ascending Sales Step Bars (最下方：4级节节上升阶梯) -->
+  <rect x="13" y="47" width="7" height="6" rx="2" fill="url(#riseGrad)" opacity="0.85"/>
+  <rect x="23" y="44" width="7" height="9" rx="2" fill="url(#riseGrad)" opacity="0.90"/>
+  <rect x="33" y="40" width="7" height="13" rx="2" fill="url(#riseGrad)" opacity="0.95"/>
+  <rect x="43" y="35" width="7" height="18" rx="2" fill="url(#riseGrad)"/>
+
+  <!-- Rising Trend Arrow Along the Top of the Steps -->
+  <path d="M13 43.5 L26 40 L36 36 L49.5 29.5" fill="none" stroke="#FDE047" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M44.5 28.5 L50.5 29 L49 35" fill="none" stroke="#FDE047" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

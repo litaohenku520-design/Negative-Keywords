@@ -481,7 +481,10 @@ def _alias_variants(alias: str) -> List[str]:
 def _alias_regex(norm_alias: str) -> str:
     # Allow optional spaces between letters and digits, e.g. IPHONE17E -> iPhone\s*17\s*E
     parts = re.findall(r"[A-Z]+|\d+", norm_alias)
-    return r"\b" + r"\s*".join(re.escape(p) for p in parts) + r"\b"
+    pattern = r"\b" + r"\s*".join(re.escape(p) for p in parts) + r"\b"
+    if norm_alias.endswith("PRO") and not norm_alias.endswith("PROMAX"):
+        pattern += r"(?!\s*Max\b)"
+    return pattern
 
 
 def _match_compatible_groups(
@@ -546,6 +549,15 @@ def _check_model_match(
             return (m.group(0), True, False)
         return (extracted, False, False)
 
+    # B3. 特殊用户确认规则：iPhone 17 Pro 与 iPhone 18 Pro 通用保留（排除 Pro Max）
+    if target_norm in ("IP17PRO", "IPHONE17PRO", "IP18PRO", "IPHONE18PRO"):
+        if re.search(r"\b(?:iPhone|IP)\s*(?:17|18)\s*Pro\s*Max\b", text, re.I):
+            return (extracted, False, False)
+        m = re.search(r"\b(?:iPhone|IP)\s*(17|18)\s*Pro\b", text, re.I)
+        if m:
+            return (m.group(0), True, False)
+        return (extracted, False, False)
+
     # C. 通用 iPhone 解析：IP + 数字 + 变体 (例如 IP15, IP15PRO, IP15PM, IP16E, IP13)
     ip_m = re.match(r"^(?:IP|IPHONE)(1[1-9]|[7-9]|X[SR]?|SE)(PROMAX|PM|PRO|PLUS|MINI|AIR|E)?$", target_norm)
     if ip_m:
@@ -554,6 +566,9 @@ def _check_model_match(
         # 查找文本中的 iPhone / IP 描述
         m_list = re.findall(rf"\b(?:iPhone|IP)\s*{gen}\s*(Pro\s*Max|PM|Pro|Plus|Mini|Air|e)?\b", text, re.I)
         if not m_list:
+            # 苹果官方命名中 iPhone 17 Air 也常直接写作 iPhone Air
+            if gen == "17" and var == "AIR" and re.search(r"\b(?:Apple\s+)?iPhone\s+Air\b", text, re.I):
+                return ("iPhone Air", True, False)
             # 文本中没有该代 iPhone
             return (extracted, False, False)
 
@@ -594,6 +609,12 @@ def _check_model_match(
                 item_var = (item or "").strip().upper()
                 if item_var == "MINI":
                     return (f"iPhone {gen} Mini", True, False)
+            return (extracted, False, False)
+        elif var == "AIR":
+            for item in m_list:
+                item_var = (item or "").strip().upper()
+                if item_var == "AIR":
+                    return (f"iPhone {gen} Air", True, False)
             return (extracted, False, False)
 
     # 2. Xiaomi (XM / XIAOMI / MI) 系列

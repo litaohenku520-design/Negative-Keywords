@@ -15,7 +15,8 @@ def get_overview(store_id: str, db_root: Path) -> dict:
     database = db_root / store_id / "analytics.db"
     overview = {"storeId": store_id, "available": database.is_file(), "sales": None, "ads": None,
                 "inventory": None, "restock": None, "shipments": None, "searchTerms": None,
-                "placements": None, "campaignMetadata": None}
+                "placements": None, "campaignMetadata": None,
+                "productMaster": None, "linkageAlerts": None, "profitSnapshot": None}
     if not database.is_file():
         return overview
     db = sqlite3.connect(f"file:{database.as_posix()}?mode=ro", uri=True)
@@ -104,6 +105,14 @@ def get_overview(store_id: str, db_root: Path) -> dict:
                              "FROM fact_campaign_metadata WHERE source_id=?", (source["id"],)).fetchone()
             overview["campaignMetadata"] = {"source": source["filename"], "lines": row["lines"],
                                             "distinctIds": row["distinctIds"], "importedAt": source["imported_at"]}
+
+        try:
+            has_dim = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dim_product'").fetchone()
+            if has_dim:
+                pm = db.execute("SELECT COUNT(*), SUM(CASE WHEN unit_cost IS NULL THEN 1 ELSE 0 END) FROM dim_product").fetchone()
+                overview["productMaster"] = {"total": pm[0] or 0, "missingCostCount": pm[1] or 0}
+        except sqlite3.Error:
+            pass
     finally:
         db.close()
     return overview

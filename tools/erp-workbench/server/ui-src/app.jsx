@@ -113,6 +113,7 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
   const [canonicalOverview, setCanonicalOverview] = useState(null);
   const [skipColMatch, setSkipColMatch] = useState(false);
   const [showMatchSettings, setShowMatchSettings] = useState(false);
+  const [modelMappingInfo, setModelMappingInfo] = useState({ fileName: '', updatedAt: '', count: 0 });
   const [restockMemo, setRestockMemo] = useState([]);
   const [riskFilter, setRiskFilter] = useState('all');
   const [searchSku, setSearchSku] = useState('');
@@ -165,6 +166,9 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
       setSourcePreviews(sources);
       setColumnMapping(Object.fromEntries(['suanduck', 'fba', 'restock', 'ad', 'ad30d', 'shipment'].map((source) => [source, sources[source]?.autoMapping || {}])));
       if (res?.result) void loadAllResultRows(res.result);
+    });
+    callTool('inventory_sales_get_model_mapping', {}, { showBusy: false }).then((info) => {
+      if (info && typeof info.count === 'number') setModelMappingInfo(info);
     });
   }, [ready, resultRestored]);
 
@@ -735,6 +739,51 @@ function InventorySalesTab({ ready, storeId, callTool, busy }) {
           </Col>
           {renderSource('shipment', '④ FBA货件数据（物流详情必需）', shipmentPath, setShipmentPath, '.xlsx,.xlsm,.csv', '补充货件编号、状态、运输方式、发货日期和预计到货。')}
           {renderSource('restock', '⑤ 补货建议表（SKU匹配）', restockPath, setRestockPath, '.xlsx,.xlsm,.csv', '导入动态日均销量、采购在途和各周期销量。')}
+          <Col xs={24} md={12} xl={6}>
+            <Card size="small" title="⑥ 机型 SKU 映射表（可选）" bordered style={{ height: '100%' }}>
+              <Dragger showUploadList={false} accept=".xlsx,.xlsm,.csv,.txt" style={{ padding: '8px 0' }} beforeUpload={async (file) => {
+                if (!file?.size) { message.error('所选文件为空'); return false; }
+                let uploadId = '';
+                try {
+                  const session = await callTool('inventory_sales_upload_begin', { fileName: file.name, fileSize: file.size, source: 'model_mapping' }, { showBusy: false });
+                  if (!session?.uploadId) return false;
+                  uploadId = session.uploadId;
+                  const chunkBytes = Math.min(Number(session.chunkBytes) || 32 * 1024, 32 * 1024);
+                  const chunkCount = Math.ceil(file.size / chunkBytes);
+                  for (let index = 0; index < chunkCount; index += 1) {
+                    const start = index * chunkBytes;
+                    const end = Math.min(file.size, start + chunkBytes);
+                    const base64Chunk = await readFileChunkAsBase64(file, start, end);
+                    const progress = await callTool('inventory_sales_upload_chunk', { uploadId, index, base64Chunk }, { showBusy: false });
+                    if (!progress) throw new Error('映射文件分片上传失败');
+                  }
+                  const finishRes = await callTool('inventory_sales_upload_finish', { uploadId }, { showBusy: false });
+                  uploadId = '';
+                  if (!finishRes?.path) throw new Error('映射文件保存失败');
+                  const imported = await callTool('inventory_sales_import_model_mapping', { filePath: finishRes.path });
+                  if (imported) {
+                    setModelMappingInfo(imported);
+                    message.success(`已导入 ${imported.count} 条机型映射（${imported.fileName}）`);
+                  }
+                } catch (cause) {
+                  if (uploadId) await callTool('inventory_sales_upload_abort', { uploadId }, { showBusy: false });
+                  message.error(cause?.message || '机型映射文件导入失败');
+                }
+                return false;
+              }}>
+                <p className="ant-upload-text" style={{ margin: 0 }}>点击或拖拽上传映射表</p>
+                <p className="ant-upload-hint" style={{ marginBottom: 0 }}>支持 XLSX / CSV / TXT，含「原始MSKU」与「映射机型」两列</p>
+              </Dragger>
+              {modelMappingInfo?.count > 0 && <Space size={4} wrap style={{ marginTop: 6 }}>
+                <Tag color="green">已加载 {modelMappingInfo.count.toLocaleString()} 条</Tag>
+                {modelMappingInfo.fileName && <Tag color="blue">{modelMappingInfo.fileName}</Tag>}
+                <Button size="small" type="link" danger style={{ padding: 0 }} onClick={async () => {
+                  const res = await callTool('inventory_sales_clear_model_mapping', {});
+                  if (res) { setModelMappingInfo(res); message.success('已清空自定义机型映射'); }
+                }}>清空</Button>
+              </Space>}
+            </Card>
+          </Col>
         </Row>
         <Divider style={{ margin: '14px 0 10px' }} />
         <Row gutter={[10, 8]} align="middle">

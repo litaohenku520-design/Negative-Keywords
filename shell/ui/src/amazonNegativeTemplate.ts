@@ -86,9 +86,22 @@ export interface AmazonNegativeTemplateCheck {
   skippedMissingCampaign: number;
   skippedMissingAdGroup: number;
   skippedDuplicate: number;
+  skippedOverLimit: number;
   missingCampaignId: number;
   campaignLevelRows: number;
   adGroupLevelRows: number;
+}
+
+export function exceedsAmazonNegativeLimit(
+  keywordText: string,
+  matchType: 'negativeExact' | 'negativePhrase',
+): boolean {
+  const text = clean(keywordText);
+  if (!text) return true;
+  if (text.length > 80) return true;
+  const wordCount = text.split(/\s+/).filter(Boolean).length;
+  const maxWords = matchType === 'negativePhrase' ? 4 : 10;
+  return wordCount > maxWords;
 }
 
 export interface AmazonNegativeTemplateResult {
@@ -328,12 +341,12 @@ export function extractNegativePhraseTerm(searchTerm: string): string {
     // fold/flip 是手机壳功能或品类词，不能附着到前面的机型代码上：
     //   samsung galaxy a04s flip case → a04s
     // “e”后缀必须是独立尾缀；不能把下一单词 echtleder 的首字母并到型号里。
-    /\b(?:a|s|m|f|n|z)\s*[-/]?\s*\d{1,3}(?:\s*(?:ultra|active|lite|mini|plus|edge|pro|max|fe|5g|4g|e(?![a-z])|s(?![a-z])))?(?:\s+(?:plus|ultra|pro|max|fe|edge|active|lite|mini))?/giu,
-    /\biphone\s*\d{1,2}(?:\s*(?:pro\s*max|pro|max|plus|mini|se|e|air))?\b/giu,
-    /\bpixel\s*\d{1,2}(?:\s*(?:pro|xl|a))?\b/giu,
+    /\b(?:a|s|m|f|n|z)\s*[-/]?\s*\d{1,3}(?:\+|(?:\s*(?:ultra|active|lite|mini|plus|edge|pro|max|fe|5g|4g|e(?![a-z])|s(?![a-z]))))?(?:\s+(?:plus|ultra|pro|max|fe|edge|active|lite|mini))?/giu,
+    /\b(?:iphone|ip)\s*\d{1,2}(?:\s*(?:pro\s*max|pro|max|plus|mini|se|e|air))?\b/giu,
+    /\bpixel\s*\d{1,2}(?:\s*(?:pro\s*xl|pro|xl|a))?\b/giu,
     /\b(?:galaxy\s+)?note\s*\d{1,2}(?:\s*(?:pro|plus|ultra))?\b/giu,
     /\b(?:z\s*)?(?:fold|flip)\s*\d{1,2}\b/giu,
-    /\b(?:moto(?:rola)?|oneplus|revvl|lg)\s+[a-z]?\s*\d{1,4}[a-z]?\b/giu,
+    /\b(?:moto(?:rola)?|oneplus|revvl|lg)\s+(?:v\+|[a-z]?\s*\d{1,4}[a-z]?(?:\s*(?:pro|plus|\+))?)/giu,
   ];
 
   const candidates: Array<{ value: string; index: number }> = [];
@@ -375,6 +388,24 @@ export function extractNegativePhraseTerm(searchTerm: string): string {
         .replace(/\s+/g, ' ')
         .trim();
       if (!value || !/\d/.test(value)) continue;
+
+      // 框架规则 1：排除英文冠词 "a" 误粘数字（如 "phone case for a 16 pro iphone"）。
+      // 当字母为独立 "a " + 数字，且前有介词 (for/with/as/on/is/like) 或后接苹果/通用词 (pro/max/plus/mini/air/iphone) 时，
+      // 它不是三星 A 系列机型，跳过该候选。
+      if (/^a\s+\d{1,3}(?:\s|$)/i.test(value)) {
+        const before = text.slice(0, match.index).toLocaleLowerCase();
+        const after = text.slice(match.index + match[0].length).toLocaleLowerCase();
+        if (/(?:^|\s)(?:for|with|as|on|is|like)\s*$/.test(before)
+          || /\b(?:pro|max|plus|mini|air|iphone)\b/i.test(value)
+          || /^\s*(?:pro|max|plus|mini|air|iphone)\b/i.test(after)) {
+          continue;
+        }
+      }
+
+      // 框架规则 2：三星 A/S/M/F/N/Z 系列代码不接受 pro/max/mini/air 后缀（防粘连无关词）。
+      if (/^[asmfnz]\s*\d{1,3}\s*(?:pro|max|mini|air)\b/i.test(value)) {
+        continue;
+      }
 
       // A04E / A 04E / A 04 E 都输出 Amazon 可以按词组匹配的稳定写法 a04e。
       // 只压缩代码本身的空格：a 04 e → a04e；不要把 s24 ultra
@@ -464,6 +495,21 @@ function isMotoModelPhrase(phrase: string): boolean {
   return /^(?:moto|motorola)\b/i.test(normalizeModelText(phrase));
 }
 
+function extractCompetitorBrandPhrase(searchTerm: string, reason: unknown): string {
+  const r = clean(reason);
+  const m = r.match(/含竞品品牌[:：]\s*([^/;]+)/i);
+  if (!m) return '';
+  const brands = m[1].split(/[,，]/).map((b) => clean(b).toLocaleLowerCase()).filter((b) => b.length >= 2);
+  const termLow = clean(searchTerm).toLocaleLowerCase();
+  for (const brand of brands) {
+    const escaped = brand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`(?:^|\\s)${escaped}(?=\\s|$)`, 'i').test(termLow)) {
+      return brand;
+    }
+  }
+  return '';
+}
+
 /** 依据当前导出模式决定写入 Amazon Keyword Text / Match Type 的值。 */
 export function resolveNegativeKeyword(
   searchTerm: string,
@@ -539,6 +585,7 @@ export function buildAmazonNegativeTemplateRows(
     skippedMissingCampaign: 0,
     skippedMissingAdGroup: 0,
     skippedDuplicate: 0,
+    skippedOverLimit: 0,
     missingCampaignId: 0,
     campaignLevelRows: 0,
     adGroupLevelRows: 0,
@@ -577,6 +624,10 @@ export function buildAmazonNegativeTemplateRows(
       modelGroups,
       reason: source.reason,
     });
+    if (exceedsAmazonNegativeLimit(resolvedKeyword.keywordText, resolvedKeyword.matchType)) {
+      check.skippedOverLimit += 1;
+      continue;
+    }
     const dedupeKey = [source.campaignIdMatchName || campaign, campaign, campaignId, outputAdGroupId, resolvedKeyword.keywordText, resolvedKeyword.matchType]
       .map(keyPart)
       .join('|');

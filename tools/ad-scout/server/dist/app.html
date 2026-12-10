@@ -165,31 +165,44 @@
       background: #1e3a8a; border-color: #1e3a8a; color: #fff;
     }
 
-    /* 5 Metric Chart Grid Cards */
+    /* 5 Metric Chart Grid Cards — Wide & Polished */
     .charts-grid-5 {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-      gap: 14px; margin-bottom: 14px;
+      display: grid; grid-template-columns: 1fr;
+      gap: 18px; margin-bottom: 18px;
     }
     .metric-chart-card {
-      background: #ffffff; border: 1px solid var(--border); border-radius: 8px;
-      padding: 12px; transition: transform 0.15s, box-shadow 0.15s;
+      background: linear-gradient(180deg, #ffffff 0%, #fcfdff 100%);
+      border: 1px solid var(--border); border-radius: 12px;
+      padding: 16px 20px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+      transition: box-shadow 0.2s, border-color 0.2s;
+      position: relative;
     }
     .metric-chart-card:hover {
-      box-shadow: 0 4px 12px rgba(0,0,0,0.06);
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.07);
+      border-color: #cbd5e1;
     }
     .metric-chart-header {
-      display: flex; justify-content: space-between; align-items: baseline;
-      margin-bottom: 8px;
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 12px; flex-wrap: wrap; gap: 8px;
+      padding-bottom: 8px; border-bottom: 1px dashed #e2e8f0;
     }
     .metric-chart-title {
-      font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 6px;
+      font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px;
     }
     .metric-chart-stats {
-      font-size: 11px; font-family: var(--font-mono); color: var(--text-muted);
+      font-size: 12px; font-family: var(--font-mono); color: #334155;
+      background: #f1f5f9; padding: 3px 10px; border-radius: 999px; font-weight: 600;
     }
 
-    .svg-box { width: 100%; height: 160px; }
-    .svg-box-large { width: 100%; height: 260px; }
+    .svg-box { width: 100%; height: 240px; position: relative; }
+    .svg-box-large { width: 100%; height: 340px; position: relative; }
+    .chart-tooltip {
+      position: absolute; pointer-events: none; z-index: 50;
+      background: rgba(15, 23, 42, 0.92); color: #fff;
+      padding: 6px 10px; border-radius: 6px; font-size: 11px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.18); white-space: nowrap;
+      display: none; transform: translate(-50%, -115%);
+    }
 
     /* Alert / Notice */
     .alert-banner {
@@ -208,23 +221,24 @@
       <div class="header-logo">UP</div>
       <div>
         <div class="header-title">UPBestKS 广告全周期推广侦察与类型统计中控台</div>
-        <div class="header-subtitle" id="dataRangeSubtitle">统计周期：2026-08-14 至 2026-11-25 (104天) · 112个广告活动 · 108款SKU联动</div>
+        <div class="header-subtitle" id="dataRangeSubtitle">统计周期：2026-08-14 至 2026-12-01 (110天) · 119个广告活动 · 128款SKU联动</div>
       </div>
     </div>
     <div class="header-actions">
       <button class="btn btn-outline btn-sm" id="btnRefresh" title="重新从本地分析数据加载">🔄 刷新数据</button>
-      <button class="btn btn-primary btn-sm" id="btnExportExcel" title="重新生成 8 表格原生 Excel 报表">📥 导出 8 表格 Excel 报表</button>
+      <button class="btn btn-primary btn-sm" id="btnExportExcel" title="重新生成 9 表格原生 Excel 报表">📥 导出 9 表格 Excel 报表</button>
     </div>
   </header>
 
-  <!-- Navigation Tabs (100% Matching All 8 Excel Sheets) -->
+  <!-- Navigation Tabs (100% Matching All 9 Excel Sheets) -->
   <nav class="nav-tabs">
     <button class="tab-btn active" data-tab="overview">📊 1. 广告类型总览 (Sheet 1)</button>
     <button class="tab-btn" data-tab="trends">📈 2. 每日五大折线图看板 (Sheet 2~5)</button>
     <button class="tab-btn" data-tab="models">📱 3. 分机型广告组侦察 (Sheet 6)</button>
     <button class="tab-btn" data-tab="colors">🎨 4. 8大颜色透视与交叉矩阵 (Sheet 7)</button>
     <button class="tab-btn" data-tab="campaigns">📋 5. 全量活动明细 (Sheet 8)</button>
-    <button class="tab-btn" data-tab="scout">🎯 6. 推广侦察哨兵与调优处方</button>
+    <button class="tab-btn" data-tab="placements">📍 6. 广告位分析与溢价侦察 (Sheet 9)</button>
+    <button class="tab-btn" data-tab="scout">🎯 7. 推广侦察哨兵与调优处方</button>
   </nav>
 
   <!-- ========================================== -->
@@ -257,8 +271,15 @@
 
     <!-- Alert / Summary -->
     <div class="alert-banner">
-      <strong>🌟 自然流造血黄金拐点：</strong> 在 11 月 25 日，全店自然销售达 $201.87（占当日总流水 56.7%），广告花费收敛至 $88.34，带动当日 TACoS 骤降至 24.80%！
+      <strong>🌟 自然流造血黄金拐点：</strong> 在 11 月 25 日，全店自然销售达 $169.89（占当日总流水 49.9%），黑五 (11/27-28) ROAS 冲高至 2.10~2.27，网一 (11/30) 单日总销突破 $649.18！
     </div>
+
+    <!-- WoW Period Comparison -->
+    <div class="section-head">
+      <div class="section-title">📈 近7天 (11-25~12-01) vs 前7天 (11-18~11-24) 周环比走势</div>
+      <div class="section-desc">实时对比大促周期与日常周期的营收、花费、TACoS 与转化效率变化</div>
+    </div>
+    <div class="kpi-grid" id="wowGrid" style="margin-bottom:16px;"></div>
 
     <!-- Sheet 1: 三大广告类型全维横向对比表 -->
     <div class="section-head">
@@ -369,11 +390,17 @@
       </div>
     </div>
 
-    <!-- 104 Days Full Daily Data Table -->
+    <!-- 110 Days Full Daily Data Table -->
     <div class="section-head">
-      <div class="section-title" id="dailyTableTitle">📅 104 天每日表现全景数据明细表</div>
+      <div class="section-title" id="dailyTableTitle">📅 110 天每日表现与利润核算明细表</div>
       <div class="filter-bar" style="margin-bottom:0;">
-        <input type="text" class="search-input" id="dailySearch" placeholder="快速筛选日期 (如 2026-11 或 Mon)..." style="width:200px;">
+        <span style="font-size:11px; color:var(--text-muted);">货本($/件):</span>
+        <input type="number" step="0.1" id="cfgCogs" value="2.50" class="search-input" style="width:65px; padding:4px 6px;">
+        <span style="font-size:11px; color:var(--text-muted);">FBA($/件):</span>
+        <input type="number" step="0.1" id="cfgFba" value="3.50" class="search-input" style="width:65px; padding:4px 6px;">
+        <span style="font-size:11px; color:var(--text-muted);">佣金(%):</span>
+        <input type="number" step="1" id="cfgRef" value="15" class="search-input" style="width:55px; padding:4px 6px;">
+        <input type="text" class="search-input" id="dailySearch" placeholder="筛选日期 (如 2026-11)..." style="width:160px;">
       </div>
     </div>
     <div class="table-container" style="max-height:480px; overflow-y:auto;">
@@ -382,19 +409,19 @@
           <tr>
             <th>日期</th><th>星期</th>
             <th class="num-col">全店总销 ($)</th>
+            <th class="num-col">全店销量</th>
             <th class="num-col">广告花费 ($)</th>
             <th class="num-col">广告销售 ($)</th>
             <th class="num-col">免广告自然销 ($)</th>
-            <th class="num-col">全盘 TACoS (%)</th>
-            <th class="num-col">广告 ACoS (%)</th>
+            <th class="num-col">全盘 TACoS</th>
+            <th class="num-col">预估毛利 ($)</th>
+            <th class="num-col">预估净利润 ($)</th>
+            <th class="num-col">净利率</th>
+            <th class="num-col">广告 ACoS</th>
             <th class="num-col">ROAS</th>
-            <th class="num-col">订单量 (单)</th>
-            <th class="num-col">销量 (件)</th>
-            <th class="num-col">点击量 (次)</th>
-            <th class="num-col">曝光量 (次)</th>
-            <th class="num-col">CPC ($)</th>
-            <th class="num-col">CTR (%)</th>
-            <th class="num-col">CVR (%)</th>
+            <th class="num-col">订单量</th>
+            <th class="num-col">点击量</th>
+            <th class="num-col">曝光量</th>
           </tr>
         </thead>
         <tbody></tbody>
@@ -418,6 +445,13 @@
           <option value="roas_desc">按 ROAS 降序</option>
         </select>
       </div>
+    </div>
+    <div class="metric-chart-card" style="margin-bottom:16px;">
+      <div class="metric-chart-header">
+        <span class="metric-chart-title">📊 Top 10 机型 全店总销售 vs 广告花费对比 ($)</span>
+        <span class="metric-chart-stats">绿条: 全店总销售 | 红条: 广告花费</span>
+      </div>
+      <div id="modelsBarChart"></div>
     </div>
     <div class="table-container">
       <table id="modelsTable">
@@ -444,6 +478,13 @@
     <div class="section-head" style="margin-top:0;">
       <div class="section-title">🎨 1. 8 大核心颜色转化绩效透视与 TACoS 结构 (Sheet 7 表格 A)</div>
       <div class="section-desc">双色并存广告活动已严格优先归入前序颜色 (如 Wine Red/Blue $\rightarrow$ Wine Red, Black/Wine Red $\rightarrow$ Black)</div>
+    </div>
+    <div class="metric-chart-card" style="margin-bottom:16px;">
+      <div class="metric-chart-header">
+        <span class="metric-chart-title">📊 8 大核心颜色 全店总销售 vs 广告花费对比 ($)</span>
+        <span class="metric-chart-stats">绿条: 全店总销售 | 红条: 广告花费</span>
+      </div>
+      <div id="colorsBarChart"></div>
     </div>
     <div class="table-container">
       <table id="colorsTable">
@@ -520,7 +561,66 @@
   </section>
 
   <!-- ========================================== -->
-  <!-- TAB 6: 推广侦察哨兵与调优处方 -->
+  <!-- TAB 6: 广告位分析与溢价侦察 (Sheet 9: 广告位表现与溢价侦察) -->
+  <!-- ========================================== -->
+  <section id="tab-placements" class="tab-content">
+    <div class="section-head" style="margin-top:0;">
+      <div class="section-title">📍 1. 全周期广告位表现汇总与溢价策略 (Sheet 9: 广告位表现与溢价侦察)</div>
+      <div class="section-desc">首页顶部 CVR 达 14.50%、ROAS 1.69 全位置最优；其余位置承接 56.7% 花费主力</div>
+    </div>
+    <div class="metric-chart-card" style="margin-bottom:16px;">
+      <div class="metric-chart-header">
+        <span class="metric-chart-title">📊 四大广告位 广告花费 vs 广告销售额对比 ($)</span>
+        <span class="metric-chart-stats">绿条: 广告销售额 | 红条: 广告花费</span>
+      </div>
+      <div id="placementsBarChart"></div>
+    </div>
+    <div class="table-container">
+      <table id="placementsTable">
+        <thead>
+          <tr>
+            <th>广告位</th><th class="num-col">广告花费 ($)</th><th class="num-col">花费占比</th>
+            <th class="num-col">广告销售 ($)</th><th class="num-col">销售额占比</th>
+            <th class="num-col">订单量</th><th class="num-col">点击量</th><th class="num-col">曝光量</th>
+            <th class="num-col">ROAS</th><th class="num-col">ACoS (%)</th>
+            <th class="num-col">CPC ($)</th><th class="num-col">CTR (%)</th><th class="num-col">CVR (%)</th>
+            <th>溢价与出价调优建议</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="section-head">
+      <div class="section-title">🔎 2. 【广告活动 × 广告位】精细归因明细 (花费 ≥ $5)</div>
+      <div class="filter-bar" style="margin-bottom:0;">
+        <input type="text" class="search-input" id="plSearch" placeholder="搜索活动名或机型...">
+        <select class="select-input" id="plFilter">
+          <option value="ALL">全部广告位</option>
+          <option value="搜索结果顶部（首页）">搜索结果顶部（首页）</option>
+          <option value="搜索结果其余位置">搜索结果其余位置</option>
+          <option value="商品详情页">商品详情页</option>
+          <option value="Off Amazon">Off Amazon</option>
+        </select>
+      </div>
+    </div>
+    <div class="table-container" style="max-height:480px; overflow-y:auto;">
+      <table id="plCampTable">
+        <thead>
+          <tr>
+            <th>广告活动名称</th><th>广告位</th><th>类型</th><th>机型</th><th>广告组合</th>
+            <th class="num-col">广告花费 ($)</th><th class="num-col">广告销售 ($)</th>
+            <th class="num-col">订单量</th><th class="num-col">点击量</th><th class="num-col">曝光量</th>
+            <th class="num-col">ROAS</th><th class="num-col">ACoS (%)</th><th class="num-col">CPC ($)</th><th class="num-col">CVR (%)</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ========================================== -->
+  <!-- TAB 7: 推广侦察哨兵与调优处方 -->
   <!-- ========================================== -->
   <section id="tab-scout" class="tab-content">
     <div class="section-head" style="margin-top:0;">
@@ -591,6 +691,10 @@
     // 1. Render Overview Tab
     function renderOverview(data) {
       const s = data.summary;
+      if (data.meta) {
+        document.getElementById('dataRangeSubtitle').textContent =
+          `统计周期：${data.meta.earliestDate} 至 ${data.meta.latestDate} (${data.meta.totalDays}天) · ${data.meta.totalCampaigns}个广告活动 · 128款SKU联动`;
+      }
       document.getElementById('kpiStoreSales').textContent = fmtMoney(s.totalStoreSales);
       document.getElementById('kpiOrgSales').textContent = `免广告自然销售: ${fmtMoney(s.totalOrganicSales)} (${s.totalOrganicRatio}%)`;
       document.getElementById('kpiSpend').textContent = fmtMoney(s.totalSpend);
@@ -599,6 +703,44 @@
       document.getElementById('kpiAcos').textContent = `综合 ACoS: ${fmtPct(s.totalAcos)} (低 ${(s.totalAcos - s.totalTacos).toFixed(2)} 个百分点)`;
       document.getElementById('kpiOrders').textContent = `${fmtInt(s.totalOrders)} 单`;
       document.getElementById('kpiRoas').textContent = `综合 ROAS: ${(s.totalRoas || 0).toFixed(2)} · 广告销售: ${fmtMoney(s.totalAdSales)}`;
+
+      // Render WoW Comparison Cards
+      const wowGrid = document.getElementById('wowGrid');
+      if (wowGrid && data.periodComparison) {
+        const r7 = data.periodComparison.recent7d;
+        const p7 = data.periodComparison.prev7d;
+        const deltaBadge = (cur, prev, lowerBetter = false, isPct = false) => {
+          const diff = cur - prev;
+          const pct = prev > 0 ? (diff / prev * 100) : 0;
+          const good = lowerBetter ? diff <= 0 : diff >= 0;
+          const arrow = diff >= 0 ? '▲' : '▼';
+          const cls = good ? 'badge-emerald' : 'badge-rose';
+          const valStr = isPct ? `${Math.abs(diff).toFixed(2)}pp` : `${Math.abs(pct).toFixed(1)}%`;
+          return `<span class="badge ${cls}">${arrow} ${valStr}</span>`;
+        };
+        wowGrid.innerHTML = `
+          <div class="kpi-card">
+            <div class="kpi-title"><span>近7天 全店总销</span>${deltaBadge(r7.storeSales, p7.storeSales)}</div>
+            <div class="kpi-value" style="font-size:18px;">${fmtMoney(r7.storeSales)}</div>
+            <div class="kpi-sub">前7天: ${fmtMoney(p7.storeSales)} (自然 ${fmtMoney(r7.orgSales)})</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-title"><span>近7天 广告花费</span>${deltaBadge(r7.spend, p7.spend, true)}</div>
+            <div class="kpi-value" style="font-size:18px; color:#e11d48;">${fmtMoney(r7.spend)}</div>
+            <div class="kpi-sub">前7天: ${fmtMoney(p7.spend)}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-title"><span>近7天 综合 TACoS</span>${deltaBadge(r7.tacos, p7.tacos, true, true)}</div>
+            <div class="kpi-value" style="font-size:18px; color:#0284c7;">${fmtPct(r7.tacos)}</div>
+            <div class="kpi-sub">前7天: ${fmtPct(p7.tacos)} | ACoS: ${fmtPct(r7.acos)}</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-title"><span>近7天 ROAS / 订单</span>${deltaBadge(r7.roas, p7.roas)}</div>
+            <div class="kpi-value" style="font-size:18px; color:#059669;">${r7.roas.toFixed(2)} / ${r7.orders}单</div>
+            <div class="kpi-sub">前7天: ${p7.roas.toFixed(2)} / ${p7.orders}单 (CVR ${fmtPct(r7.cvr)})</div>
+          </div>
+        `;
+      }
 
       // Render Sheet 1 Comparison Table
       const tbody = document.querySelector('#typeTable tbody');
@@ -632,66 +774,131 @@
       });
     }
 
-    // 2. SVG Line Chart Generator
-    function generateSvgPolyline(vals, w, h, padLeft, padRight, padTop, padBottom, maxVal) {
-      const chartW = w - padLeft - padRight;
-      const chartH = h - padTop - padBottom;
-      const safeMax = maxVal > 0 ? maxVal : 1;
-      return vals.map((v, i) => {
-        const x = padLeft + (i / Math.max(vals.length - 1, 1)) * chartW;
-        const y = padTop + chartH - (v / safeMax) * chartH;
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      }).join(' ');
-    }
-
-    function renderSingleSvgChart(boxId, dailyList, metric, color, isMoney, isInt, height = 160) {
+    // 2. Polished SVG Line & Area Chart Generator with Hover Tooltip
+    function renderSingleSvgChart(boxId, dailyList, metric, color, isMoney, isInt, height = 240) {
       const box = document.getElementById(boxId);
       if (!box || !dailyList || !dailyList.length) return { maxVal: 0, avgVal: 0, totalVal: 0 };
 
       const vals = dailyList.map(d => Number(d[metric]) || 0);
       const totalVal = vals.reduce((a, b) => a + b, 0);
-      const maxVal = Math.max(1, ...vals);
+      const rawMax = Math.max(...vals, 0);
+      const maxVal = rawMax > 0 ? rawMax * 1.12 : 1; // 12% headroom
       const avgVal = vals.length ? (totalVal / vals.length) : 0;
 
-      const w = box.clientWidth || 340;
+      const w = Math.max(box.clientWidth || 760, 520);
       const h = height;
-      const padLeft = 46;
-      const padRight = 16;
-      const padTop = 16;
-      const padBottom = 24;
+      const padLeft = 58;
+      const padRight = 24;
+      const padTop = 22;
+      const padBottom = 30;
       const chartW = w - padLeft - padRight;
       const chartH = h - padTop - padBottom;
 
-      const pts = generateSvgPolyline(vals, w, h, padLeft, padRight, padTop, padBottom, maxVal);
+      const coords = vals.map((v, i) => {
+        const x = padLeft + (i / Math.max(vals.length - 1, 1)) * chartW;
+        const y = padTop + chartH - (v / maxVal) * chartH;
+        return { x, y, v, d: dailyList[i] };
+      });
+
+      const linePts = coords.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+      const areaPts = `${padLeft},${padTop + chartH} ${linePts} ${padLeft + chartW},${padTop + chartH}`;
+      const gradId = `grad_${boxId}_${metric}`;
+
+      const fmtAxis = v => {
+        if (isInt) {
+          if (v >= 10000) return (v / 1000).toFixed(0) + 'k';
+          return fmtInt(Math.round(v));
+        }
+        return isMoney ? '$' + v.toFixed(0) : v.toFixed(2);
+      };
 
       let gridLines = '';
-      for (let i = 0; i <= 3; i++) {
-        const y = padTop + (chartH / 3) * i;
-        const v = ((maxVal * (3 - i)) / 3);
-        const displayVal = isInt ? fmtInt(Math.round(v)) : (isMoney ? fmtMoney(v) : v.toFixed(2));
+      for (let i = 0; i <= 4; i++) {
+        const y = padTop + (chartH / 4) * i;
+        const v = (maxVal * (4 - i)) / 4;
         gridLines += `
-          <line x1="${padLeft}" y1="${y}" x2="${w - padRight}" y2="${y}" stroke="#f1f5f9" stroke-width="1" stroke-dasharray="2 2"/>
-          <text x="${padLeft - 6}" y="${y + 3}" fill="#94a3b8" font-size="9" text-anchor="end">${displayVal}</text>
+          <line x1="${padLeft}" y1="${y}" x2="${w - padRight}" y2="${y}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 4"/>
+          <text x="${padLeft - 8}" y="${y + 4}" fill="#64748b" font-size="11" font-family="ui-monospace, monospace" text-anchor="end">${fmtAxis(v)}</text>
         `;
       }
 
-      const step = Math.floor(dailyList.length / 4);
+      const tickCount = Math.min(8, Math.max(4, Math.floor(w / 100)));
+      const step = Math.max(1, Math.floor((dailyList.length - 1) / tickCount));
       let dateLabels = '';
       for (let i = 0; i < dailyList.length; i += step) {
-        const x = padLeft + (i / (dailyList.length - 1)) * chartW;
+        const x = padLeft + (i / Math.max(dailyList.length - 1, 1)) * chartW;
         const dStr = dailyList[i].date.slice(5);
-        dateLabels += `<text x="${x}" y="${h - 6}" fill="#94a3b8" font-size="9" text-anchor="middle">${dStr}</text>`;
+        dateLabels += `<text x="${x}" y="${h - 8}" fill="#64748b" font-size="11" text-anchor="middle">${dStr}</text>`;
+      }
+      if ((dailyList.length - 1) % step !== 0) {
+        const lastX = padLeft + chartW;
+        dateLabels += `<text x="${lastX}" y="${h - 8}" fill="#64748b" font-size="11" text-anchor="end">${dailyList[dailyList.length - 1].date.slice(5)}</text>`;
       }
 
+      // Peak marker
+      let peakIdx = 0;
+      for (let i = 1; i < vals.length; i++) {
+        if (vals[i] > vals[peakIdx]) peakIdx = i;
+      }
+      const pk = coords[peakIdx];
+      const pkLabel = isInt ? fmtInt(pk.v) : (isMoney ? fmtMoney(pk.v) : pk.v.toFixed(2));
+      const peakBadge = rawMax > 0 ? `
+        <circle cx="${pk.x}" cy="${pk.y}" r="4.5" fill="#fff" stroke="${color}" stroke-width="2.5" />
+        <text x="${pk.x}" y="${Math.max(12, pk.y - 8)}" fill="${color}" font-size="11" font-weight="700" text-anchor="${pk.x > w - 90 ? 'end' : (pk.x < 90 ? 'start' : 'middle')}">峰值 ${pkLabel} (${pk.d.date.slice(5)})</text>
+      ` : '';
+
       box.innerHTML = `
-        <svg width="100%" height="${h}" viewBox="0 0 ${w} ${h}">
+        <svg width="100%" height="${h}" viewBox="0 0 ${w} ${h}" style="overflow:visible; display:block;">
+          <defs>
+            <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="${color}" stop-opacity="0.24"/>
+              <stop offset="100%" stop-color="${color}" stop-opacity="0.02"/>
+            </linearGradient>
+          </defs>
           ${gridLines}
-          <polyline fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${pts}" />
+          <polygon fill="url(#${gradId})" points="${areaPts}" />
+          <polyline fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${linePts}" />
+          ${peakBadge}
           ${dateLabels}
+          <line id="guide_${boxId}" x1="0" y1="${padTop}" x2="0" y2="${padTop + chartH}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 3" style="display:none;" />
+          <circle id="dot_${boxId}" cx="0" cy="0" r="5" fill="${color}" stroke="#fff" stroke-width="2" style="display:none;" />
+          <rect x="${padLeft}" y="${padTop}" width="${chartW}" height="${chartH}" fill="transparent" style="cursor:crosshair;" id="hit_${boxId}" />
         </svg>
+        <div class="chart-tooltip" id="tip_${boxId}"></div>
       `;
 
-      return { maxVal, avgVal, totalVal };
+      const hit = document.getElementById(`hit_${boxId}`);
+      const guide = document.getElementById(`guide_${boxId}`);
+      const dot = document.getElementById(`dot_${boxId}`);
+      const tip = document.getElementById(`tip_${boxId}`);
+
+      if (hit && guide && dot && tip) {
+        hit.addEventListener('mousemove', e => {
+          const rect = hit.getBoundingClientRect();
+          const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+          const idx = Math.round(relX * (coords.length - 1));
+          const p = coords[idx];
+          if (!p) return;
+          guide.setAttribute('x1', p.x);
+          guide.setAttribute('x2', p.x);
+          guide.style.display = 'block';
+          dot.setAttribute('cx', p.x);
+          dot.setAttribute('cy', p.y);
+          dot.style.display = 'block';
+          const valFmt = isInt ? fmtInt(p.v) : (isMoney ? fmtMoney(p.v) : p.v.toFixed(2));
+          tip.innerHTML = `<strong>${p.d.date} (${p.d.dayOfWeek})</strong><br/>数值: ${valFmt}`;
+          tip.style.display = 'block';
+          tip.style.left = `${(p.x / w) * 100}%`;
+          tip.style.top = `${p.y}px`;
+        });
+        hit.addEventListener('mouseleave', () => {
+          guide.style.display = 'none';
+          dot.style.display = 'none';
+          tip.style.display = 'none';
+        });
+      }
+
+      return { maxVal: rawMax, avgVal, totalVal };
     }
 
     // Render Trends Dashboard (All 5 charts for current Ad Type)
@@ -746,7 +953,7 @@
         };
         const cfg = singleConfigs[currentSingleMetric] || singleConfigs['clicks'];
         document.getElementById('singleChartTitle').textContent = cfg.title;
-        const res = renderSingleSvgChart('chartBoxSingle', dailyList, currentSingleMetric, cfg.color, cfg.isMoney, cfg.isInt, 260);
+        const res = renderSingleSvgChart('chartBoxSingle', dailyList, currentSingleMetric, cfg.color, cfg.isMoney, cfg.isInt, 340);
         document.getElementById('singleChartStats').textContent = `累计: ${cfg.isInt ? fmtInt(res.totalVal) : (cfg.isMoney ? fmtMoney(res.totalVal) : res.totalVal.toFixed(2))} | 峰值: ${cfg.isInt ? fmtInt(res.maxVal) : (cfg.isMoney ? fmtMoney(res.maxVal) : res.maxVal.toFixed(2))}`;
       }
 
@@ -754,11 +961,15 @@
       renderDailyTable(dailyList, typeLabel);
     }
 
-    // Daily Table Renderer
+    // Daily Table Renderer with Live Profit Calculation
     function renderDailyTable(dailyList, typeLabel) {
-      document.getElementById('dailyTableTitle').textContent = `📅 ${typeLabel} 104 天每日表现全景数据明细表 (共 ${dailyList.length} 天)`;
+      document.getElementById('dailyTableTitle').textContent = `📅 ${typeLabel} ${dailyList.length} 天每日表现与利润核算明细表`;
       const tbody = document.querySelector('#dailyTable tbody');
       tbody.innerHTML = '';
+
+      const cogs = parseFloat(document.getElementById('cfgCogs')?.value || '2.5');
+      const fba = parseFloat(document.getElementById('cfgFba')?.value || '3.5');
+      const refRate = parseFloat(document.getElementById('cfgRef')?.value || '15') / 100.0;
 
       const query = (document.getElementById('dailySearch').value || '').trim().toLowerCase();
       const filtered = dailyList.filter(d => !query || d.date.toLowerCase().includes(query) || d.dayOfWeek.toLowerCase().includes(query));
@@ -773,30 +984,67 @@
           ? (d.acos > 75 ? `<span style="color:#e11d48; font-weight:700;">${d.acos.toFixed(1)}%</span>` : `${d.acos.toFixed(1)}%`)
           : '-';
 
+        const storeSales = d.total_store_sales || 0;
+        const storeUnits = d.store_units !== undefined ? d.store_units : (d.units || 0);
+        const grossProfit = storeSales * (1 - refRate) - storeUnits * (cogs + fba);
+        const netProfit = grossProfit - (d.spend || 0);
+        const netMargin = storeSales > 0 ? (netProfit / storeSales * 100) : 0;
+        const profitColor = netProfit >= 0 ? '#059669' : '#e11d48';
+
         tr.innerHTML = `
           <td><strong>${d.date}</strong></td>
           <td>${d.dayOfWeek}</td>
-          <td class="num-col" style="font-weight:600;">${d.total_store_sales ? fmtMoney(d.total_store_sales) : '-'}</td>
+          <td class="num-col" style="font-weight:600;">${storeSales ? fmtMoney(storeSales) : '-'}</td>
+          <td class="num-col">${fmtInt(storeUnits)}</td>
           <td class="num-col" style="color:#e11d48;">${fmtMoney(d.spend)}</td>
           <td class="num-col" style="color:#059669; font-weight:600;">${fmtMoney(d.sales)}</td>
           <td class="num-col">${d.organic_sales ? fmtMoney(d.organic_sales) : '-'}</td>
           <td class="num-col">${tacosCell}</td>
+          <td class="num-col">${fmtMoney(grossProfit)}</td>
+          <td class="num-col" style="font-weight:700; color:${profitColor};">${fmtMoney(netProfit)}</td>
+          <td class="num-col" style="font-weight:600; color:${profitColor};">${storeSales > 0 ? netMargin.toFixed(1) + '%' : '-'}</td>
           <td class="num-col">${acosCell}</td>
           <td class="num-col" style="font-weight:700; color:#059669;">${(d.roas || 0).toFixed(2)}</td>
           <td class="num-col" style="font-weight:700;">${fmtInt(d.orders)}</td>
-          <td class="num-col">${fmtInt(d.units)}</td>
           <td class="num-col">${fmtInt(d.clicks)}</td>
           <td class="num-col">${fmtInt(d.impressions)}</td>
-          <td class="num-col">${d.cpc ? fmtMoney(d.cpc) : '-'}</td>
-          <td class="num-col">${d.ctr ? fmtPct(d.ctr) : '-'}</td>
-          <td class="num-col">${d.cvr ? fmtPct(d.cvr) : '-'}</td>
         `;
         tbody.appendChild(tr);
       });
     }
 
+    // Horizontal Paired Bar Chart Helper (Green Sales vs Red Spend)
+    function renderPairedBarChart(containerId, items) {
+      const box = document.getElementById(containerId);
+      if (!box || !items || !items.length) return;
+      const maxVal = Math.max(1, ...items.map(i => Math.max(i.sales || 0, i.spend || 0)));
+      box.innerHTML = items.map(it => {
+        const wSales = Math.max(2, ((it.sales || 0) / maxVal) * 100).toFixed(1);
+        const wSpend = Math.max(2, ((it.spend || 0) / maxVal) * 100).toFixed(1);
+        return `
+          <div style="display:grid; grid-template-columns: 140px 1fr 155px; align-items:center; gap:10px; margin-bottom:8px; font-size:12px;">
+            <div style="font-weight:700; color:#1e293b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${it.label}">${it.label}</div>
+            <div style="display:flex; flex-direction:column; gap:3px;">
+              <div style="height:8px; width:${wSales}%; background:linear-gradient(90deg, #10b981, #059669); border-radius:4px;"></div>
+              <div style="height:6px; width:${wSpend}%; background:linear-gradient(90deg, #fb7185, #e11d48); border-radius:4px;"></div>
+            </div>
+            <div style="text-align:right; font-family:var(--font-mono); font-size:11px; color:#475569;">
+              <span style="color:#059669; font-weight:700;">${fmtMoney(it.sales)}</span> / <span style="color:#e11d48;">${fmtMoney(it.spend)}</span>
+              ${it.extra ? `<span style="color:#64748b;"> (${it.extra})</span>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
     // 3. Models Table (Sheet 6)
     function renderModelsTable(data) {
+      renderPairedBarChart('modelsBarChart', (data.models || []).slice(0, 10).map(m => ({
+        label: m.model,
+        sales: m.total_sales,
+        spend: m.spend,
+        extra: `TACoS ${m.tacos.toFixed(0)}%`
+      })));
       const tbody = document.querySelector('#modelsTable tbody');
       tbody.innerHTML = '';
       const query = (document.getElementById('modelSearch').value || '').trim().toLowerCase();
@@ -848,6 +1096,12 @@
 
     // 4. Colors Table (Sheet 7)
     function renderColorsTable(data) {
+      renderPairedBarChart('colorsBarChart', (data.colors || []).map(c => ({
+        label: c.color,
+        sales: c.store_sales || c.sales,
+        spend: c.spend,
+        extra: c.store_sales > 0 ? `TACoS ${c.tacos.toFixed(0)}%` : ''
+      })));
       const tbody = document.querySelector('#colorsTable tbody');
       tbody.innerHTML = '';
       data.colors.forEach(c => {
@@ -999,7 +1253,74 @@
       filterAndDraw();
     }
 
-    // 6. Scout & Sentinels
+    // 6. Placements Tab (Sheet 9)
+    function renderPlacements(data) {
+      renderPairedBarChart('placementsBarChart', (data.placements || []).map(p => ({
+        label: p.placement,
+        sales: p.sales,
+        spend: p.spend,
+        extra: `CVR ${p.cvr.toFixed(1)}%`
+      })));
+      const tbody = document.querySelector('#placementsTable tbody');
+      tbody.innerHTML = '';
+      (data.placements || []).forEach(p => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><strong>${p.placement}</strong></td>
+          <td class="num-col" style="color:#e11d48; font-weight:600;">${fmtMoney(p.spend)}</td>
+          <td class="num-col">${fmtPct(p.spend_share)}</td>
+          <td class="num-col" style="color:#059669; font-weight:600;">${fmtMoney(p.sales)}</td>
+          <td class="num-col">${fmtPct(p.sales_share)}</td>
+          <td class="num-col" style="font-weight:700;">${fmtInt(p.orders)}</td>
+          <td class="num-col">${fmtInt(p.clicks)}</td>
+          <td class="num-col">${fmtInt(p.impressions)}</td>
+          <td class="num-col" style="font-weight:700; color:#059669;">${(p.roas || 0).toFixed(2)}</td>
+          <td class="num-col">${p.acos >= 999 ? '-' : fmtPct(p.acos)}</td>
+          <td class="num-col">${fmtMoney(p.cpc)}</td>
+          <td class="num-col">${fmtPct(p.ctr)}</td>
+          <td class="num-col" style="font-weight:700; color:#0284c7;">${fmtPct(p.cvr)}</td>
+          <td style="font-size:11px; color:#475569; max-width:280px; white-space:normal;">${p.advice}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      function drawPlCamp() {
+        const q = (document.getElementById('plSearch').value || '').trim().toLowerCase();
+        const pf = document.getElementById('plFilter').value;
+        const tb = document.querySelector('#plCampTable tbody');
+        tb.innerHTML = '';
+        (data.placementCampaigns || []).filter(r => {
+          if (pf !== 'ALL' && r.placement !== pf) return false;
+          if (q && !r.campaign.toLowerCase().includes(q) && !r.model.toLowerCase().includes(q)) return false;
+          return true;
+        }).forEach(r => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td><strong>${r.campaign}</strong></td>
+            <td><span class="badge badge-blue">${r.placement}</span></td>
+            <td>${r.type}</td>
+            <td>${r.model}</td>
+            <td style="font-size:11px; color:#475569;">${r.portfolio}</td>
+            <td class="num-col" style="color:#e11d48; font-weight:600;">${fmtMoney(r.spend)}</td>
+            <td class="num-col" style="color:#059669; font-weight:600;">${fmtMoney(r.sales)}</td>
+            <td class="num-col" style="font-weight:700;">${fmtInt(r.orders)}</td>
+            <td class="num-col">${fmtInt(r.clicks)}</td>
+            <td class="num-col">${fmtInt(r.impressions)}</td>
+            <td class="num-col" style="font-weight:700; color:#059669;">${(r.roas || 0).toFixed(2)}</td>
+            <td class="num-col" style="${r.acos > 75 ? 'color:#e11d48;font-weight:700;' : ''}">${r.acos >= 999 ? '-' : fmtPct(r.acos)}</td>
+            <td class="num-col">${fmtMoney(r.cpc)}</td>
+            <td class="num-col">${fmtPct(r.cvr)}</td>
+          `;
+          tb.appendChild(tr);
+        });
+      }
+
+      document.getElementById('plSearch').addEventListener('input', drawPlCamp);
+      document.getElementById('plFilter').addEventListener('change', drawPlCamp);
+      drawPlCamp();
+    }
+
+    // 7. Scout & Sentinels
     function renderScout(data) {
       // High ACoS
       const haBody = document.querySelector('#highAcosTable tbody');
@@ -1122,9 +1443,11 @@
     // Search and Sort listeners for Models and Daily
     document.getElementById('modelSearch').addEventListener('input', () => renderModelsTable(appData));
     document.getElementById('modelSort').addEventListener('change', () => renderModelsTable(appData));
-    document.getElementById('dailySearch').addEventListener('input', () => {
-      let dailyList = currentAdType === 'auto' ? appData.daily_auto : (currentAdType === 'attack' ? appData.daily_attack : (currentAdType === 'review' ? appData.daily_review : appData.daily_total));
-      renderDailyTable(dailyList, currentAdType.toUpperCase());
+    ['dailySearch', 'cfgCogs', 'cfgFba', 'cfgRef'].forEach(id => {
+      document.getElementById(id)?.addEventListener('input', () => {
+        let dailyList = currentAdType === 'auto' ? appData.daily_auto : (currentAdType === 'attack' ? appData.daily_attack : (currentAdType === 'review' ? appData.daily_review : appData.daily_total));
+        renderDailyTable(dailyList, currentAdType.toUpperCase());
+      });
     });
 
     // MCP App JSON-RPC Host Protocol Communication
@@ -1159,6 +1482,7 @@
       renderModelsTable(data);
       renderColorsTable(data);
       renderCampaigns(data);
+      renderPlacements(data);
       renderScout(data);
     }
 
@@ -1170,6 +1494,17 @@
     document.getElementById('btnExportExcel').addEventListener('click', () => {
       sendJsonRpc('tools/call', { name: 'export_ad_excel', arguments: {} });
       alert('已触发后台重新生成 8 表格专业 Excel 报表！');
+    });
+
+    // Auto-redraw charts on window resize so they always fit wide/narrow containers
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (appData && document.getElementById('tab-trends').classList.contains('active')) {
+          renderTrendsDashboard(appData);
+        }
+      }, 150);
     });
 
     // Notify Host Ready

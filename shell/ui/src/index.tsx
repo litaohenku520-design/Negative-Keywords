@@ -17,7 +17,7 @@ import {
   SearchOutlined, DownloadOutlined, FileExcelOutlined, ThunderboltOutlined,
   CheckCircleOutlined, CloseCircleOutlined,
   PlusOutlined, DeleteOutlined, SaveOutlined, ImportOutlined, ExportOutlined, SyncOutlined,
-  TableOutlined, FolderOpenOutlined, LinkOutlined,
+  TableOutlined, FolderOpenOutlined, LinkOutlined, SettingOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { resolveModelCode } from './shims/modelUtils';
@@ -54,12 +54,14 @@ import {
 } from './asinImport';
 
 import PageHeader from './shims/PageHeader';
+import type { App as McpApp } from '@modelcontextprotocol/ext-apps';
 import {
   downloadKeywordReport,
   keywordReportScope,
   loadKeywordReport,
   queueKeywordReportUpload,
   saveKeywordReport,
+  uploadKeywordReport,
   type PersistedKeywordReport,
 } from './negKeywordReportStorage';
 
@@ -577,7 +579,7 @@ function campaignIdScopeAliases(
   scopeOptions: CampaignIdScopeOption[],
 ): string[] {
   if (!option) return [];
-  const aliases = [option.scope, option.storeId];
+  const aliases = [option.scope, option.storeId, campaignIdScopeKey(option.storeId, option.storeId)];
   // 仅当该站点代码没有对应多个店铺时，才兼容旧版只保存 DE/UK 的记录，
   // 防止 US 多店铺之间因为历史数据缺少店铺 ID 而串用映射。
   const sameMarketplaceCount = scopeOptions.filter(item => item.marketplace === option.marketplace).length;
@@ -593,7 +595,7 @@ function normalizeLegacyCampaignIdMappings(
   if (validStores.length === 0) return mappings;
   return mappings.map(record => {
     const parsed = parseCampaignIdScope(record.storeMarketplace);
-    if (parsed.marketplace) return record;
+    if (parsed.marketplace && parsed.marketplace !== parsed.storeId) return record;
     const store = validStores.find(item => normalizeCampaignScope(item.id) === parsed.storeId);
     if (!store) return record;
 
@@ -657,7 +659,7 @@ const CampaignIdMapEditor: React.FC<{
     return [{
       id: currentStore,
       storeName: activeStoreLabel || currentStore,
-      marketplace: activeStoreKey || currentStore,
+      marketplace: 'US',
     } as StoreInfo];
   }, [activeStoreKey, activeStoreLabel, currentStore, stores]);
   const currentStoreInfo = storeOptions.find(store => normalizeCampaignScope(store.id) === currentStore);
@@ -1962,7 +1964,17 @@ interface PluginStoreItem {
   marketplace: string;
 }
 
-const NegKeywordTool: React.FC = () => {
+interface NegKeywordToolProps {
+  mcpApp?: McpApp | null;
+  storeId?: string;
+  marketplace?: string;
+}
+
+const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
+  mcpApp,
+  storeId: shellStoreId,
+  marketplace: shellMarketplace,
+}) => {
   const { activeMarketplace: shimMarketplace, activeShopKey: shimShopKey, activeStore: shimStore, stores: shimStores } = useStore();
   const [pluginStores, setPluginStores] = useState<PluginStoreItem[]>([]);
   const [activeStoreId, setActiveStoreId] = useState<string>('default');
@@ -2033,6 +2045,17 @@ const NegKeywordTool: React.FC = () => {
   const [autoAsinLoading, setAutoAsinLoading] = useState(false);
   const [autoAsinProgress, setAutoAsinProgress] = useState({ done: 0, total: 0, text: '' });
   const [autoAsinPendingFile, setAutoAsinPendingFile] = useState<{ fileName: string; rows: any[]; headers: string[] } | null>(null);
+  const [asinCompatGroups, setAsinCompatGroups] = useState<string[][]>([['IP16e', 'IP17e'], ['IP17 Pro Max', 'IP18 Pro Max']]);
+  const [asinCompatModalOpen, setAsinCompatModalOpen] = useState(false);
+  const [asinCompatDraft, setAsinCompatDraft] = useState<string[]>([]);
+
+  useEffect(() => {
+    apiFetch('/api/asin/compatible-groups')
+      .then((res: any) => {
+        if (Array.isArray(res?.groups)) setAsinCompatGroups(res.groups);
+      })
+      .catch(() => {});
+  }, [activeShopKey]);
   const [autoAsinMapping, setAutoAsinMapping] = useState({
     asinCol: '',
     modelCol: '',
@@ -2041,6 +2064,7 @@ const NegKeywordTool: React.FC = () => {
     country: 'US',
   });
   const [asinFolderExporting, setAsinFolderExporting] = useState(false);
+  const [agentAuditing, setAgentAuditing] = useState(false);
   const [geminiAuditing, setGeminiAuditing] = useState(false);
   const [geminiAuditModalOpen, setGeminiAuditModalOpen] = useState(false);
   const [geminiAuditMeta, setGeminiAuditMeta] = useState<{ model?: string; auditedCount?: number; falseDenyCount?: number; brandRuleCount?: number }>({});
@@ -2221,6 +2245,52 @@ const NegKeywordTool: React.FC = () => {
 
   // 映射独立于当前搜索词报告持久化，切换店铺/重启后仍可用于下一次导出。
   useEffect(() => { void loadCampaignIdMappings(); }, [loadCampaignIdMappings]);
+
+  const handleSubmitAgentLiveAudit = useCallback(async () => {
+    if (data.length === 0) {
+      message.warning('请先导入并分类搜索词报表');
+      return;
+    }
+    if (!mcpApp || typeof mcpApp.sendMessage !== 'function') {
+      message.error('当前未连接到支持对话的 MCP Host，无法发送实时审计请求');
+      return;
+    }
+    const targetStoreId = reportStoreId || shellStoreId || 'default';
+    const targetMarketplace = reportMarketplace || shellMarketplace || 'US';
+    const nowIso = new Date().toISOString();
+    const snapshot: PersistedKeywordReport<KeywordRow> = {
+      version: 1,
+      scope: reportScope,
+      storeId: targetStoreId,
+      marketplace: targetMarketplace,
+      fileName: reportMeta?.fileName || 'live-neg-report.xlsx',
+      importedAt: reportMeta?.importedAt || nowIso,
+      updatedAt: nowIso,
+      rows: data,
+    };
+
+    setAgentAuditing(true);
+    try {
+      await saveKeywordReport(snapshot).catch(() => {});
+      await uploadKeywordReport(snapshot, apiFetch);
+      const result = await mcpApp.sendMessage({
+        role: 'user',
+        content: [{
+          type: 'text',
+          text: `请调用 audit_live_neg_report（或 get_live_neg_report）实时读取我当前 Discover amzn 否词工具中的最新分类结果（店铺: ${targetStoreId}，站点: ${targetMarketplace}），帮我判定是否存在误否高价值词、冲突词、机型错配或漏否垃圾词，并列出需要修正的条目。`,
+        }],
+      });
+      if (result?.isError) {
+        message.error('Host 拒绝了实时审计消息，请检查对话连接状态');
+        return;
+      }
+      message.success('已提交给 Agent 实时审计...');
+    } catch (err: any) {
+      message.error(`提交 Agent 实时审计失败: ${err?.message || err}`);
+    } finally {
+      setAgentAuditing(false);
+    }
+  }, [data, mcpApp, reportMarketplace, reportMeta, reportScope, reportStoreId, shellMarketplace, shellStoreId]);
 
   // Auto-reclassify when requireCase or interceptBrand changes (if data exists)
   const prevRequireCaseRef = useRef(requireCase);
@@ -3026,6 +3096,7 @@ const NegKeywordTool: React.FC = () => {
           items: preparedRows,
           country: country.toUpperCase(),
           campaign_id_mappings: campaignIdMappings,
+          compatible_groups: asinCompatGroups,
         }),
       });
 
@@ -3073,7 +3144,7 @@ const NegKeywordTool: React.FC = () => {
     } finally {
       setAutoAsinLoading(false);
     }
-  }, [autoAsinPendingFile, autoAsinMapping, campaignIdMappings, activeShopKey, activeMarketplace]);
+  }, [autoAsinPendingFile, autoAsinMapping, campaignIdMappings, activeShopKey, activeMarketplace, asinCompatGroups]);
 
   const handleExportAsinFolder = useCallback(async () => {
     if (asinRows.length === 0) {
@@ -3996,9 +4067,11 @@ const NegKeywordTool: React.FC = () => {
         if (check.missingCampaignId > 0) warnings.push(`${check.missingCampaignId} 条缺少 Campaign ID`);
         if (ambiguousCampaignIdCount > 0) warnings.push(`${ambiguousCampaignIdCount} 条 ID 映射冲突`);
         if (check.skippedMissingAdGroup > 0) warnings.push(`${check.skippedMissingAdGroup} 条缺少 Ad Group ID 已跳过`);
+        if (check.skippedOverLimit > 0) warnings.push(`已过滤 ${check.skippedOverLimit} 条超字符/超词数词条`);
         message.warning(`已按${exportSiteLabel}导出两个文件，共 ${check.exportedRows} 条；${warnings.join('；')}；请检查“映射核对”文件后再上传`);
       } else {
-        message.success(`已按${exportSiteLabel}导出两个文件：可直接上传模板 + Campaign 映射核对文件，共 ${check.exportedRows} 条`);
+        const overNote = check.skippedOverLimit > 0 ? `（已自动过滤 ${check.skippedOverLimit} 条超字符/超词数词条）` : '';
+        message.success(`已按${exportSiteLabel}导出两个文件：可直接上传模板 + Campaign 映射核对文件，共 ${check.exportedRows} 条${overNote}`);
       }
     } catch (err) {
       message.error(`Amazon 否词模板导出失败: ${(err as Error).message}`);
@@ -4988,6 +5061,18 @@ const NegKeywordTool: React.FC = () => {
                         >
                           Gemini AI 复核误否
                         </Button>
+                        <Tooltip title={data.length === 0 ? '请先导入并分类搜索词报表' : '先同步当前最新分类结果到后端，再触发 Agent 实时审计纠错'}>
+                          <Button
+                            size="small"
+                            type="primary"
+                            ghost
+                            loading={agentAuditing}
+                            disabled={data.length === 0 || processing}
+                            onClick={() => { void handleSubmitAgentLiveAudit(); }}
+                          >
+                            🤖 提交 Agent 实时纠错
+                          </Button>
+                        </Tooltip>
                       </Flex>
                       <Modal
                         title={`Gemini AI 否词复核报告 (${geminiAuditMeta.model || 'Gemini'})`}
@@ -5187,7 +5272,25 @@ const NegKeywordTool: React.FC = () => {
                     >
                       导入已判定结果
                     </Button>
+                    <Button
+                      size="small"
+                      icon={<SettingOutlined />}
+                      onClick={() => {
+                        setAsinCompatDraft(asinCompatGroups.map((g) => g.join(', ')));
+                        setAsinCompatModalOpen(true);
+                      }}
+                    >
+                      🔗 通用机型 ({asinCompatGroups.length})
+                    </Button>
                   </Flex>
+                  {asinCompatGroups.length > 0 && (
+                    <Flex gap={6} wrap="wrap" align="center">
+                      <Text type="secondary" style={{ fontSize: 12 }}>当前通用机型:</Text>
+                      {asinCompatGroups.map((g, gi) => (
+                        <Tag key={gi} color="blue" style={{ margin: 0 }}>{g.join(' ↔ ')}</Tag>
+                      ))}
+                    </Flex>
+                  )}
                   <Flex gap={8} wrap="wrap" align="center">
                     <Text strong>导出站点/ID映射:</Text>
                     <Select
@@ -5777,6 +5880,71 @@ const NegKeywordTool: React.FC = () => {
           </>
         )}
       </Drawer>
+
+      <Modal
+        title="ASIN 否定 · 通用机型设置（互通用机型将自动保留不否定）"
+        open={asinCompatModalOpen}
+        width={600}
+        onCancel={() => setAsinCompatModalOpen(false)}
+        okText="保存通用机型"
+        cancelText="取消"
+        onOk={async () => {
+          const parsed = asinCompatDraft
+            .map((line) => line.split(/[,，/\n]+/).map((s) => s.trim()).filter(Boolean))
+            .filter((g) => g.length >= 2);
+          try {
+            const res = await apiFetch('/api/asin/compatible-groups', {
+              method: 'POST',
+              body: JSON.stringify({ groups: parsed }),
+            });
+            const saved = Array.isArray(res?.groups) ? res.groups : parsed;
+            setAsinCompatGroups(saved);
+            setAsinCompatModalOpen(false);
+            message.success(`已保存 ${saved.length} 组通用机型（下次判定 ASIN 时自动生效）`);
+          } catch (err: any) {
+            message.error(`保存失败: ${err?.message || err}`);
+          }
+        }}
+      >
+        <Space direction="vertical" style={{ width: '100%' }} size={10}>
+          <Alert
+            type="info"
+            showIcon
+            message="每行填写一组互相通用的机型（用逗号或斜杠分隔，至少 2 个），例如：IP16e, IP17e"
+          />
+          {asinCompatDraft.map((line, idx) => (
+            <Row key={idx} gutter={8} align="middle">
+              <Col flex="auto">
+                <Input
+                  value={line}
+                  placeholder="例如：IP16e, IP17e"
+                  onChange={(e) => {
+                    const next = [...asinCompatDraft];
+                    next[idx] = e.target.value;
+                    setAsinCompatDraft(next);
+                  }}
+                />
+              </Col>
+              <Col>
+                <Button
+                  type="text"
+                  danger
+                  icon={<DeleteOutlined />}
+                  onClick={() => setAsinCompatDraft(asinCompatDraft.filter((_, i) => i !== idx))}
+                />
+              </Col>
+            </Row>
+          ))}
+          <Button
+            type="dashed"
+            block
+            icon={<PlusOutlined />}
+            onClick={() => setAsinCompatDraft([...asinCompatDraft, ''])}
+          >
+            添加通用机型组
+          </Button>
+        </Space>
+      </Modal>
 
       <style>{`
         .row-deny { background: #fff1f0 !important; }

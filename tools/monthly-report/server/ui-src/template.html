@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UPBestKS 月报汇总</title>
+  <style>
+    :root {
+      --bg: var(--color-background-primary, #f8fafc);
+      --card: var(--color-background-secondary, #ffffff);
+      --sub: var(--color-background-tertiary, #f1f5f9);
+      --text: var(--color-text-primary, #0f172a);
+      --muted: var(--color-text-secondary, #64748b);
+      --border: var(--color-border-primary, #e2e8f0);
+      --navy: #1e3a5f;
+      --accent: #2563eb;
+      --green: #059669;
+      --green-bg: #ecfdf5;
+      --red: #dc2626;
+      --red-bg: #fef2f2;
+      --amber: #d97706;
+      --amber-bg: #fffbeb;
+      --font: var(--font-sans, "Microsoft YaHei", "Inter", system-ui, sans-serif);
+    }
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --card: #131c31;
+      --sub: #1e293b;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #293548;
+      --green-bg: rgba(16, 185, 129, 0.16);
+      --red-bg: rgba(239, 68, 68, 0.16);
+      --amber-bg: rgba(245, 158, 11, 0.16);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 14px 18px 28px;
+      background: var(--bg); color: var(--text);
+      font-family: var(--font); font-size: 12.5px; line-height: 1.5;
+    }
+    .topbar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .badge {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: linear-gradient(135deg, #1e3a5f, #2563eb);
+      color: #fff; font-weight: 800; font-size: 13px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .brand h1 { margin: 0; font-size: 15.5px; font-weight: 700; }
+    .brand .sub { font-size: 11px; color: var(--muted); }
+    .param-bar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 8px 12px; margin-bottom: 12px;
+    }
+    .param-item { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--muted); }
+    .param-item input, .param-item select {
+      width: 72px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px;
+      background: var(--bg); color: var(--text); font-size: 12px; font-weight: 600;
+    }
+    .param-item select { width: auto; min-width: 180px; }
+    button {
+      font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+      border: 1px solid var(--border); background: var(--card); color: var(--text);
+      padding: 5px 11px; border-radius: 7px; transition: all 0.15s;
+    }
+    button:hover { border-color: var(--accent); color: var(--accent); }
+    button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    button.primary:hover { opacity: 0.92; color: #fff; }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+    .tab-btn {
+      padding: 6px 13px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--card); color: var(--muted); font-weight: 600;
+    }
+    .tab-btn.active { background: var(--navy); color: #fff; border-color: var(--navy); }
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px; margin-bottom: 14px;
+    }
+    .kpi-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 11px 13px; border-top: 3px solid var(--accent);
+    }
+    .kpi-card.red { border-top-color: var(--red); }
+    .kpi-card.green { border-top-color: var(--green); }
+    .kpi-card.amber { border-top-color: var(--amber); }
+    .kpi-lbl { font-size: 11px; color: var(--muted); font-weight: 600; }
+    .kpi-val { font-size: 20px; font-weight: 800; margin: 3px 0 2px; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 10.5px; color: var(--muted); }
+    .pos { color: var(--green); font-weight: 700; }
+    .neg { color: var(--red); font-weight: 700; }
+    .warn { color: var(--amber); font-weight: 700; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1.25fr; gap: 12px; margin-bottom: 12px; }
+    @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px 14px; margin-bottom: 12px; overflow-x: auto;
+    }
+    .panel h3 { margin: 0 0 10px; font-size: 13.5px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+    table { width: 100%; border-collapse: collapse; font-size: 11.8px; font-variant-numeric: tabular-nums; }
+    th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+    th { background: var(--sub); color: var(--muted); font-weight: 700; position: sticky; top: 0; }
+    th:first-child, td:first-child { text-align: left; }
+    tr:hover td { background: var(--sub); }
+    tr.total-row td { font-weight: 800; background: var(--sub); border-top: 2px solid var(--border); }
+    .pill {
+      display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+    }
+    .pill-red { background: var(--red-bg); color: var(--red); }
+    .pill-green { background: var(--green-bg); color: var(--green); }
+    .pill-amber { background: var(--amber-bg); color: var(--amber); }
+    .bar-wrap { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
+    .bar-bg { width: 64px; height: 7px; background: var(--sub); border-radius: 4px; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--accent); border-radius: 4px; }
+    .search-box {
+      padding: 5px 10px; border: 1px solid var(--border); border-radius: 7px;
+      background: var(--bg); color: var(--text); font-size: 12px; min-width: 220px;
+    }
+    .loading { text-align: center; padding: 48px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div id="root"><div class="loading">正在加载 UPBestKS 月报汇总数据...</div></div>
+  <!-- APP_SCRIPT_PLACEHOLDER -->
+</body>
+</html>

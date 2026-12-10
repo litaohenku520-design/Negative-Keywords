@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import ExcelJS from 'exceljs';
-import { ensureExportDir, RESULT_PATH, readAllSheets, readSpreadsheetRows } from './file-io.mjs';
+import { ensureExportDir, MODEL_MAPPING_PATH, RESULT_PATH, STORE_ID, SUANPOT_PRESET_PATH, readAllSheets, readSpreadsheetRows } from './file-io.mjs';
 
 const SNAPSHOT_PATH = RESULT_PATH;
 const SALES_DAYS_DEFAULT = 22;
@@ -407,31 +408,43 @@ async function parseAdFile(filePath, columnMapping = {}) {
   return parseAdRows(located.rows || [], columnMapping);
 }
 
+function aggregateAdRowsByCJ(rows) {
+  const matchFields = ['portfolioName', 'currency', 'campaignName', 'adGroupName', 'retailer', 'country', 'advertisedSku', 'advertisedAsin'];
+  const additiveFields = ['impressions', 'clicks', 'spend', 'sales7d', 'orders7d', 'units7d', 'adSkuUnits7d', 'otherSkuUnits7d', 'adSkuSales7d', 'otherSkuSales7d'];
+  const keyOf = (row) => JSON.stringify(matchFields.map((field) => stringValue(row[field]).toLowerCase()));
+  const grouped = new Map();
+  for (const row of (rows || [])) {
+    const key = keyOf(row);
+    const existing = grouped.get(key);
+    if (!existing) {
+      grouped.set(key, { ...row });
+    } else {
+      for (const field of additiveFields) existing[field] = numberValue(existing[field]) + numberValue(row[field]);
+      existing.ctr = existing.impressions > 0 ? existing.clicks / existing.impressions : 0;
+      existing.cpc = existing.clicks > 0 ? existing.spend / existing.clicks : 0;
+      existing.acos = existing.sales7d > 0 ? existing.spend / existing.sales7d : 0;
+      existing.roas = existing.spend > 0 ? existing.sales7d / existing.spend : 0;
+      existing.conversionRate = existing.clicks > 0 ? existing.orders7d / existing.clicks : 0;
+    }
+  }
+  return grouped;
+}
+
 function mergeAdPeriods(yesterdayRows, thirtyDayRows) {
   if (!yesterdayRows?.length) return { rows: thirtyDayRows || [], matchedRows: 0, unmatchedRows: 0, unusedRows: 0 };
   if (!thirtyDayRows?.length) return { rows: yesterdayRows, matchedRows: 0, unmatchedRows: 0, unusedRows: 0 };
-  const matchFields = ['portfolioName', 'currency', 'campaignName', 'adGroupName', 'retailer', 'country', 'advertisedSku', 'advertisedAsin'];
   const metricFields = ['impressions', 'clicks', 'ctr', 'cpc', 'spend', 'sales7d', 'acos', 'roas', 'orders7d', 'units7d', 'conversionRate', 'adSkuUnits7d', 'otherSkuUnits7d', 'adSkuSales7d', 'otherSkuSales7d'];
-  const keyOf = (row) => JSON.stringify(matchFields.map((field) => stringValue(row[field]).toLowerCase()));
-  const index = new Map();
-  for (const row of thirtyDayRows) {
-    const key = keyOf(row);
-    if (index.has(key)) throw new Error('30天广告报告存在重复的 C-J 匹配组合，请检查报告后重新导入。');
-    index.set(key, row);
-  }
-  const seen = new Set();
+  const thirtyIndex = aggregateAdRowsByCJ(thirtyDayRows);
+  const yesterdayIndex = aggregateAdRowsByCJ(yesterdayRows);
   let unmatchedRows = 0;
-  const rows = yesterdayRows.map((yesterday) => {
-    const key = keyOf(yesterday);
-    if (seen.has(key)) throw new Error('昨日广告报告存在重复的 C-J 匹配组合，请检查报告后重新导入。');
-    seen.add(key);
-    const thirty = index.get(key);
+  const rows = [...yesterdayIndex.entries()].map(([key, yesterday]) => {
+    const thirty = thirtyIndex.get(key);
     if (!thirty) unmatchedRows++;
     const merged = { ...yesterday };
     for (const field of metricFields) merged[field] = thirty ? thirty[field] : 0;
     return merged;
   });
-  return { rows, matchedRows: rows.length - unmatchedRows, unmatchedRows, unusedRows: Math.max(0, thirtyDayRows.length - (rows.length - unmatchedRows)) };
+  return { rows, matchedRows: rows.length - unmatchedRows, unmatchedRows, unusedRows: Math.max(0, thirtyIndex.size - (rows.length - unmatchedRows)) };
 }
 
 async function parseFbaFile(filePath, keyName = 'asin', columnMapping = {}) {
@@ -568,14 +581,13 @@ function buildRecord(sales, fba, adRows, shipmentRows, dataDays, restockMatch) {
   const totalSales = numberValue(sales?.totalSales);
   const totalRevenue = numberValue(sales?.totalRevenue);
   const fbaAvailable = sales ? numberValue(sales.fbaAvailable) : numberValue(fba?.afnFulfillable);
-  const reservedTransit = numberValue(sales?.reservedTransit);
-  const fbaSellableWithTransit = fbaAvailable + reservedTransit;
   const fbaTotal = sales ? numberValue(sales.fbaTotal) : numberValue(fba?.afnTotal);
   const erpAvgDailySales = totalSales > 0 ? totalSales / dataDays : numberValue(sales?.avgDailySales);
   const avgDailySales = restockMatch?.record?.dynamicDailySales == null
     ? erpAvgDailySales
     : numberValue(restockMatch.record.dynamicDailySales);
-  const fbaDays = avgDailySales > 0 ? Math.round(fbaSellableWithTransit / avgDailySales) : 0;
+  // 可售天数仅按 FBA可售 ÷ 日均销量 计算，不计入任何预留转运（已售出数量）。
+  const fbaDays = avgDailySales > 0 ? Math.round(fbaAvailable / avgDailySales) : 0;
   const fbaVerified = Boolean(sales && fba && numberValue(fba.afnTotal) === fbaTotal && numberValue(fba.afnFulfillable) === fbaAvailable);
   const shipments = Array.isArray(shipmentRows) ? [...shipmentRows].sort(compareShipmentsByEarliest) : [];
   const firstShipment = shipments[0] || null;
@@ -680,7 +692,6 @@ function summarize(items, sources, adMerge) {
     row.naturalSales = Math.max(0, numberValue(row.totalSales) - row.adSales);
     acc.totalSales += numberValue(row.totalSales);
     acc.totalAdSales += row.adSales;
-    acc.totalNaturalSales += row.naturalSales;
     acc.totalAdSpend += row.adSpend;
     acc.totalRevenue += numberValue(row.totalRevenue);
     acc.totalAdRevenue += row.adRevenue;
@@ -693,6 +704,7 @@ function summarize(items, sources, adMerge) {
     acc.fbaDiscrepancyCount += row.discrepancy ? 1 : 0;
     return acc;
   }, { total: uniqueProducts.length, totalSales: 0, totalAdSales: 0, totalNaturalSales: 0, totalAdSpend: 0, totalRevenue: 0, totalAdRevenue: 0, totalFbaAvailable: 0, totalFbaInTransit: 0, dangerCount: 0, warningCount: 0, noSalesCount: 0, safeCount: 0, fbaDiscrepancyCount: 0 });
+  summary.totalNaturalSales = Math.max(0, summary.totalSales - summary.totalAdSales);
   summary.adSalesPercent = summary.totalSales > 0 ? summary.totalAdSales / summary.totalSales : 0;
   summary.naturalSalesPercent = summary.totalSales > 0 ? summary.totalNaturalSales / summary.totalSales : 0;
   summary.adAcos = summary.totalAdRevenue > 0 ? summary.totalAdSpend / summary.totalAdRevenue : 0;
@@ -708,10 +720,76 @@ export function clearInventorySalesResult() {
   try { if (fs.existsSync(SNAPSHOT_PATH)) fs.unlinkSync(SNAPSHOT_PATH); } catch { /* best effort */ }
 }
 
-function writeInventoryWorkbook(result) {
+export function loadModelMapping() {
+  const readJson = (filePath) => {
+    try {
+      if (!fs.existsSync(filePath)) return null;
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      const mappings = parsed?.mappings && typeof parsed.mappings === 'object' ? parsed.mappings : {};
+      return {
+        fileName: String(parsed?.fileName || path.basename(filePath)),
+        updatedAt: String(parsed?.updatedAt || ''),
+        count: Object.keys(mappings).length,
+        mappings,
+      };
+    } catch {
+      return null;
+    }
+  };
+  const storeMapping = readJson(MODEL_MAPPING_PATH);
+  if (storeMapping && storeMapping.count > 0) return storeMapping;
+  if (/suanpot/i.test(STORE_ID)) {
+    const preset = readJson(SUANPOT_PRESET_PATH);
+    if (preset && preset.count > 0) return preset;
+  }
+  return { fileName: '', updatedAt: '', count: 0, mappings: {} };
+}
+
+export async function importModelMappingFile(filePath) {
+  const rows = await readSpreadsheetRows(filePath, 0);
+  if (!Array.isArray(rows) || !rows.length) {
+    throw new Error('机型映射文件为空，请检查文件内容');
+  }
+  const firstRowKeys = Object.keys(rows[0] || {});
+  const keyCol = firstRowKeys.find((k) => /原始\s*msku|^msku$|^sku$|编码|货号/i.test(k.trim())) || firstRowKeys[0];
+  const modelCol = firstRowKeys.find((k) => /映射机型|目标机型|^机型$|^model$/i.test(k.trim())) || firstRowKeys[1];
+  if (!keyCol || !modelCol || keyCol === modelCol) {
+    throw new Error('未识别到「原始MSKU」和「映射机型」两列，请确认表头格式');
+  }
+  const mappings = {};
+  for (const row of rows) {
+    const rawKey = String(row?.[keyCol] ?? '').trim();
+    const rawModel = String(row?.[modelCol] ?? '').trim();
+    if (!rawKey || !rawModel) continue;
+    if (/^(?:原始\s*msku|msku|sku)$/i.test(rawKey) && /^(?:映射机型|机型|model)$/i.test(rawModel)) continue;
+    mappings[rawKey] = rawModel;
+  }
+  const count = Object.keys(mappings).length;
+  if (!count) {
+    throw new Error('未解析到有效的 MSKU -> 机型映射记录');
+  }
+  const displayName = path.basename(filePath).replace(/^\d+_(?:[a-f\d]{8}_)?/i, '');
+  const payload = {
+    fileName: displayName,
+    updatedAt: new Date().toISOString(),
+    count,
+    mappings,
+  };
+  fs.mkdirSync(path.dirname(MODEL_MAPPING_PATH), { recursive: true });
+  fs.writeFileSync(MODEL_MAPPING_PATH, JSON.stringify(payload, null, 2), 'utf8');
+  return payload;
+}
+
+export function clearModelMapping() {
+  try { if (fs.existsSync(MODEL_MAPPING_PATH)) fs.unlinkSync(MODEL_MAPPING_PATH); } catch { /* best effort */ }
+  return { fileName: '', updatedAt: '', count: 0, mappings: {} };
+}
+
+export async function writeInventoryWorkbook(result) {
   const outDir = ensureExportDir();
   const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const exportPath = path.join(outDir, '库存销售分析_' + ts + '.xlsx');
+  const shanghaiNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Shanghai' }));
+  const dateTag = `${shanghaiNow.getMonth() + 1}.${shanghaiNow.getDate()}`;
 
   // Ads reports expand one product into multiple campaign rows. Aggregate ad
   // metrics across those rows, while counting ERP sales and stock once per SKU.
@@ -720,11 +798,11 @@ function writeInventoryWorkbook(result) {
     ['Light Brown', '橙色'], ['Light Coffee', '梦幻橙'], ['Sea Green', '浅绿色'], ['SeaGreen', '浅绿色'],
     ['Sky Blue', '浅蓝色'], ['SkyBlue', '浅蓝色'], ['Navy Blue', '蓝色'], ['Dark Blue', '蓝色'],
     ['Rose Gold', '玫瑰金'], ['Wine Red', '酒红'], ['Wine-Red', '酒红'], ['Win Red', '酒红'], ['Red Wine', '酒红'], ['Dark Wine', '酒红'], ['Burgundy', '酒红'],
-    ['Deep Black', '黑色'], ['Dark Black', '黑色'], ['Black', '黑色'], ['Purple', '紫色'], ['Purplu', '紫色'],
+    ['Deep Purple', '深紫'], ['Deep Black', '黑色'], ['Dark Black', '黑色'], ['Black', '黑色'], ['Purple', '紫色'], ['Purplu', '紫色'],
     ['Red', '红色'], ['Blue', '蓝色'], ['Orange', '橙色'], ['Golden', '金色'], ['Green', '绿色'], ['Brown', '棕色'], ['Gray', '灰色'], ['Grey', '灰色'], ['White', '白色'], ['Pink', '粉色'],
   ].sort((a, b) => b[0].length - a[0].length);
   const normalizedColor = (value) => String(value || '').toLowerCase().replace(/[\s_-]+/g, '');
-  const chineseColorLabels = new Set(['黑色', '橙色', '紫色', '蓝色', '玫瑰金', '蓝绿色', '红色', '酒红', '浅蓝色', '梦幻橙', '浅绿色', '绿色', '棕色', '金色', '灰色', '白色', '粉色']);
+  const chineseColorLabels = new Set(['黑色', '橙色', '紫色', '深紫', '蓝色', '玫瑰金', '蓝绿色', '红色', '酒红', '浅蓝色', '梦幻橙', '浅绿色', '绿色', '棕色', '金色', '灰色', '白色', '粉色']);
   const stripColorSuffix = (value) => {
     const text = String(value || '').trim();
     for (const [alias, label] of colorAliases) {
@@ -744,12 +822,28 @@ function writeInventoryWorkbook(result) {
     const mappedName = colorAliases.find(([alias]) => normalizedColor(alias) === normalizedColor(nameTail));
     return mappedName ? { label: mappedName[1], raw: nameTail, recognized: true } : { label: '未识别/其他', raw: '', recognized: false };
   };
+  const loadedMapping = loadModelMapping();
+  const modelMappingExact = new Map();
+  const modelMappingLower = new Map();
+  for (const [k, v] of Object.entries(loadedMapping.mappings || {})) {
+    const key = String(k || '').trim();
+    const val = String(v || '').trim();
+    if (key && val) {
+      modelMappingExact.set(key, val);
+      modelMappingLower.set(key.toLowerCase(), val);
+    }
+  }
   const getProductModel = (row) => {
-    const plausibleModel = (value) => value && value.length <= 32 && !/^[A-Z0-9]{2}-[A-Z0-9]{4}-[A-Z0-9]{4}$/i.test(value) && !/wallet case|protective cover/i.test(value);
     const msku = String(row.msku || '').trim();
-    const mskuMatch = /^(.*?)-(?:PU-CK|CK-PU|KC-PU)-/i.exec(msku);
+    const sku = String(row.sku || '').trim();
+    const mapped = modelMappingExact.get(msku) || modelMappingLower.get(msku.toLowerCase()) || modelMappingExact.get(sku) || modelMappingLower.get(sku.toLowerCase());
+    if (mapped) return mapped;
+    const plausibleModel = (value) => value && value.length <= 32 && !/^[A-Z0-9]{2}-[A-Z0-9]{4}-[A-Z0-9]{4}$/i.test(value) && !/wallet case|protective cover/i.test(value);
+    const mskuMatch = /^(.*?)-(?:PU-CK|CK-PU|KC-PU|R64-CX|R69-CK-SPT|MH-CK|MH|BC|HF|LL|FM|WW-CK|GJ41)(?:-|$)/i.exec(msku);
     if (plausibleModel(mskuMatch?.[1]?.trim())) return mskuMatch[1].trim();
-    const skuModel = stripColorSuffix(row.sku).model;
+    const skuPrefixMatch = /^R64\/CX-(.+)$/i.exec(stripColorSuffix(sku).model);
+    if (plausibleModel(skuPrefixMatch?.[1]?.trim())) return skuPrefixMatch[1].trim();
+    const skuModel = stripColorSuffix(sku).model;
     if (plausibleModel(skuModel)) return skuModel;
     const mskuModel = stripColorSuffix(msku).model;
     if (plausibleModel(mskuModel)) return mskuModel;
@@ -807,80 +901,60 @@ function writeInventoryWorkbook(result) {
     total.colorRecognized += row.colorInfo.recognized ? 1 : 0;
     return total;
   }, { totalSales: 0, totalRevenue: 0, totalAdSales: 0, totalAdRevenue: 0, totalAdSpend: 0, totalNaturalSales: 0, totalNaturalRevenue: 0, fbaAvailable: 0, fbaTotal: 0, fbaInTransit: 0, procurementInTransit: 0, avgDailySales: 0, dangerCount: 0, warningCount: 0, noSalesCount: 0, fbaDiscrepancyCount: 0, restockMatched: 0, colorRecognized: 0 });
+  uniqueTotals.totalNaturalSales = Math.max(0, uniqueTotals.totalSales - uniqueTotals.totalAdSales);
+  uniqueTotals.totalNaturalRevenue = Math.max(0, uniqueTotals.totalRevenue - uniqueTotals.totalAdRevenue);
   const uniqueAsinCount = new Set(uniqueProducts.map((row) => row.asin).filter(Boolean)).size;
   const uniqueSkuCount = new Set(uniqueProducts.map((row) => row.sku || row.msku).filter(Boolean)).size;
-
+  const shopName = String(uniqueProducts.find((row) => row.shop)?.shop || result.shop || '').trim();
+  const safeFileShop = shopName.replace(/[\\/:*?"<>|]/g, '');
+  const exportPath = path.join(outDir, `${safeFileShop ? `${safeFileShop}_` : ''}自动精确库存_${dateTag}_美化版_${ts}.xlsx`);
   const wb = new ExcelJS.Workbook();
-  const summarySheet = wb.addWorksheet('分析汇总');
-  summarySheet.addRows([
-    ['指标', '值'],
-    ['唯一ASIN/MSKU/SKU组合数', uniqueProducts.length], ['ASIN数', uniqueAsinCount], ['SKU数', uniqueSkuCount],
-    ['总销量（商品去重）', uniqueTotals.totalSales], ['广告销量（活动累计）', uniqueTotals.totalAdSales], ['自然销量估算', uniqueTotals.totalNaturalSales],
-    ['总销售额（商品去重）', uniqueTotals.totalRevenue], ['广告销售额（活动累计）', uniqueTotals.totalAdRevenue], ['广告花费', uniqueTotals.totalAdSpend],
-    ['广告ACOS', uniqueTotals.totalAdRevenue > 0 ? uniqueTotals.totalAdSpend / uniqueTotals.totalAdRevenue : 0], ['广告ROAS', uniqueTotals.totalAdSpend > 0 ? uniqueTotals.totalAdRevenue / uniqueTotals.totalAdSpend : 0],
-    ['FBA可售', uniqueTotals.fbaAvailable], ['FBA在途', uniqueTotals.fbaInTransit], ['采购在途', uniqueTotals.procurementInTransit],
-    ['FBA总库存', uniqueTotals.fbaTotal],
-    ['断货风险SKU数', uniqueTotals.dangerCount], ['补货预警SKU数', uniqueTotals.warningCount], ['无销量SKU数', uniqueTotals.noSalesCount], ['FBA库存差异SKU数', uniqueTotals.fbaDiscrepancyCount],
-    ['已匹配补货建议SKU数', uniqueTotals.restockMatched], ['颜色识别SKU数', uniqueTotals.colorRecognized],
-    ['销售周期(天)', result.dataDays], ['广告活动展开分析行数', (result.rows || []).length],
-  ]);
-  summarySheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-  summarySheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
-  summarySheet.columns = [{ width: 24 }, { width: 20 }];
+  const tolSheet = wb.addWorksheet('TOL');
+  const visualSheet = wb.addWorksheet('可视化分析');
+  const exportTime = new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
+  const workbookSubtitle = `导出时间：${exportTime}  ·  销售周期：${result.dataDays || 0} 天  ·  唯一商品：${uniqueProducts.length.toLocaleString('zh-CN')}`;
 
-  const sheet = wb.addWorksheet('库存销售明细');
   const periodSalesHeaders = ['昨日销量', '3天销量', '7天销量', '14天销量', '30天销量', '60天销量', '90天销量'];
-  const headers = ['ASIN', 'MSKU', 'SKU', '品名', '广告组合/Portfolio', '广告活动/Campaign', '广告组/Ad Group', 'FBA可售（产品级）', 'FBA总库存（产品级）', 'FBA在途（产品级）', '采购在途（产品级）', '日均销量（产品级）', ...periodSalesHeaders, 'ERP总销量（产品级）', '该活动广告销量', '自然销量估算（产品级）', 'ERP总销售额（产品级）', '该活动广告销售额', '该活动广告花费', '该活动ACOS%', '该活动ROAS', '该活动展示量', '该活动点击量', '该活动CTR%', '可售天数（产品级）', '预计可售至', '货件名称', '货运方式', '最先发货时间', '预计到货', '到货前断货天数', 'FBA核对', '库存差异', '预警状态'];
-  sheet.addRow(headers);
+  const headers = ['ASIN', 'MSKU', 'SKU', '品名', '广告组合/Portfolio', '广告活动/Campaign', '广告组/Ad Group', 'FBA可售（产品级）', '转运途中数量（产品级）', 'FBA总库存（产品级）', 'FBA在途（产品级）', '采购在途（产品级）', '日均销量（产品级）', ...periodSalesHeaders, 'ERP总销量（产品级）', '该活动广告销量', '自然销量估算（产品级）', 'ERP总销售额（产品级）', '该活动广告销售额', '该活动广告花费', '该活动ACOS%', '该活动ROAS', '该活动展示量', '该活动点击量', '该活动CTR%', '可售天数（产品级）', '预计可售至', '货件名称', '货运方式', '最先发货时间', '预计到货', '到货前断货天数', 'FBA核对', '库存差异', '预警状态'];
   const uniqueProductByIdentity = new Map(uniqueProducts.map((product) => [product.identity, product]));
+  const buildDetailRowValues = (row, product) => [
+    row.asin, row.msku, row.sku, row.productName, (row.portfolioNames || []).join(' | '), row.campaignName, row.adGroupName,
+    product.fbaAvailable, product.reservedTransit, product.fbaTotal, product.fbaInTransit, product.procurementInTransit, product.avgDailySales,
+    row.yesterdaySales, row.sales3d, row.sales7d, row.sales14d, row.sales30d, row.sales60d, row.sales90d,
+    product.totalSales, row.adSales, product.naturalSales,
+    product.totalRevenue, row.adRevenue, row.adSpend, row.adACOS * 100, row.adROAS, row.adImpressions, row.adClicks,
+    row.adCTR * 100, product.fbaDays, formatSellableUntilDate(product.fbaDays, product.avgDailySales),
+    row.shipmentId ? `${row.shipmentId} ${row.shippingMethod}` : '', formatShippingMethod(row.shippingMethod),
+    row.shipDate || '', row.estimatedArrivalDate, row.stockoutBeforeArrivalDays,
+    row.fbaActualTotal < 0 ? '未提供 FBA 快照' : row.fbaVerified ? '一致' : '有差异', row.fbaDiscrepancy, row.alertLevel,
+  ];
+  const focusEntries = [];
   // Keep each advertised product row attached to its source campaign. Product-level
   // worksheets below use uniqueProducts so inventory/sales are not double-counted.
   for (const row of (result.rows || [])) {
     const parts = [row.site, row.shop, row.asin, row.msku, row.sku].map((value) => String(value || '').trim());
     const identity = parts.some(Boolean) ? parts.join('\u001f') : `record:${row.key || ''}`;
     const product = uniqueProductByIdentity.get(identity) || row;
-    sheet.addRow([row.asin, row.msku, row.sku, row.productName, (row.portfolioNames || []).join(' | '), row.campaignName, row.adGroupName,
-      product.fbaAvailable, product.fbaTotal, product.fbaInTransit, product.procurementInTransit, product.avgDailySales,
-      row.yesterdaySales, row.sales3d, row.sales7d, row.sales14d, row.sales30d, row.sales60d, row.sales90d,
-      product.totalSales, row.adSales, product.naturalSales,
-      product.totalRevenue, row.adRevenue, row.adSpend, row.adACOS * 100, row.adROAS, row.adImpressions, row.adClicks,
-      row.adCTR * 100, product.fbaDays, formatSellableUntilDate(product.fbaDays, product.avgDailySales), row.shipmentId ? row.shipmentId + ' ' + row.shippingMethod : '', formatShippingMethod(row.shippingMethod), row.shipDate || '', row.estimatedArrivalDate,
-      row.stockoutBeforeArrivalDays, row.fbaActualTotal < 0 ? '未提供 FBA 快照' : row.fbaVerified ? '一致' : '有差异', row.fbaDiscrepancy, row.alertLevel]);
+    focusEntries.push({ row, product, values: buildDetailRowValues(row, product) });
   }
-  sheet.views = [{ state: 'frozen', ySplit: 1 }];
-  sheet.autoFilter = { from: 'A1', to: `${excelColumnName(headers.length)}1` };
-  sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-  sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
-  sheet.columns = headers.map((header, idx) => ({ header, width: [0, 1, 2, 3, 4, 5].includes(idx) ? 22 : 15 }));
-  for (let i = 2; i <= sheet.rowCount; i++) {
-    const row = sheet.getRow(i);
-    const riskCell = row.getCell(headers.indexOf('预警状态') + 1);
-    const risk = riskCell.value;
-    if (risk === 'danger') riskCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFCCC7' } };
-    else if (risk === 'warning') riskCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFE7BA' } };
-  }
-  const adSheet = wb.addWorksheet('广告活动明细');
-  adSheet.addRow(['ASIN', 'MSKU', 'Portfolio', 'Campaign', 'Ad Group', 'Spend', 'Sales', 'Orders', 'Units', 'Impressions', 'Clicks', 'ACOS%', 'ROAS', 'CTR%']);
-  for (const row of result.rows) for (const ad of row.portfolioDetails) {
-    adSheet.addRow([row.asin, row.msku, ad.portfolioName, ad.campaignName, ad.adGroupName, ad.spend, ad.sales7d, ad.orders7d, ad.units7d, ad.impressions, ad.clicks, ad.acos * 100, ad.roas, ad.ctr * 100]);
-  }
-  adSheet.views = [{ state: 'frozen', ySplit: 1 }];
-  adSheet.autoFilter = { from: 'A1', to: 'N1' };
-  adSheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-  adSheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
-  adSheet.columns = Array.from({ length: 14 }, (_, idx) => ({ width: idx < 5 ? 22 : 15 }));
 
-  const addDataSheet = (name, headers, rows) => {
-    const ws = wb.addWorksheet(name);
-    ws.addRow(headers);
-    for (const row of rows) ws.addRow(row);
-    ws.views = [{ state: 'frozen', ySplit: 1 }];
-    ws.autoFilter = { from: 'A1', to: `${String.fromCharCode(64 + headers.length)}1` };
-    ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
-    ws.columns = headers.map((header, index) => ({ header, width: index < 4 ? 22 : 15 }));
-    return ws;
-  };
+  const colorGroups = new Map();
+  for (const row of uniqueProducts) {
+    const color = row.colorInfo.label;
+    const group = colorGroups.get(color) || { color, products: 0, skus: new Set(), asins: new Set(), sales: 0, revenue: 0, adSales: 0, naturalSales: 0, adRevenue: 0, spend: 0, avgDailySales: 0, fbaAvailable: 0, fbaInTransit: 0, procurementInTransit: 0 };
+    group.products += 1;
+    const skuIdentity = row.sku || row.msku;
+    if (skuIdentity) group.skus.add(skuIdentity);
+    if (row.asin) group.asins.add(row.asin);
+    group.sales += numberValue(row.totalSales); group.revenue += numberValue(row.totalRevenue);
+    group.adSales += numberValue(row.adSales); group.naturalSales += numberValue(row.naturalSales);
+    group.adRevenue += numberValue(row.adRevenue); group.spend += numberValue(row.adSpend);
+    group.avgDailySales += numberValue(row.avgDailySales); group.fbaAvailable += numberValue(row.fbaAvailable);
+    group.fbaInTransit += numberValue(row.fbaInTransit); group.procurementInTransit += numberValue(row.procurementInTransit);
+    colorGroups.set(color, group);
+  }
+  const sortedColorGroups = [...colorGroups.values()].sort((a, b) => b.sales - a.sales);
+
   const modelGroups = new Map();
   for (const row of uniqueProducts) {
     const model = row.modelLabel;
@@ -900,145 +974,7 @@ function writeInventoryWorkbook(result) {
     group.dangerCount += row.alertLevel === 'danger' ? 1 : 0; group.warningCount += row.alertLevel === 'warning' ? 1 : 0;
     modelGroups.set(model, group);
   }
-  const modelRows = [...modelGroups.values()].sort((a, b) => b.sales - a.sales).map((row) => {
-    const cover = row.avgDailySales > 0 ? (row.fbaAvailable + row.fbaInTransit + row.procurementInTransit) / row.avgDailySales : 0;
-    return [row.model, row.skus.size, row.products, row.asins.size, row.colors.size, row.sales, uniqueTotals.totalSales ? row.sales / uniqueTotals.totalSales : 0,
-      row.yesterdaySales, row.sales7d, row.sales30d, row.sales90d, row.avgDailySales, row.revenue,
-      uniqueTotals.totalRevenue ? row.revenue / uniqueTotals.totalRevenue : 0, row.naturalSales, row.adSales, row.spend,
-      row.adRevenue ? row.spend / row.adRevenue : 0, row.spend ? row.adRevenue / row.spend : 0,
-      row.fbaAvailable, row.fbaInTransit, row.procurementInTransit, cover, row.dangerCount, row.warningCount];
-  });
-  addDataSheet('机型销售统计', ['机型', '唯一SKU数', '商品组合数', 'ASIN数', '颜色数', '总销量', '销量占比', '昨日销量', '7天销量', '30天销量', '90天销量', '动态日均销量', '总销售额', '销售额占比', '自然销量估算', '广告销量', '广告花费', 'ACOS', 'ROAS', 'FBA可售', 'FBA在途', '采购在途', '可供货覆盖天数', '断货风险SKU数', '补货预警SKU数'], modelRows);
-
-  const colorGroups = new Map();
-  for (const row of uniqueProducts) {
-    const color = row.colorInfo.label;
-    const group = colorGroups.get(color) || { color, products: 0, skus: new Set(), asins: new Set(), sales: 0, revenue: 0, adSales: 0, naturalSales: 0, adRevenue: 0, spend: 0, avgDailySales: 0, fbaAvailable: 0, fbaInTransit: 0, procurementInTransit: 0 };
-    group.products += 1;
-    const skuIdentity = row.sku || row.msku;
-    if (skuIdentity) group.skus.add(skuIdentity);
-    if (row.asin) group.asins.add(row.asin);
-    group.sales += numberValue(row.totalSales); group.revenue += numberValue(row.totalRevenue);
-    group.adSales += numberValue(row.adSales); group.naturalSales += numberValue(row.naturalSales);
-    group.adRevenue += numberValue(row.adRevenue); group.spend += numberValue(row.adSpend);
-    group.avgDailySales += numberValue(row.avgDailySales); group.fbaAvailable += numberValue(row.fbaAvailable);
-    group.fbaInTransit += numberValue(row.fbaInTransit); group.procurementInTransit += numberValue(row.procurementInTransit);
-    colorGroups.set(color, group);
-  }
-  const sortedColorGroups = [...colorGroups.values()].sort((a, b) => b.sales - a.sales);
-  const colorTotals = new Map(sortedColorGroups.map((row) => [row.color, row.sales]));
-  addDataSheet('SKU颜色销量分布', ['颜色', '唯一SKU数', '商品组合数', 'ASIN数', '总销量', '销量占比', '总销售额', '销售额占比', '广告销量', '自然销量估算', '广告花费', 'ACOS', 'ROAS', '动态日均销量', 'FBA可售', 'FBA在途', '采购在途'], sortedColorGroups.map((row) => [
-    row.color, row.skus.size, row.products, row.asins.size, row.sales, uniqueTotals.totalSales ? row.sales / uniqueTotals.totalSales : 0,
-    row.revenue, uniqueTotals.totalRevenue ? row.revenue / uniqueTotals.totalRevenue : 0,
-    row.adSales, row.naturalSales, row.spend, row.adRevenue ? row.spend / row.adRevenue : 0,
-    row.spend ? row.adRevenue / row.spend : 0, row.avgDailySales, row.fbaAvailable, row.fbaInTransit, row.procurementInTransit,
-  ]));
-  const colorDetailRows = uniqueProducts.map((row) => [row.colorInfo.label, row.colorInfo.raw, row.modelLabel, row.asin, row.msku, row.sku,
-    row.totalSales, colorTotals.get(row.colorInfo.label) ? numberValue(row.totalSales) / colorTotals.get(row.colorInfo.label) : 0,
-    row.totalRevenue, row.adSales, row.adSpend, row.adROAS, row.avgDailySales, row.fbaAvailable, row.procurementInTransit, row.fbaDays])
-    .sort((a, b) => numberValue(b[6]) - numberValue(a[6]));
-  addDataSheet('SKU颜色销售明细', ['颜色', 'SKU颜色原文', '机型', 'ASIN', 'MSKU', 'SKU', '销量', '占本颜色销量', '销售额', '广告销量', '广告花费', 'ROAS', '动态日均销量', 'FBA可售', '采购在途', 'FBA可售天数'], colorDetailRows);
-
-  const procurementRows = uniqueProducts.map((row) => {
-    const avg = numberValue(row.avgDailySales);
-    const currentSupply = numberValue(row.fbaAvailable) + numberValue(row.fbaInTransit) + numberValue(row.procurementInTransit);
-    const target30 = Math.ceil(avg * 30);
-    const target60 = Math.ceil(avg * 60);
-    return { row, currentSupply, coverDays: avg > 0 ? currentSupply / avg : 0, target30, gap30: Math.max(0, target30 - currentSupply), target60, gap60: Math.max(0, target60 - currentSupply) };
-  }).sort((a, b) => b.gap60 - a.gap60 || numberValue(a.row.fbaDays) - numberValue(b.row.fbaDays));
-  addDataSheet('采购分析', ['ASIN', 'MSKU', 'SKU', '机型', '颜色', '补货表匹配', '日均销量来源', '动态日均销量', '昨日销量', '3天销量', '7天销量', '14天销量', '30天销量', '60天销量', '90天销量', 'FBA可售', 'FBA在途', '采购在途', '当前可供货量', 'FBA可售天数', '含在途覆盖天数', '30天目标需求', '30天采购缺口', '60天目标需求', '60天采购建议量'], procurementRows.map(({ row, currentSupply, coverDays, target30, gap30, target60, gap60 }) => [
-    row.asin, row.msku, row.sku, row.modelLabel, row.colorInfo.label,
-    row.restockMatchStatus === 'matched' ? '已匹配' : row.restockMatchStatus === 'ambiguous' ? '有歧义' : row.restockMatchStatus === 'unmatched' ? '未匹配' : '未导入补货表',
-    row.avgDailySalesSource || 'ERP周期销量', row.avgDailySales, row.yesterdaySales, row.sales3d, row.sales7d, row.sales14d, row.sales30d, row.sales60d, row.sales90d,
-    row.fbaAvailable, row.fbaInTransit, row.procurementInTransit, currentSupply, row.fbaDays, coverDays, target30, gap30, target60, gap60,
-  ]));
-
-  const totalTarget30 = procurementRows.reduce((sum, item) => sum + item.target30, 0);
-  const totalGap30 = procurementRows.reduce((sum, item) => sum + item.gap30, 0);
-  const totalTarget60 = procurementRows.reduce((sum, item) => sum + item.target60, 0);
-  const totalGap60 = procurementRows.reduce((sum, item) => sum + item.gap60, 0);
-  const overallCoverDays = uniqueTotals.avgDailySales > 0 ? (uniqueTotals.fbaAvailable + uniqueTotals.fbaInTransit + uniqueTotals.procurementInTransit) / uniqueTotals.avgDailySales : 0;
-  const top10Sales = [...uniqueProducts].sort((a, b) => numberValue(b.totalSales) - numberValue(a.totalSales)).slice(0, 10).reduce((sum, row) => sum + numberValue(row.totalSales), 0);
-  const topColor = sortedColorGroups.find((row) => row.color !== '未识别/其他') || sortedColorGroups[0];
   const sortedModelGroups = [...modelGroups.values()].sort((a, b) => b.sales - a.sales);
-  const topModel = sortedModelGroups.find((row) => row.model !== '未识别机型') || sortedModelGroups[0];
-  const overviewRows = [
-    ['数据范围', '店铺导入报告', result.shop || uniqueProducts[0]?.shop || '当前上传数据', `来源：${result.fileName || ''}`],
-    ['分析周期', '销售报表天数', numberValue(result.dataDays), '周期销量用于ERP基准；补货表匹配行使用动态日均销量。'],
-    ['分析商品数', 'ASIN/MSKU/SKU去重', uniqueProducts.length, `原始广告展开行 ${result.rows?.length || 0} 行，同一商品的销售与库存只计一次。`],
-    ['唯一ASIN数', '去重计数', uniqueAsinCount, '按本次导入报告中的ASIN统计。'],
-    ['唯一SKU数', '去重计数', uniqueSkuCount, '优先按SKU计数，无SKU时按MSKU补位。'],
-    ['总销量', '商品去重后求和', uniqueTotals.totalSales, '同一ASIN/MSKU/SKU因多个广告活动产生的重复销售行只计一次。'],
-    ['总销售额', '商品去重后求和', uniqueTotals.totalRevenue, '按赛狐销售报告中唯一商品的销售额汇总。'],
-    ['平均成交单价', '总销售额 ÷ 总销量', uniqueTotals.totalSales ? uniqueTotals.totalRevenue / uniqueTotals.totalSales : 0, '按商品去重后的销售额和销量计算。'],
-    ['广告销量', '广告活动归并求和', uniqueTotals.totalAdSales, '按广告活动累计，可能因归因口径与自然销量估算不完全一致。'],
-    ['广告销量占总销量', '广告销量 ÷ 商品去重总销量', uniqueTotals.totalSales ? uniqueTotals.totalAdSales / uniqueTotals.totalSales : 0, '若广告归因窗口与赛狐报表周期不同，比例仅作参考。'],
-    ['自然销量估算', '各唯一SKU分别MAX(0, 总销量 − 广告销量)后求和', uniqueTotals.totalNaturalSales, '按唯一商品口径估算。'],
-    ['总销售额中的广告销售额', '广告活动归并求和', uniqueTotals.totalAdRevenue, '来自广告商品报告的归因销售额。'],
-    ['自然销售额估算', '各唯一SKU分别MAX(0, 总销售额 − 广告销售额)后求和', uniqueTotals.totalNaturalRevenue, '按唯一商品口径估算。'],
-    ['广告销售额占比', '广告归因销售额 ÷ 商品去重总销售额', uniqueTotals.totalRevenue ? uniqueTotals.totalAdRevenue / uniqueTotals.totalRevenue : 0, '广告归因报告与ERP销售报表周期可能不同，仅作经营参考。'],
-    ['广告花费', '广告活动归并求和', uniqueTotals.totalAdSpend, '来自广告商品报告。'],
-    ['广告ACOS', '广告花费 ÷ 广告销售额', uniqueTotals.totalAdRevenue ? uniqueTotals.totalAdSpend / uniqueTotals.totalAdRevenue : 0, '按归并后的广告指标计算。'],
-    ['广告ROAS', '广告销售额 ÷ 广告花费', uniqueTotals.totalAdSpend ? uniqueTotals.totalAdRevenue / uniqueTotals.totalAdSpend : 0, '按归并后的广告指标计算。'],
-    ['TACoS', '广告花费 ÷ 商品去重总销售额', uniqueTotals.totalRevenue ? uniqueTotals.totalAdSpend / uniqueTotals.totalRevenue : 0, '使用本次赛狐商品销售额作为总销售额分母。'],
-    ['FBA可售库存', '唯一商品去重后求和', uniqueTotals.fbaAvailable, '按ASIN/MSKU/SKU去重。'],
-    ['FBA在途', '唯一商品去重后求和', uniqueTotals.fbaInTransit, '货件报告与库存报告的值按当前分析行口径取值。'],
-    ['采购在途', '补货建议表SKU匹配后求和', uniqueTotals.procurementInTransit, `已匹配补货建议 ${uniqueTotals.restockMatched} 个商品。`],
-    ['30天理论采购缺口', 'MAX(0, 30×动态日均销量 − 可供货量)', totalGap30, `30天目标需求 ${totalTarget30}；可供货量包含FBA可售、FBA在途和采购在途。`],
-    ['60天理论采购建议量', 'MAX(0, 60×动态日均销量 − 可供货量)', totalGap60, `60天目标需求 ${totalTarget60}；仅为测算，未计MOQ、安全库存和供应商交期。`],
-    ['60天有采购缺口SKU数', '60天理论采购建议量 > 0', procurementRows.filter((item) => item.gap60 > 0).length, '建议结合采购MOQ、工厂交期和销售计划复核。'],
-    ['含在途库存覆盖天数', '可供货量 ÷ 动态日均销量', overallCoverDays, '可供货量包含FBA可售、FBA在途和采购在途。'],
-    ['断货风险SKU数', '唯一商品去重计数', uniqueTotals.dangerCount, '按现有预警规则统计。'],
-    ['补货预警SKU数', '唯一商品去重计数', uniqueTotals.warningCount, '按现有预警规则统计。'],
-    ['无销量SKU数', '唯一商品去重计数', uniqueTotals.noSalesCount, '动态日均销量为零的商品。'],
-    ['FBA库存差异SKU数', '唯一商品去重计数', uniqueTotals.fbaDiscrepancyCount, '赛狐ERP库存与FBA快照不一致的商品。'],
-    ['颜色识别覆盖率', '识别颜色的SKU ÷ 唯一商品数', uniqueProducts.length ? uniqueTotals.colorRecognized / uniqueProducts.length : 0, `识别到 ${uniqueTotals.colorRecognized} 个商品颜色；无法识别的归入“未识别/其他”。`],
-    ['Top 10 SKU销量贡献', '销量最高10个唯一SKU销量 ÷ 总销量', uniqueTotals.totalSales ? top10Sales / uniqueTotals.totalSales : 0, '反映本店本次导入产品的销量集中度。'],
-    ['销量最高颜色（已识别）', '已识别颜色中销量排名第1', topColor?.color || '无', topColor ? `销量 ${topColor.sales}，占比 ${uniqueTotals.totalSales ? (topColor.sales / uniqueTotals.totalSales * 100).toFixed(1) : 0}%。` : '没有可汇总的颜色数据。'],
-    ['销量最高机型（已识别）', '已识别机型中销量排名第1', topModel?.model || '无', topModel ? `销量 ${topModel.sales}，占比 ${uniqueTotals.totalSales ? (topModel.sales / uniqueTotals.totalSales * 100).toFixed(1) : 0}%。` : '没有可汇总的机型数据。'],
-    ['大盘口径说明', '当前上传报告范围', '店铺经营大盘', '这里不是亚马逊类目全站市场规模；外部市场份额需要类目/竞品数据源。'],
-  ];
-  addDataSheet('大盘分析', ['分析项', '计算口径', '结果', '说明'], overviewRows);
-  addDataSheet('库存预警', ['ASIN', 'MSKU', 'SKU', '品名', 'FBA可售', '日均销量', '采购在途', ...periodSalesHeaders, '可售天数', 'FBA在途', '货运方式', '在途天数', '货件状态', '货件编号', '发货/创建日期', '预计到货', '到货前断货天数', '风险'], uniqueProducts.map((row) => [row.asin, row.msku, row.sku, row.productName, row.fbaAvailable, row.avgDailySales, row.procurementInTransit, row.yesterdaySales, row.sales3d, row.sales7d, row.sales14d, row.sales30d, row.sales60d, row.sales90d, row.fbaDays, row.fbaInTransit, row.shippingMethod, row.transitDays, row.shipmentStatus, row.shipmentId, row.shipDate, row.estimatedArrivalDate, row.stockoutBeforeArrivalDays, row.alertLevel]));
-  const logisticsSheetRows = uniqueProducts.flatMap((row) => {
-    const shipments = Array.isArray(row.shipments) && row.shipments.length ? row.shipments : [{
-      shipmentId: row.shipmentId, shipmentName: row.shipmentName, status: row.shipmentStatus,
-      method: row.shippingMethod, shipCount: row.fbaInTransit, shipDate: row.shipDate,
-      transitDays: row.transitDays, eta: row.estimatedArrivalDate,
-    }];
-    return shipments.map((shipment) => {
-      const eta = shipment.eta || row.estimatedArrivalDate || '';
-      const daysUntilArrival = eta ? Math.ceil((new Date(eta + 'T00:00:00').getTime() - Date.now()) / 86400000) : null;
-      const stockoutBeforeArrivalDays = daysUntilArrival == null ? '' : daysUntilArrival - Number(row.fbaDays || 0);
-      return [row.asin, row.msku, row.sku, shipment.shipmentId || row.shipmentId, shipment.shipmentName || row.shipmentName,
-        shipment.status || row.shipmentStatus, shipment.method || row.shippingMethod, numberValue(shipment.shipCount) || row.fbaInTransit,
-        shipment.shipDate || row.shipDate, numberValue(shipment.transitDays) || row.transitDays, eta, row.fbaAvailable,
-        row.fbaDays, stockoutBeforeArrivalDays, row.alertLevel];
-    });
-  });
-  addDataSheet('物流跟踪', ['ASIN', 'MSKU', 'SKU', '货件编号', '货件名称', '货件状态', '货运方式', '发货/在途数量', '发货/创建日期', '预计运输天数', '预计到货日期', 'FBA可售', '预计可售天数', '到货前断货天数', '库存风险'], logisticsSheetRows);
-  const restockRows = uniqueProducts.map((row) => {
-    const avg = Number(row.avgDailySales || 0); const days = Number(row.fbaDays || 0); const transitDays = Number(row.transitDays || 7); const transit = Number(row.fbaInTransit || 0);
-    const safety = Math.ceil(avg * transitDays * 1.5);
-    const action = days <= 15 && avg > 0 ? '紧急补货' : days <= 30 && avg > 0 ? '建议补货' : days <= 60 && avg > 0 ? '可补货' : '无需补货';
-    const suggested = action === '紧急补货' ? Math.ceil(avg * 30 - transit) : action === '建议补货' ? Math.ceil(avg * transitDays * 1.5 - transit) : action === '可补货' ? Math.ceil(avg * transitDays - transit) : 0;
-    return { row, safety, action, suggested: Math.max(0, suggested) };
-  }).filter(({ action, suggested }) => suggested > 0 || action !== '无需补货');
-  addDataSheet('补货建议', ['ASIN', 'MSKU', 'SKU', '品名', '可售天数', '日均销量', '采购在途', 'FBA在途', ...periodSalesHeaders, '在途天数', '安全库存', '建议补货量', '补货建议', '货运方式', '预计到货'], restockRows.map(({ row, safety, action, suggested }) => [row.asin, row.msku, row.sku, row.productName, row.fbaDays, row.avgDailySales, row.procurementInTransit, row.fbaInTransit, row.yesterdaySales, row.sales3d, row.sales7d, row.sales14d, row.sales30d, row.sales60d, row.sales90d, row.transitDays, safety, suggested, action, row.shippingMethod, row.estimatedArrivalDate]));
-  addDataSheet('库存周转分析', ['ASIN', 'MSKU', 'SKU', '品名', 'FBA总库存', '日均销量', '可售天数', '半年周转率', '风险'], uniqueProducts.map((row) => [row.asin, row.msku, row.sku, row.productName, row.fbaTotal, row.avgDailySales, row.fbaDays, row.inventoryTurnoverRate, row.alertLevel]));
-  addDataSheet('SKU效率矩阵', ['ASIN', 'MSKU', 'SKU', '品名', '效率评分', '等级', '总销量', '估算利润', '广告花费', '可售天数', '风险'], uniqueProducts.map((row) => {
-    const profit = Number(row.totalRevenue || 0) - Number(row.adSpend || 0) - Number(row.adSales || 0) * 5;
-    const turnover = Number(row.fbaDays || 0) > 0 ? 365 / Number(row.fbaDays) : 0;
-    const score = (Number(row.totalSales || 0) * 0.3 + Math.max(0, profit) * 0.5 + Math.min(turnover, 10) * 0.2) / 100;
-    return [row.asin, row.msku, row.sku, row.productName, Number(score.toFixed(2)), score >= 8 ? 'S' : score >= 5 ? 'A' : score >= 3 ? 'B' : 'C', row.totalSales, Number(profit.toFixed(2)), row.adSpend, row.fbaDays, row.alertLevel];
-  }));
-  addDataSheet('广告效率分析', ['ASIN', 'MSKU', 'SKU', '品名', '广告组合/Portfolio', '广告活动/Campaign', '广告组/Ad Group', '效率评分', '评级', '该活动广告花费', '该活动广告销售额', '该活动ACOS', '该活动ROAS', '该活动CTR', '该活动CPC'], (result.rows || []).filter((row) => Number(row.adSpend || 0) > 0).map((row) => {
-    const acos = Number(row.adRevenue || 0) > 0 ? Number(row.adSpend || 0) / Number(row.adRevenue) : 0;
-    const roas = Number(row.adSpend || 0) > 0 ? Number(row.adRevenue || 0) / Number(row.adSpend) : 0;
-    const score = acos > 0 ? 50 / acos * 0.4 + Number(row.adCTR || 0) * 100 * 0.003 + Math.min(roas, 10) * 0.6 : 0;
-    return [row.asin, row.msku, row.sku, row.productName, (row.portfolioNames || []).join(' | '), row.campaignName, row.adGroupName, Number(score.toFixed(2)), score >= 8 ? '优秀' : score >= 5 ? '良好' : score >= 3 ? '一般' : '差', row.adSpend, row.adRevenue, acos, roas, row.adCTR, row.adCPC];
-  }));
-  addDataSheet('产品分析列表', ['ASIN', 'MSKU', 'SKU', '品名', '销量', '销售额', 'FBA可售', 'FBA总库存', '广告销量', '广告销售额', '广告花费', '可售天数', '预警'], uniqueProducts.map((row) => [row.asin, row.msku, row.sku, row.productName, row.totalSales, row.totalRevenue, row.fbaAvailable, row.fbaTotal, row.adSales, row.adRevenue, row.adSpend, row.fbaDays, row.alertLevel]));
 
   const theme = {
     navy: 'FF17365D',
@@ -1058,8 +994,6 @@ function writeInventoryWorkbook(result) {
     grayFill: 'FFF1F3F5',
     grayText: 'FF667085',
   };
-  const exportTime = new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
-  const workbookSubtitle = `导出时间：${exportTime}  ·  销售周期：${result.dataDays || 0} 天  ·  唯一商品：${uniqueProducts.length.toLocaleString('zh-CN')}`;
   const sheetNotes = {
     '库存销售明细': '广告报告行按 Portfolio、Campaign、Ad Group 与 ASIN/SKU 逐行保留；不同活动绝不因 ASIN/MSKU/SKU 相同而合并，未投放商品保留 ERP 独立行。带“产品级”的销售、库存和物流数据会在同商品的活动行重复，仅“该活动”广告指标属于本行活动；统计商品总量请看产品级分析表。',
     '广告活动明细': '按广告报告的 Portfolio、Campaign、Ad Group 与 ASIN/SKU 逐行展示，不因 ASIN/MSKU/SKU 相同而合并不同广告活动。',
@@ -1071,13 +1005,13 @@ function writeInventoryWorkbook(result) {
     '大盘分析': '这是当前店铺已导入数据的经营大盘，不代表亚马逊类目全站市场规模。',
   };
   const statusStyles = [
-    { pattern: /danger|断货风险|紧急补货|有差异/i, fill: theme.redFill, color: theme.redText },
+    { pattern: /danger|断货风险|紧急补货|有差异/i, fill: 'FFFDE2E2', color: 'FF991B1B' },
     { pattern: /warning|补货预警|建议补货|可补货/i, fill: theme.amberFill, color: theme.amberText },
     { pattern: /有歧义|ambiguous/i, fill: theme.amberFill, color: theme.amberText },
     { pattern: /nosales|无销量|未提供/i, fill: theme.grayFill, color: theme.grayText },
     { pattern: /未匹配|未导入补货表|unmatched/i, fill: theme.grayFill, color: theme.grayText },
-    { pattern: /已匹配|matched/i, fill: theme.greenFill, color: theme.greenText },
-    { pattern: /^(?:safe|库存安全|一致|无需补货|优秀|良好)$/i, fill: theme.greenFill, color: theme.greenText },
+    { pattern: /已匹配|matched/i, fill: 'FFDCFCE7', color: 'FF166534' },
+    { pattern: /^(?:safe|库存安全|一致|无需补货|优秀|良好)$/i, fill: 'FFDCFCE7', color: 'FF166534' },
   ];
   const riskLabels = { danger: '断货风险', warning: '补货预警', noSales: '无销量数据', safe: '库存安全' };
   const getColumnWidth = (header, sheetName) => {
@@ -1110,131 +1044,500 @@ function writeInventoryWorkbook(result) {
     return null;
   };
 
-  wb.creator = 'Discover amzn';
-  wb.lastModifiedBy = 'Discover amzn';
-  wb.subject = '库存、销量、补货与物流分析';
-  wb.company = 'Discover amzn';
-  for (const ws of wb.worksheets) {
-    ws.properties.tabColor = { argb: ws.name === '分析汇总' ? theme.blue : theme.navy };
-    const columnCount = Math.max(1, ws.getRow(1).cellCount);
-    const title = ws.name === '分析汇总' ? '库存销售分析报告' : `库存销售分析 · ${ws.name}`;
-    ws.spliceRows(1, 0, [title], [workbookSubtitle], []);
-    ws.mergeCells(1, 1, 1, columnCount);
-    ws.mergeCells(2, 1, 2, columnCount);
-
-    const titleRow = ws.getRow(1);
-    titleRow.height = 36;
-    titleRow.font = { name: 'Aptos Display', size: 18, bold: true, color: { argb: theme.white } };
-    titleRow.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
-    const subtitleRow = ws.getRow(2);
-    if (sheetNotes[ws.name]) subtitleRow.getCell(1).value = `${workbookSubtitle}  ·  ${sheetNotes[ws.name]}`;
-    subtitleRow.height = 24;
-    subtitleRow.font = { name: 'Aptos', size: 10, color: { argb: theme.muted } };
-    subtitleRow.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
-    for (let col = 1; col <= columnCount; col += 1) {
-      titleRow.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: theme.navy } };
-      subtitleRow.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: theme.paleBlue } };
-    }
-    ws.getRow(3).height = 8;
-
-    const headerRow = ws.getRow(4);
-    const headers = Array.from({ length: headerRow.cellCount }, (_, idx) => String(headerRow.getCell(idx + 1).value || ''));
-    const lastColumn = excelColumnName(headers.length);
-    headerRow.height = 34;
-    headerRow.font = { name: 'Aptos', size: 10, bold: true, color: { argb: theme.white } };
-    headerRow.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
-    headerRow.eachCell({ includeEmpty: true }, (cell) => {
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: theme.blue } };
-      cell.border = { bottom: { style: 'medium', color: { argb: theme.navy } } };
-    });
-
-    ws.columns = headers.map((header) => ({ width: getColumnWidth(header, ws.name) }));
-    ws.autoFilter = { from: 'A4', to: `${lastColumn}4` };
-    ws.views = [{ state: 'frozen', xSplit: ws.name === '库存销售明细' ? 3 : 0, ySplit: 4, zoomScale: 85, showGridLines: false }];
-    ws.properties.defaultRowHeight = 22;
-    ws.pageSetup = {
-      orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9,
-      margins: { left: 0.25, right: 0.25, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 },
+  const populateGroupedDetailSection = (targetWs, startRow, entries, stockGroupTitle) => {
+    const detailGroups = [
+      { start: 1, end: 7, title: '商品与广告架构', fill: 'FF1B365D', subFill: 'FF2A4B7C' },
+      { start: 8, end: 12, title: stockGroupTitle, fill: 'FF0F5257', subFill: 'FF1A6E75' },
+      { start: 13, end: 24, title: '销量趋势与 ERP 销售（产品级）', fill: 'FF24528A', subFill: 'FF3568A6' },
+      { start: 25, end: 31, title: '该活动广告表现', fill: 'FF334155', subFill: 'FF475569' },
+      { start: 32, end: 41, title: '物流在途与断货预警', fill: 'FF9A3412', subFill: 'FFB45309' },
+    ];
+    const headerWhiteBorder = {
+      top: { style: 'thin', color: { argb: theme.white } },
+      bottom: { style: 'medium', color: { argb: theme.white } },
+      left: { style: 'thin', color: { argb: theme.white } },
+      right: { style: 'thin', color: { argb: theme.white } },
     };
-    ws.headerFooter = { oddFooter: '&LDiscover amzn&C库存销售分析&R第 &P 页 / 共 &N 页' };
-    ws.pageSetup.printTitlesRow = '4:4';
-
-    for (let rowNumber = 5; rowNumber <= ws.rowCount; rowNumber += 1) {
-      const row = ws.getRow(rowNumber);
-      row.height = 23;
-      const stripeColor = rowNumber % 2 === 0 ? theme.stripe : theme.white;
+    const row1 = targetWs.getRow(startRow);
+    row1.height = 24.75;
+    for (const grp of detailGroups) {
+      targetWs.mergeCells(startRow, grp.start, startRow, grp.end);
+      for (let c = grp.start; c <= grp.end; c += 1) {
+        const cell = row1.getCell(c);
+        if (c === grp.start) cell.value = grp.title;
+        cell.font = { name: 'Microsoft YaHei UI', size: 10, bold: true, color: { argb: theme.white } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: grp.fill } };
+        cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        cell.border = headerWhiteBorder;
+      }
+    }
+    const headerRowIdx = startRow + 1;
+    const row2 = targetWs.getRow(headerRowIdx);
+    row2.height = 31.5;
+    row2.values = headers;
+    row2.eachCell({ includeEmpty: true }, (cell) => {
+      const grp = detailGroups.find((g) => cell.col >= g.start && cell.col <= g.end);
+      cell.font = { name: 'Microsoft YaHei UI', size: 9.5, bold: true, color: { argb: theme.white } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: grp ? grp.subFill : 'FF2A4B7C' } };
+      cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+      cell.border = headerWhiteBorder;
+    });
+    const gridBorder = {
+      top: { style: 'thin', color: { argb: 'FFDCE3EC' } },
+      bottom: { style: 'thin', color: { argb: 'FFDCE3EC' } },
+      left: { style: 'thin', color: { argb: 'FFDCE3EC' } },
+      right: { style: 'thin', color: { argb: 'FFDCE3EC' } },
+    };
+    const getDetailNumFmt = (colIdx, header) => {
+      if (colIdx === 13 || colIdx === 28) return '0.00';
+      if (colIdx >= 24 && colIdx <= 26) return '$#,##0.00';
+      if (colIdx === 27 || colIdx === 31) return '0.00"%"';
+      if ((colIdx >= 8 && colIdx <= 12) || (colIdx >= 14 && colIdx <= 23) || colIdx === 29 || colIdx === 30 || colIdx === 32 || colIdx === 38 || colIdx === 40) return '#,##0';
+      return getNumberFormat(header, 0);
+    };
+    const dataStartRow = startRow + 2;
+    for (let idx = 0; idx < entries.length; idx += 1) {
+      const rNum = dataStartRow + idx;
+      const row = targetWs.getRow(rNum);
+      row.values = entries[idx].values;
+      row.height = 19.5;
+      const stripeColor = idx % 2 === 1 ? 'FFF8FAFC' : theme.white;
       row.eachCell({ includeEmpty: true }, (cell) => {
         const header = headers[cell.col - 1] || '';
         const isNumeric = typeof cell.value === 'number';
-        cell.font = { name: 'Aptos', size: 10, color: { argb: theme.text } };
-        cell.alignment = {
-          vertical: 'middle',
-          horizontal: isNumeric ? 'right' : /日期/.test(header) ? 'center' : 'left',
-          shrinkToFit: !isNumeric,
-        };
+        cell.font = { name: 'Microsoft YaHei UI', size: 9.5, color: { argb: 'FF0F172A' } };
+        cell.alignment = { vertical: 'middle', horizontal: 'center' };
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: stripeColor } };
-        cell.border = { bottom: { style: 'hair', color: { argb: theme.border } } };
-        const numberFormat = getNumberFormat(header, cell.value);
+        cell.border = gridBorder;
+        const numberFormat = getDetailNumFmt(cell.col, header);
         if (numberFormat && isNumeric) cell.numFmt = numberFormat;
-
+        if (cell.col === 8 && isNumeric) {
+          if (cell.value <= 0) {
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
+            cell.font = { name: 'Microsoft YaHei UI', size: 9.5, bold: true, color: { argb: 'FF991B1B' } };
+          } else if (cell.value <= 4) {
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+            cell.font = { name: 'Microsoft YaHei UI', size: 9.5, bold: true, color: { argb: 'FF92400E' } };
+          }
+        }
+        if (cell.col === 32 && isNumeric && cell.value > 0 && cell.value <= 15) {
+          cell.font = { name: 'Microsoft YaHei UI', size: 9.5, bold: true, color: { argb: 'FF991B1B' } };
+        }
+        if (cell.col === 38 && isNumeric && cell.value < 0) {
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
+          cell.font = { name: 'Microsoft YaHei UI', size: 9.5, bold: true, color: { argb: 'FF991B1B' } };
+        }
         if (/(风险|预警|评级|等级|核对|建议|匹配)/.test(header) && typeof cell.value === 'string') {
           if (riskLabels[cell.value]) cell.value = riskLabels[cell.value];
           const statusStyle = statusStyles.find((style) => style.pattern.test(String(cell.value)));
           if (statusStyle) {
             cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: statusStyle.fill } };
-            cell.font = { name: 'Aptos', size: 10, bold: true, color: { argb: statusStyle.color } };
+            cell.font = { name: 'Microsoft YaHei UI', size: 9.5, bold: true, color: { argb: statusStyle.color } };
           }
         }
       });
     }
-    if (ws.name === '分析汇总') {
-      for (let rowNumber = 5; rowNumber <= ws.rowCount; rowNumber += 1) {
-        const row = ws.getRow(rowNumber);
-        const label = String(row.getCell(1).value || '');
-        const valueCell = row.getCell(2);
-        valueCell.font = { name: 'Aptos Display', size: 12, bold: true, color: { argb: /断货/.test(label) ? theme.redText : /补货/.test(label) ? theme.amberText : theme.blue } };
-        valueCell.alignment = { vertical: 'middle', horizontal: 'right' };
-        if (typeof valueCell.value === 'number') {
-          valueCell.numFmt = /ACOS/.test(label) ? '0.00%' : /ROAS/.test(label) ? '0.00"x"' : /销售额|花费/.test(label) ? '$#,##0.00;[Red]-$#,##0.00;"-"' : '#,##0.##;[Red]-#,##0.##;"-"';
+    const lastRow = Math.max(dataStartRow, dataStartRow - 1 + entries.length);
+    const sumRowIdx = lastRow + 1;
+    const sumRow = targetWs.getRow(sumRowIdx);
+    sumRow.height = 24;
+    sumRow.getCell(1).value = '汇总 / 均值';
+    sumRow.getCell(2).value = `共 ${entries.length.toLocaleString('en-US')} 条活动`;
+    if (entries.length > 0) {
+      const colOf = (name) => headers.indexOf(name) + 1;
+      const setAgg = (name, fn) => {
+        const idx = colOf(name);
+        if (idx > 0) sumRow.getCell(idx).value = { formula: `${fn}(${excelColumnName(idx)}${dataStartRow}:${excelColumnName(idx)}${lastRow})` };
+      };
+      setAgg('FBA可售（产品级）', 'AVERAGE');
+      setAgg('转运途中数量（产品级）', 'SUM');
+      setAgg('日均销量（产品级）', 'AVERAGE');
+      setAgg('该活动广告销量', 'SUM');
+      setAgg('该活动广告销售额', 'SUM');
+      setAgg('该活动广告花费', 'SUM');
+      setAgg('该活动展示量', 'SUM');
+      setAgg('该活动点击量', 'SUM');
+      setAgg('可售天数（产品级）', 'AVERAGE');
+      const acosIdx = colOf('该活动ACOS%');
+      const roasIdx = colOf('该活动ROAS');
+      const ctrIdx = colOf('该活动CTR%');
+      const adSalesL = excelColumnName(colOf('该活动广告销售额'));
+      const adSpendL = excelColumnName(colOf('该活动广告花费'));
+      const imprL = excelColumnName(colOf('该活动展示量'));
+      const clicksL = excelColumnName(colOf('该活动点击量'));
+      if (acosIdx > 0) sumRow.getCell(acosIdx).value = { formula: `IFERROR(${adSpendL}${sumRowIdx}/${adSalesL}${sumRowIdx}*100,0)` };
+      if (roasIdx > 0) sumRow.getCell(roasIdx).value = { formula: `IFERROR(${adSalesL}${sumRowIdx}/${adSpendL}${sumRowIdx},0)` };
+      if (ctrIdx > 0) sumRow.getCell(ctrIdx).value = { formula: `IFERROR(${clicksL}${sumRowIdx}/${imprL}${sumRowIdx}*100,0)` };
+    }
+    for (let c = 1; c <= headers.length; c += 1) {
+      const cell = sumRow.getCell(c);
+      cell.font = { name: 'Microsoft YaHei UI', size: 10, bold: true, color: { argb: 'FF1B365D' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+      cell.alignment = { vertical: 'middle', horizontal: 'center' };
+      cell.border = { top: { style: 'thin', color: { argb: theme.navy } }, bottom: { style: 'medium', color: { argb: theme.navy } } };
+      const header = headers[c - 1] || '';
+      const nf = getDetailNumFmt(c, header);
+      if (nf && c >= 8) cell.numFmt = nf;
+    }
+    return sumRowIdx + 1;
+  };
+
+  // Sheet 1: TOL (全量活动明细，按参考 Sheet1 样式与颜色生成，移除多余的原始 Sheet)
+  const tolNextRow = populateGroupedDetailSection(tolSheet, 1, focusEntries, '库存状态（产品级）');
+  const tolSumRow = tolNextRow - 1;
+  const tolColWidths = [14, 29, 27, 28, 18, 31, 20, 14, 15, 15, 14, 13, 13, 10, 13, 13, 13, 13, 13, 13, 13, 13, 13, 14, 13, 13, 11, 10, 12, 10, 13, 12, 14, 23, 14, 13, 13, 12, 10, 13, 12];
+  tolSheet.columns = headers.map((header, idx) => ({ width: tolColWidths[idx] || getColumnWidth(header, tolSheet.name) }));
+  tolSheet.autoFilter = { from: 'A2', to: `${excelColumnName(headers.length)}2` };
+  tolSheet.views = [{ state: 'frozen', xSplit: 7, ySplit: 2, zoomScale: 85, showGridLines: true }];
+  tolSheet.properties.tabColor = { argb: 'FF1B365D' };
+
+  // Sheet 3: 可视化分析 (KPI cards with dynamic formulas + native Excel charts populated via openpyxl)
+  visualSheet.properties.tabColor = { argb: theme.blue };
+  visualSheet.getCell('A1').value = `${shopName ? `${shopName} ` : ''}库存与销售可视化分析看板`;
+  visualSheet.mergeCells('A1:Q1');
+  visualSheet.getRow(1).height = 37.5;
+  visualSheet.getRow(1).font = { name: 'Microsoft YaHei', size: 15, bold: true, color: { argb: theme.white } };
+  visualSheet.getRow(1).alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  visualSheet.getCell('A2').value = `导出时间：${exportTime}  ·  统计周期：${result.dataDays || 0} 天  ·  唯一商品：${uniqueProducts.length.toLocaleString('zh-CN')}  ·  广告活动行：${focusEntries.length.toLocaleString('zh-CN')}  ·  覆盖机型：${sortedModelGroups.length}  ·  覆盖颜色：${sortedColorGroups.length}`;
+  visualSheet.mergeCells('A2:Q2');
+  visualSheet.getRow(2).height = 21.75;
+  visualSheet.getRow(2).font = { name: 'Microsoft YaHei', size: 9.5, color: { argb: 'FF475569' } };
+  visualSheet.getRow(2).alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  for (let c = 1; c <= 17; c += 1) {
+    visualSheet.getRow(1).getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1B365D' } };
+    visualSheet.getRow(2).getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+  }
+  visualSheet.getRow(3).height = 10;
+  visualSheet.getRow(4).height = 21.75;
+  visualSheet.getRow(5).height = 36;
+  visualSheet.getRow(6).height = 19.5;
+  visualSheet.getRow(7).height = 10;
+  const mSumRow = Math.max(5, 4 + sortedModelGroups.length + (sortedModelGroups.length > 0 ? 1 : 0));
+  const kpiCards = [
+    { cols: ['A', 'B'], title: `${result.dataDays || 30}天总销量`, formula: `机型销量汇总!F${mSumRow}`, caption: '商品去重总销量', fill: 'FF1B365D', fmt: '#,##0' },
+    { cols: ['D', 'E'], title: `${result.dataDays || 30}天总销售额`, formula: `机型销量汇总!M${mSumRow}`, caption: '商品去重总销售额', fill: 'FF2B5B9A', fmt: '$#,##0.00' },
+    { cols: ['G', 'H'], title: '广告总花费', formula: `机型销量汇总!Q${mSumRow}`, caption: '全店活动累计花费', fill: 'FF0F766E', fmt: '$#,##0.00' },
+    { cols: ['J', 'K'], title: '整体广告 ACOS', formula: `IFERROR(机型销量汇总!Q${mSumRow}/TOL!Y${tolSumRow},0)`, caption: '广告花费 ÷ 广告销售额', fill: 'FF334155', fmt: '0.0%' },
+    { cols: ['M', 'N'], title: '含在途覆盖天数', formula: `IFERROR((机型销量汇总!T${mSumRow}+机型销量汇总!U${mSumRow}+机型销量汇总!V${mSumRow})/机型销量汇总!L${mSumRow},0)`, capFormula: `"总可供货 "&TEXT(机型销量汇总!T${mSumRow}+机型销量汇总!U${mSumRow}+机型销量汇总!V${mSumRow},"#,##0")`, fill: 'FF0369A1', fmt: '#,##0.0" 天"' },
+    { cols: ['P', 'Q'], title: '断货风险 SKU', formula: `机型销量汇总!X${mSumRow}`, capFormula: `"补货预警 "&机型销量汇总!Y${mSumRow}&" · 总SKU "&机型销量汇总!B${mSumRow}`, fill: 'FFB91C1C', fmt: '#,##0' },
+  ];
+  for (const card of kpiCards) {
+    const [c1, c2] = card.cols;
+    visualSheet.mergeCells(`${c1}4:${c2}4`);
+    visualSheet.mergeCells(`${c1}5:${c2}5`);
+    visualSheet.mergeCells(`${c1}6:${c2}6`);
+    const titleCell = visualSheet.getCell(`${c1}4`);
+    titleCell.value = card.title;
+    titleCell.font = { name: 'Microsoft YaHei', size: 9.5, bold: true, color: { argb: theme.white } };
+    titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: card.fill } };
+    titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
+    const valCell = visualSheet.getCell(`${c1}5`);
+    valCell.value = { formula: card.formula };
+    valCell.font = { name: 'Microsoft YaHei', size: 16, bold: true, color: { argb: card.fill } };
+    valCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: theme.white } };
+    valCell.alignment = { vertical: 'middle', horizontal: 'center' };
+    valCell.numFmt = card.fmt;
+    valCell.border = { left: { style: 'thin', color: { argb: 'FFCBD5E1' } }, right: { style: 'thin', color: { argb: 'FFCBD5E1' } } };
+    const capCell = visualSheet.getCell(`${c1}6`);
+    capCell.value = card.capFormula ? { formula: card.capFormula } : card.caption;
+    capCell.font = { name: 'Microsoft YaHei', size: 8.5, color: { argb: 'FF475569' } };
+    capCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: theme.white } };
+    capCell.alignment = { vertical: 'middle', horizontal: 'center' };
+    capCell.border = { left: { style: 'thin', color: { argb: 'FFCBD5E1' } }, right: { style: 'thin', color: { argb: 'FFCBD5E1' } }, bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } } };
+  }
+  const addVisualSectionHeader = (rowIdx, titleText) => {
+    visualSheet.mergeCells(rowIdx, 1, rowIdx, 17);
+    const row = visualSheet.getRow(rowIdx);
+    row.height = 25.5;
+    const cell = row.getCell(1);
+    cell.value = titleText;
+    cell.font = { name: 'Microsoft YaHei', size: 11, bold: true, color: { argb: 'FF1B365D' } };
+    cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    for (let c = 1; c <= 17; c += 1) {
+      row.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEBF1F6' } };
+      row.getCell(c).border = { bottom: { style: 'medium', color: { argb: 'FF2B5B9A' } } };
+    }
+  };
+  addVisualSectionHeader(8, `一、Top 15 核心机型销量与销售额表现（按${result.dataDays || 30}天总销量排序）`);
+  addVisualSectionHeader(32, '二、Top 15 机型流量结构与库存健康度');
+  addVisualSectionHeader(56, '三、全量颜色销量分布与占比分析');
+  visualSheet.columns = Array.from({ length: 17 }, (_, idx) => ({ width: idx % 3 === 2 ? 2.5 : (idx % 3 === 0 ? 13.5 : 13) }));
+  visualSheet.views = [{ showGridLines: true, zoomScale: 85 }];
+
+  const buildStyledSummarySheet = (sheetName, titleText, subtitleText, sheetHeaders, rowsData, sumHeaders) => {
+    const ws = wb.addWorksheet(sheetName);
+    ws.properties.tabColor = { argb: theme.navy };
+    const colCount = sheetHeaders.length;
+    ws.getCell(1, 1).value = titleText;
+    ws.mergeCells(1, 1, 1, colCount);
+    const titleRow = ws.getRow(1);
+    titleRow.height = 33.75;
+    titleRow.font = { name: 'Microsoft YaHei', size: 15, bold: true, color: { argb: theme.white } };
+    titleRow.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+
+    ws.getCell(2, 1).value = subtitleText;
+    ws.mergeCells(2, 1, 2, colCount);
+    const subRow = ws.getRow(2);
+    subRow.height = 21.75;
+    subRow.font = { name: 'Microsoft YaHei', size: 9.5, color: { argb: 'FF475569' } };
+    subRow.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+
+    for (let col = 1; col <= colCount; col += 1) {
+      titleRow.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1B365D' } };
+      subRow.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+    }
+    ws.getRow(3).height = 8;
+
+    const headerRow = ws.getRow(4);
+    headerRow.height = 30;
+    headerRow.values = sheetHeaders;
+    headerRow.font = { name: 'Microsoft YaHei', size: 9.5, bold: true, color: { argb: theme.white } };
+    headerRow.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    headerRow.eachCell({ includeEmpty: true }, (cell) => {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1B365D' } };
+      cell.border = { bottom: { style: 'medium', color: { argb: theme.navy } }, right: { style: 'hair', color: { argb: 'FF334155' } } };
+    });
+
+    for (let idx = 0; idx < rowsData.length; idx += 1) {
+      const rNum = 5 + idx;
+      const row = ws.getRow(rNum);
+      row.values = rowsData[idx];
+      row.height = 21;
+      const stripeColor = idx % 2 === 1 ? 'FFF8FAFC' : theme.white;
+      row.eachCell({ includeEmpty: true }, (cell) => {
+        const header = sheetHeaders[cell.col - 1] || '';
+        const isNumeric = typeof cell.value === 'number';
+        cell.font = { name: 'Microsoft YaHei', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
+        cell.alignment = { vertical: 'middle', horizontal: isNumeric ? 'right' : 'left' };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: stripeColor } };
+        cell.border = { bottom: { style: 'hair', color: { argb: theme.border } }, right: { style: 'hair', color: { argb: theme.border } } };
+        const nf = getNumberFormat(header, cell.value);
+        if (nf && isNumeric) cell.numFmt = nf;
+        if (header === '断货风险SKU数' && isNumeric && cell.value > 0) {
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFDE2E2' } };
+          cell.font = { name: 'Microsoft YaHei', size: 9.5, bold: true, color: { argb: 'FF991B1B' } };
         }
-        row.getCell(1).font = { name: 'Aptos', size: 10, bold: true, color: { argb: theme.text } };
-      }
-    }
-    if (ws.name === '大盘分析') {
-      for (let rowNumber = 5; rowNumber <= ws.rowCount; rowNumber += 1) {
-        const row = ws.getRow(rowNumber);
-        const label = String(row.getCell(1).value || '');
-        const resultCell = row.getCell(3);
-        resultCell.font = { name: 'Aptos Display', size: 11, bold: true, color: { argb: /断货风险|采购缺口|采购建议量/.test(label) ? theme.redText : theme.blue } };
-        if (typeof resultCell.value === 'number') {
-          resultCell.numFmt = /ACOS|TACoS|占比|覆盖率|贡献/.test(label) ? '0.0%' : /ROAS/.test(label) ? '0.00"x"' : /销售额|花费|成交单价/.test(label) ? '$#,##0.00;[Red]-$#,##0.00;"-"' : /覆盖天数/.test(label) ? '#,##0.0" 天"' : '#,##0.##;[Red]-#,##0.##;"-"';
+        if (header === '可供货覆盖天数' && isNumeric && cell.value > 0 && cell.value <= 15) {
+          cell.font = { name: 'Microsoft YaHei', size: 9.5, bold: true, color: { argb: 'FF991B1B' } };
         }
-        if (/断货风险|采购缺口|采购建议量/.test(label)) resultCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: theme.redFill } };
-        if (label === '分析范围' || label === '大盘口径说明') row.height = 30;
-      }
-    }
-    let formattingPriority = 1;
-    for (const headerName of ['销量占比', '销售额占比']) {
-      const shareIndex = headers.indexOf(headerName);
-      if (shareIndex >= 0 && ws.rowCount >= 5) {
-        const column = excelColumnName(shareIndex + 1);
-        ws.addConditionalFormatting({
-          ref: `${column}5:${column}${ws.rowCount}`,
-          rules: [{ type: 'dataBar', priority: formattingPriority++, color: { argb: theme.blue }, cfvo: [{ type: 'min' }, { type: 'max' }] }],
-        });
-      }
-    }
-    const procurementGapIndex = headers.indexOf('60天采购建议量');
-    if (procurementGapIndex >= 0 && ws.rowCount >= 5) {
-      const column = excelColumnName(procurementGapIndex + 1);
-      ws.addConditionalFormatting({
-        ref: `${column}5:${column}${ws.rowCount}`,
-        rules: [{ type: 'dataBar', priority: formattingPriority++, color: { argb: theme.amberText }, cfvo: [{ type: 'min' }, { type: 'max' }] }],
       });
     }
-    ws.views[0].state = 'frozen';
+
+    if (rowsData.length > 0) {
+      const dataEndRow = 4 + rowsData.length;
+      const sumRowIdx = dataEndRow + 1;
+      const sumRow = ws.getRow(sumRowIdx);
+      sumRow.height = 24.75;
+      sumRow.getCell(1).value = '汇总';
+      for (const hName of sumHeaders) {
+        const cIdx = sheetHeaders.indexOf(hName) + 1;
+        if (cIdx > 0) {
+          const colL = excelColumnName(cIdx);
+          sumRow.getCell(cIdx).value = { formula: `SUM(${colL}5:${colL}${dataEndRow})` };
+        }
+      }
+      for (let c = 1; c <= colCount; c += 1) {
+        const cell = sumRow.getCell(c);
+        cell.font = { name: 'Microsoft YaHei', size: 10, bold: true, color: { argb: 'FF1B365D' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+        cell.border = { top: { style: 'thin', color: { argb: theme.navy } }, bottom: { style: 'medium', color: { argb: theme.navy } } };
+        const nf = getNumberFormat(sheetHeaders[c - 1] || '', 0);
+        if (nf && c > 1) cell.numFmt = nf;
+      }
+
+      let formattingPriority = 1;
+      for (const headerName of ['销量占比', '销售额占比']) {
+        const shareIndex = sheetHeaders.indexOf(headerName);
+        if (shareIndex >= 0) {
+          const column = excelColumnName(shareIndex + 1);
+          ws.addConditionalFormatting({
+            ref: `${column}5:${column}${dataEndRow}`,
+            rules: [{ type: 'dataBar', priority: formattingPriority++, color: { argb: theme.blue }, cfvo: [{ type: 'min' }, { type: 'max' }] }],
+          });
+        }
+      }
+    }
+
+    ws.columns = sheetHeaders.map((header) => ({ width: getColumnWidth(header, sheetName) }));
+    ws.autoFilter = { from: 'A4', to: `${excelColumnName(colCount)}4` };
+    ws.views = [{ state: 'frozen', xSplit: 1, ySplit: 4, zoomScale: 85, showGridLines: false }];
+    return ws;
+  };
+
+  // Sheet 4: 机型销量汇总
+  const modelHeaders = ['机型', '唯一SKU数', '商品组合数', 'ASIN数', '颜色数', '总销量', '销量占比', '昨日销量', '7天销量', '30天销量', '90天销量', '动态日均销量', '总销售额', '销售额占比', '自然销量估算', '广告销量', '广告花费', 'ACOS', 'ROAS', 'FBA可售', 'FBA在途', '采购在途', '可供货覆盖天数', '断货风险SKU数', '补货预警SKU数'];
+  const modelRowsData = sortedModelGroups.map((row) => {
+    const cover = row.avgDailySales > 0 ? (row.fbaAvailable + row.fbaInTransit + row.procurementInTransit) / row.avgDailySales : 0;
+    return [row.model, row.skus.size, row.products, row.asins.size, row.colors.size, row.sales, uniqueTotals.totalSales ? row.sales / uniqueTotals.totalSales : 0,
+      row.yesterdaySales, row.sales7d, row.sales30d, row.sales90d, row.avgDailySales, row.revenue,
+      uniqueTotals.totalRevenue ? row.revenue / uniqueTotals.totalRevenue : 0, row.naturalSales, row.adSales, row.spend,
+      row.adRevenue ? row.spend / row.adRevenue : 0, row.spend ? row.adRevenue / row.spend : 0,
+      row.fbaAvailable, row.fbaInTransit, row.procurementInTransit, cover, row.dangerCount, row.warningCount];
+  });
+  buildStyledSummarySheet(
+    '机型销量汇总',
+    `${shopName ? `${shopName} ` : ''}库存销售分析 · 机型销量汇总`,
+    `${workbookSubtitle}  ·  ${sheetNotes['机型销售统计']}`,
+    modelHeaders,
+    modelRowsData,
+    ['唯一SKU数', '商品组合数', 'ASIN数', '总销量', '销量占比', '昨日销量', '7天销量', '30天销量', '90天销量', '动态日均销量', '总销售额', '销售额占比', '自然销量估算', '广告销量', '广告花费', 'FBA可售', 'FBA在途', '采购在途', '断货风险SKU数', '补货预警SKU数'],
+  );
+
+  // Sheet 5: 颜色销量汇总
+  const colorHeaders = ['颜色', '唯一SKU数', '商品组合数', 'ASIN数', '总销量', '销量占比', '总销售额', '销售额占比', '广告销量', '自然销量估算', '广告花费', 'ACOS', 'ROAS', '动态日均销量', 'FBA可售', 'FBA在途', '采购在途'];
+  const colorRowsData = sortedColorGroups.map((row) => [
+    row.color, row.skus.size, row.products, row.asins.size, row.sales, uniqueTotals.totalSales ? row.sales / uniqueTotals.totalSales : 0,
+    row.revenue, uniqueTotals.totalRevenue ? row.revenue / uniqueTotals.totalRevenue : 0,
+    row.adSales, row.naturalSales, row.spend, row.adRevenue ? row.spend / row.adRevenue : 0,
+    row.spend ? row.adRevenue / row.spend : 0, row.avgDailySales, row.fbaAvailable, row.fbaInTransit, row.procurementInTransit,
+  ]);
+  buildStyledSummarySheet(
+    '颜色销量汇总',
+    `${shopName ? `${shopName} ` : ''}库存销售分析 · 颜色销量汇总`,
+    `${workbookSubtitle}  ·  ${sheetNotes['SKU颜色销量分布']}`,
+    colorHeaders,
+    colorRowsData,
+    ['唯一SKU数', '商品组合数', 'ASIN数', '总销量', '销量占比', '总销售额', '销售额占比', '广告销量', '自然销量估算', '广告花费', '动态日均销量', 'FBA可售', 'FBA在途', '采购在途'],
+  );
+
+  wb.creator = 'Discover amzn';
+  wb.lastModifiedBy = 'Discover amzn';
+  wb.subject = '库存、销量、补货与物流分析';
+  wb.company = 'Discover amzn';
+  await wb.xlsx.writeFile(exportPath);
+
+  const pyScript = `
+import sys, openpyxl
+from openpyxl.chart import BarChart, DoughnutChart, Reference
+from openpyxl.chart.label import DataLabelList
+p = sys.argv[1]
+wb = openpyxl.load_workbook(p)
+
+def style_bar(ch, colors, legend_pos=None):
+    ch.x_axis.delete = False
+    ch.y_axis.delete = False
+    ch.x_axis.tickLblPos = 'low'
+    if legend_pos:
+        ch.legend.position = legend_pos
+    else:
+        ch.legend = None
+    for idx, s in enumerate(ch.series):
+        if idx < len(colors):
+            s.graphicalProperties.solidFill = colors[idx]
+            s.graphicalProperties.line.solidFill = colors[idx]
+
+if '可视化分析' in wb.sheetnames:
+    vws = wb['可视化分析']
+    if '机型销量汇总' in wb.sheetnames:
+        mws = wb['机型销量汇总']
+        max_r = min(19, mws.max_row - 1)
+        m_cnt = max(1, max_r - 4)
+        if max_r >= 5:
+            ch1 = BarChart()
+            ch1.type = 'col'
+            ch1.style = 10
+            ch1.title = 'Top 15 机型 · ${result.dataDays || 30}天总销量排行'
+            ch1.y_axis.title = '总销量'
+            ch1.add_data(Reference(mws, min_col=6, min_row=4, max_row=max_r), titles_from_data=True)
+            ch1.set_categories(Reference(mws, min_col=1, min_row=5, max_row=max_r))
+            style_bar(ch1, ['1B365D'])
+            ch1.dataLabels = DataLabelList()
+            ch1.dataLabels.showVal = True
+            ch1.width = 15
+            ch1.height = 7.5
+            vws.add_chart(ch1, 'A10')
+
+            ch2 = BarChart()
+            ch2.type = 'col'
+            ch2.style = 10
+            ch2.title = 'Top 15 机型 · ${result.dataDays || 30}天总销售额排行 (USD)'
+            ch2.y_axis.title = '销售额 (USD)'
+            ch2.add_data(Reference(mws, min_col=13, min_row=4, max_row=max_r), titles_from_data=True)
+            ch2.set_categories(Reference(mws, min_col=1, min_row=5, max_row=max_r))
+            style_bar(ch2, ['2B5B9A'])
+            ch2.width = 15
+            ch2.height = 7.5
+            vws.add_chart(ch2, 'J10')
+
+            ch3 = BarChart()
+            ch3.type = 'col'
+            ch3.grouping = 'stacked'
+            ch3.overlap = 100
+            ch3.style = 10
+            ch3.title = 'Top 15 机型 · 自然销量 vs 广告销量结构'
+            ch3.y_axis.title = '销量'
+            ch3.add_data(Reference(mws, min_col=15, min_row=4, max_row=max_r), titles_from_data=True)
+            ch3.add_data(Reference(mws, min_col=16, min_row=4, max_row=max_r), titles_from_data=True)
+            ch3.set_categories(Reference(mws, min_col=1, min_row=5, max_row=max_r))
+            style_bar(ch3, ['0F766E', '2B5B9A'], legend_pos='b')
+            ch3.width = 15
+            ch3.height = 7.5
+            vws.add_chart(ch3, 'A34')
+
+            ch4 = BarChart()
+            ch4.type = 'col'
+            ch4.grouping = 'stacked'
+            ch4.overlap = 100
+            ch4.style = 10
+            ch4.title = 'Top 15 机型 · 库存分布（FBA可售 / FBA在途 / 采购在途）'
+            ch4.y_axis.title = '库存数量'
+            ch4.add_data(Reference(mws, min_col=20, min_row=4, max_row=max_r), titles_from_data=True)
+            ch4.add_data(Reference(mws, min_col=21, min_row=4, max_row=max_r), titles_from_data=True)
+            ch4.add_data(Reference(mws, min_col=22, min_row=4, max_row=max_r), titles_from_data=True)
+            ch4.set_categories(Reference(mws, min_col=1, min_row=5, max_row=max_r))
+            style_bar(ch4, ['1B365D', '0369A1', 'F59E0B'], legend_pos='b')
+            ch4.width = 15
+            ch4.height = 7.5
+            vws.add_chart(ch4, 'J34')
+    if '颜色销量汇总' in wb.sheetnames:
+        cws = wb['颜色销量汇总']
+        max_r = cws.max_row - 1
+        c_cnt = max(1, max_r - 4)
+        if max_r >= 5:
+            ch5 = BarChart()
+            ch5.type = 'col'
+            ch5.style = 10
+            ch5.title = '各颜色 ${result.dataDays || 30}天总销量分布'
+            ch5.y_axis.title = '总销量'
+            ch5.add_data(Reference(cws, min_col=5, min_row=4, max_row=max_r), titles_from_data=True)
+            ch5.set_categories(Reference(cws, min_col=1, min_row=5, max_row=max_r))
+            style_bar(ch5, ['0F766E'])
+            if c_cnt <= 20:
+                ch5.dataLabels = DataLabelList()
+                ch5.dataLabels.showVal = True
+            ch5.width = 15
+            ch5.height = 7.5
+            vws.add_chart(ch5, 'A58')
+
+            ch6 = DoughnutChart()
+            ch6.title = '各颜色销量占比分布'
+            ch6.add_data(Reference(cws, min_col=5, min_row=4, max_row=max_r), titles_from_data=True)
+            ch6.set_categories(Reference(cws, min_col=1, min_row=5, max_row=max_r))
+            ch6.legend.position = 'r'
+            ch6.dataLabels = DataLabelList()
+            ch6.dataLabels.showPercent = True
+            ch6.dataLabels.showCatName = True
+            ch6.dataLabels.showVal = False
+            ch6.dataLabels.showLeaderLines = True
+            ch6.width = 15
+            ch6.height = 7.5
+            vws.add_chart(ch6, 'J58')
+wb.save(p)
+`.trim();
+  const pyCandidates = [
+    process.env.PYTHON,
+    'C:\\Users\\admin\\AppData\\Local\\Programs\\Python\\Python312\\python.exe',
+    'python',
+  ].filter(Boolean);
+  for (const pyBin of pyCandidates) {
+    try {
+      execFileSync(pyBin, ['-c', pyScript, exportPath], { stdio: 'ignore', timeout: 15000 });
+      break;
+    } catch {
+      // try next python executable or keep ExcelJS output
+    }
   }
-  return wb.xlsx.writeFile(exportPath).then(() => exportPath);
+  return exportPath;
 }
 
 export async function analyzeInventorySales({

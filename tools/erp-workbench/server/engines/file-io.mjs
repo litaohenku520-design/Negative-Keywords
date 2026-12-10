@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ExcelJS from 'exceljs';
@@ -13,8 +14,11 @@ export const STORE_ID = String(process.env.DISCOVER_STORE_ID || 'UPBestKS')
   .slice(0, 80) || 'UPBestKS';
 export const DATA_DIR = path.join(PLUGIN_DATA_ROOT, STORE_ID);
 export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
-export const EXPORTS_DIR = path.join(DATA_DIR, 'exports');
+const DEFAULT_DESKTOP_EXPORT_DIR = path.join(os.homedir(), 'Desktop', 'AMZ否词导出');
+export const EXPORTS_DIR = String(process.env.DISCOVER_EXPORT_DIR || '').trim() || DEFAULT_DESKTOP_EXPORT_DIR;
 export const RESULT_PATH = path.join(DATA_DIR, 'inventory-sales-result.json');
+export const MODEL_MAPPING_PATH = path.join(DATA_DIR, 'model-mapping.json');
+export const SUANPOT_PRESET_PATH = path.resolve(__dirname, 'suanpot-model-mapping.json');
 
 export function ensureExportDir() {
   const dir = EXPORTS_DIR;
@@ -64,9 +68,7 @@ export function resolveExportFile(filePath) {
 }
 
 export function clearInventorySalesData() {
-  for (const directory of [UPLOADS_DIR, EXPORTS_DIR]) {
-    fs.rmSync(directory, { recursive: true, force: true });
-  }
+  fs.rmSync(UPLOADS_DIR, { recursive: true, force: true });
   if (fs.existsSync(RESULT_PATH)) fs.unlinkSync(RESULT_PATH);
 }
 

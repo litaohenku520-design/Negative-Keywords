@@ -11,6 +11,7 @@ import json
 import os
 import queue
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -64,6 +65,14 @@ SUB_PLUGIN_SPECS: dict[str, dict[str, Any]] = {
         "entry_tool": "open_asin_analyzer",
         "entry_args": {},
     },
+    "upbestks-monthly-report": {
+        "folder": "monthly-report",
+        "title": "月报汇总",
+        "entry_tool": "open_monthly_report",
+        "entry_args": {},
+        "runner": "python",
+        "server_file": "mcp_server.py",
+    },
 }
 
 
@@ -84,7 +93,7 @@ class _NodeMcpClient:
         self.store_id = store_id or "default"
         self.spec = spec
         self.plugin_dir = TOOLS_ROOT / spec["folder"]
-        self.server_script = self.plugin_dir / "server" / "server.mjs"
+        self.server_script = self.plugin_dir / "server" / spec.get("server_file", "server.mjs")
         self.html_path = self.plugin_dir / "server" / "dist" / "app.html"
         self.store_data_dir = _resolve_store_data_dir(spec, self.store_id)
         self._proc: subprocess.Popen | None = None
@@ -118,7 +127,8 @@ class _NodeMcpClient:
             _resolve_store_data_dir(SUB_PLUGIN_SPECS["upbestks-sales-hub"], self.store_id)
         )
 
-        cmd = ["node", str(self.server_script), *args_extra]
+        runner = sys.executable if self.spec.get("runner") == "python" else "node"
+        cmd = [runner, str(self.server_script), *args_extra]
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         self._proc = subprocess.Popen(
             cmd,

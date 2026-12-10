@@ -784,6 +784,37 @@ def serve_mode():
         'inventory': 'inventory',
     }
 
+    DEFAULT_ASIN_COMPATIBLE_GROUPS = [
+        ['IP16e', 'IP17e'],
+        ['IP17 Pro', 'IP18 Pro'],
+        ['IP17 Pro Max', 'IP18 Pro Max'],
+    ]
+
+    def _asin_compatible_groups_path() -> str:
+        store_dir = get_store_config_dir()
+        return os.path.join(store_dir, 'asin_compatible_groups.json')
+
+    def _load_asin_compatible_groups() -> list:
+        p = _asin_compatible_groups_path()
+        if os.path.isfile(p):
+            try:
+                with open(p, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                if isinstance(data, list):
+                    return [[str(x).strip() for x in g if str(x).strip()] for g in data if isinstance(g, list) and g]
+            except Exception:
+                pass
+        return [list(g) for g in DEFAULT_ASIN_COMPATIBLE_GROUPS]
+
+    def _save_asin_compatible_groups(groups: list) -> list:
+        cleaned = [[str(x).strip() for x in g if str(x).strip()] for g in (groups or []) if isinstance(g, list)]
+        cleaned = [g for g in cleaned if len(g) >= 2]
+        p = _asin_compatible_groups_path()
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'w', encoding='utf-8') as f:
+            json.dump(cleaned, f, ensure_ascii=False, indent=2)
+        return cleaned
+
     class RequestHandler(BaseHTTPRequestHandler):
         def do_OPTIONS(self):
             self.send_response(200)
@@ -822,6 +853,8 @@ def serve_mode():
                     self._json_response({'error': str(e)}, 404)
             elif path == '/api/stores':
                 self._json_response(get_stores_state())
+            elif path == '/api/asin/compatible-groups':
+                self._json_response({'ok': True, 'groups': _load_asin_compatible_groups()})
             elif path == '/api/roas-merge-config':
                 try:
                     backup = load_roas_backup(
@@ -1049,6 +1082,69 @@ def serve_mode():
                     self._json_response(get_aba_rules())
                 except Exception as e:
                     self._json_response({'error': str(e)}, 500)
+            elif path == '/api/review-audit/state':
+                try:
+                    from review_audit_service import get_review_audit_state
+                    sid = (params.get('store_id') or '').strip() or get_stores_state().get('active_store_id', 'UPBestKS')
+                    self._json_response(get_review_audit_state(
+                        store_id=sid,
+                        file_path=params.get('file_path') or None,
+                    ))
+                except Exception as e:
+                    self._json_response({'error': str(e)}, 500)
+            elif path == '/api/competitor-monitor/state':
+                try:
+                    import competitor_monitor
+                    self._json_response(competitor_monitor.load_monitor_state())
+                except Exception as e:
+                    self._json_response({'error': str(e)}, 500)
+            elif path == '/api/bsr-monitor/state':
+                try:
+                    import csv as _csv
+                    bsr_dir = Path(r'c:\Users\admin\AMZ\bsr_monitor')
+                    hist_path = bsr_dir / 'bsr_model_history.csv'
+                    reps_path = bsr_dir / 'model_representatives.csv'
+                    rows = []
+                    dates = set()
+                    if hist_path.exists():
+                        with open(hist_path, 'r', encoding='utf-8-sig', newline='') as f:
+                            reader = _csv.DictReader(f)
+                            for r in reader:
+                                d = (r.get('日期') or '').strip()
+                                if not d:
+                                    continue
+                                dates.add(d)
+                                rows.append({
+                                    'date': d,
+                                    'model': r.get('机型', ''),
+                                    'brand': r.get('品牌', ''),
+                                    'style': r.get('款式系列', ''),
+                                    'repAsin': r.get('代表ASIN', ''),
+                                    'variantCount': int(r.get('变体数') or 0),
+                                    'fulfillable': int(r.get('总可售库存') or 0),
+                                    'totalStock': int(r.get('总库存') or 0),
+                                    'price': r.get('售价', ''),
+                                    'mainCat': r.get('大类目', ''),
+                                    'mainRank': int(r['大类BSR']) if (r.get('大类BSR') or '').isdigit() else None,
+                                    'mainDelta': r.get('大类较前日变化', ''),
+                                    'subCat': r.get('小类目', ''),
+                                    'subRank': int(r['小类BSR']) if (r.get('小类BSR') or '').isdigit() else None,
+                                    'subDelta': r.get('小类较前日变化', ''),
+                                    'status': r.get('查询状态', ''),
+                                })
+                    sorted_dates = sorted(dates, reverse=True)
+                    req_date = (params.get('date') or '').strip()
+                    active_date = req_date if req_date in dates else (sorted_dates[0] if sorted_dates else '')
+                    self._json_response({
+                        'ok': True,
+                        'dates': sorted_dates,
+                        'activeDate': active_date,
+                        'rows': rows,
+                        'repsExists': reps_path.exists(),
+                        'historyPath': str(hist_path),
+                    })
+                except Exception as e:
+                    self._json_response({'error': str(e)}, 500)
 
             else:
                 self.send_error(404)
@@ -1180,6 +1276,8 @@ def serve_mode():
                     self._json_response({'error': f'保存否词报告失败: {exc}'}, 500)
                 except json.JSONDecodeError as exc:
                     self._json_response({'error': f'报告请求格式无效: {exc}'}, 400)
+                except Exception as exc:
+                    self._json_response({'error': f'报告处理异常: {exc}'}, 500)
                 return
 
             if path == '/api/roas-merge-config':
@@ -1385,11 +1483,16 @@ def serve_mode():
                     import sys
                     print(f"[serve WARN] usa_model_groups != model_groups, 建议统一通用配置 (site={site})", file=sys.stderr)
 
+                _sorted_map_keys = sorted(
+                    app.campaign_group_map.keys(),
+                    key=lambda x: len(str(x)),
+                    reverse=True,
+                )
+
                 def _resolve_campaign_group(name_val):
-                    """按活动名/机型号查找映射组：
-                    精确匹配 → 忽略大小写 → 归一化(去 /、-、空格) → 剥离末尾 /5G /4G 后缀变体
-                    → 从活动名分段提取机型代码（如 SP_IP14ProMax_Broad → IP14ProMax）。
-                    返回组名字符串，找不到返回 None。"""
+                    """按活动名/机型号查找映射组（最长优先 + 边界保护 + 自动回退 model_groups）：
+                    精确匹配 → 忽略大小写 → 最长边界匹配(含前缀如 SUAN-/UP-Auto-) →
+                    归一化(去 /、-、空格及 5G/4G 后缀) → 自动匹配 model_groups。"""
                     if not name_val:
                         return None
                     s = str(name_val).strip()
@@ -1399,19 +1502,15 @@ def serve_mode():
                     if direct:
                         return direct
                     s_low = s.lower()
-                    for _k in app.campaign_group_map:
+                    for _k in _sorted_map_keys:
                         if _k.lower() == s_low:
                             return app.campaign_group_map[_k]
-                    # 活动名通常会在机型映射键后追加投放结构，例如
-                    # `REVVL/V+-PU-CK-自动`、`IP17Pro-自动-Light Brown`。
-                    # 旧逻辑随后按 `/` 和 `-` 拆分，会把 `REVVL/V+` 拆散，
-                    # 导致活动丢失目标组并退化为全局机型猜测。先做带分隔符的
-                    # 前缀匹配，且要求分隔符边界，避免 A17 误匹配 A170。
-                    for _k in app.campaign_group_map:
+                    # 最长键优先的边界匹配（支持 SUAN-IP16e-DX-Auto、UP-Auto-IP17ProMax、REVVL/V+-PU-CK-自动 等）
+                    for _k in _sorted_map_keys:
                         _k_low = str(_k).strip().lower()
                         if not _k_low or len(_k_low) < 3:
                             continue
-                        if re.match(r'^' + re.escape(_k_low) + r'(?=$|[-_\s])', s_low):
+                        if re.search(r'(?:^|[-_/\s.])' + re.escape(_k_low) + r'(?=$|[-_/\s.])', s_low):
                             return app.campaign_group_map[_k]
                     # 归一化候选集合：去掉 /、-、空格，并生成剥离末尾 5G/4G 后的变体
                     _strip_sep = lambda x: re.sub(r'[/\s\-]', '', x)
@@ -1425,7 +1524,7 @@ def serve_mode():
                         ns = _strip_sep(s_low)
                         if len(ns) > len(suf) and ns.endswith(suf):
                             forms.add(ns[: -len(suf)])
-                    for _k in app.campaign_group_map:
+                    for _k in _sorted_map_keys:
                         _k_low = _k.lower()
                         _k_forms = {_strip_sep(_k_low)}
                         for suf in ('/5g', '/4g'):
@@ -1438,30 +1537,44 @@ def serve_mode():
                         if _k_forms & forms:
                             return app.campaign_group_map[_k]
 
-                    # ═══ 新增：从活动名分段提取机型代码 ═══
-                    # 处理格式如 SP_IP14ProMax_Broad、SP_IP14ProMax、SP-IP14ProMax-Broad
-                    # 按 _、-、空格、/、. 等分隔符拆分，检查每个分段是否匹配映射表
-                    _parts = re.split(r'[_\-/\s.]+', s)
-                    for _part in _parts:
-                        if not _part or len(_part) < 3:
-                            continue
-                        # 精确匹配分段
+                    # 按分隔符拆分，最长分段优先匹配映射表
+                    _parts = [p for p in re.split(r'[_\-/\s.]+', s) if p and len(p) >= 3]
+                    for _part in sorted(_parts, key=len, reverse=True):
                         _direct = app.campaign_group_map.get(_part, None)
                         if _direct:
                             return _direct
-                        # 忽略大小写匹配分段
                         _part_low = _part.lower()
-                        for _k in app.campaign_group_map:
+                        for _k in _sorted_map_keys:
                             if _k.lower() == _part_low:
                                 return app.campaign_group_map[_k]
-                        # 归一化分段后再匹配（去分隔符）
                         _part_norm = re.sub(r'[/\s\-]', '', _part_low)
-                        for _k in app.campaign_group_map:
+                        for _k in _sorted_map_keys:
                             _k_norm = re.sub(r'[/\s\-]', '', _k.lower())
                             if _k_norm == _part_norm:
                                 return app.campaign_group_map[_k]
 
-                    return None
+                    # 自动回退到 groups（仅匹配含数字的明确机型词，避免误匹配通用词）
+                    _s_compact = re.sub(r'[/\s\-_.]', '', s_low)
+                    _best_group = None
+                    _best_len = 0
+                    for _grp in (groups or []):
+                        _gname = str(_grp.get('name') or '').strip()
+                        if not _gname:
+                            continue
+                        _cands = [_gname] + list(_grp.get('keywords') or [])
+                        for _cand in _cands:
+                            _c_str = str(_cand or '').strip().lower()
+                            _c_compact = re.sub(r'[/\s\-_.]', '', _c_str)
+                            if len(_c_compact) < 3 or not any(ch.isdigit() for ch in _c_compact):
+                                continue
+                            if (
+                                re.search(r'(?:^|[-_/\s.])' + re.escape(_c_str) + r'(?=$|[-_/\s.])', s_low)
+                                or _c_compact in _s_compact
+                            ):
+                                if len(_c_compact) > _best_len:
+                                    _best_len = len(_c_compact)
+                                    _best_group = _gname
+                    return _best_group
 
                 results = []
                 with _lock:
@@ -1535,10 +1648,10 @@ def serve_mode():
                             return None
 
                         def _hit_brands(t):
-                            """快速品牌匹配：预编译正则"""
+                            """快速品牌匹配：预编译正则（严格左右词边界，避免 burga 误伤 burgandy）"""
                             if getattr(app, '_brand_re', None) is None:
                                 valid = [b for b in app.deny_brands if b and b.strip()]
-                                app._brand_re = re.compile(r'\b(' + '|'.join(re.escape(b.lower()) for b in valid) + r')(?:\b|(?=[a-z]))')
+                                app._brand_re = re.compile(r'\b(' + '|'.join(re.escape(b.lower()) for b in valid) + r')\b')
                             return list(app._brand_re.findall(t))
 
                         def _hit_deny_library(t, target_group=None):
@@ -1565,11 +1678,15 @@ def serve_mode():
                                 if any(tg_norm == _norm(m) for m in linked):
                                     library.append(item)
                             hits = []
+                            # 剔除括号内的排除说明（如 "(non s21 6.2")"）与 "mac safe"（MagSafe 常见拼写误写），避免误伤
+                            t_clean = re.sub(r'\(\s*(?:non|not)\b[^)]*\)', ' ', t)
+                            t_no_macsafe = re.sub(r'\bmac\s*safe\b', ' ', t_clean)
                             for item in library:
                                 for kw in item.get('keywords', []):
                                     if kw and kw.strip():
                                         kl = kw.lower()
-                                        if re.search(r'\b' + re.escape(kl) + r'\b', t):
+                                        target_t = t_no_macsafe if kl == 'mac' else t_clean
+                                        if re.search(r'(?<![a-z0-9.])' + re.escape(kl) + r'(?![a-z0-9.])', target_t):
                                             # DE站仅豁免指定基础机型对应的 e 变体否词；
                                             # 不影响其他站点，也不把 e 全局视为可忽略后缀。
                                             if is_de_base_model_deny_exception(site, target_group, kw):
@@ -2029,7 +2146,6 @@ def serve_mode():
                     return
                 self._json_response({'status': 'ok', 'updated': updated})
             elif self.path == '/api/export/save':
-                import base64
                 content_length = int(self.headers.get('Content-Length', 0))
                 raw_body = self.rfile.read(content_length).decode('utf-8-sig') if content_length else '{}'
                 try:
@@ -2048,9 +2164,27 @@ def serve_mode():
                     export_dir = os.path.join(desktop_dir, 'AMZ否词导出') if os.path.isdir(desktop_dir) else os.path.join(os.path.dirname(os.path.abspath(__file__)), 'exports')
                     os.makedirs(export_dir, exist_ok=True)
                     target_path = os.path.join(export_dir, file_name)
-                    with open(target_path, 'wb') as f:
-                        f.write(raw_bytes)
-                    self._json_response({'status': 'ok', 'path': target_path, 'fileName': file_name, 'size': len(raw_bytes)})
+                    total_chunks = int(data.get('totalChunks') or 1)
+                    chunk_index = int(data.get('chunkIndex') or 0)
+                    upload_id = re.sub(r'[^A-Za-z0-9_-]', '', str(data.get('uploadId') or ''))[:40]
+                    if total_chunks > 1:
+                        if not upload_id:
+                            self._json_response({'error': '分片上传缺少 uploadId'}, 400)
+                            return
+                        part_path = os.path.join(export_dir, f'.tmp_{upload_id}_{file_name}.part')
+                        mode = 'wb' if chunk_index == 0 else 'ab'
+                        with open(part_path, mode) as f:
+                            f.write(raw_bytes)
+                        if chunk_index + 1 < total_chunks:
+                            self._json_response({'status': 'chunk_ok', 'chunkIndex': chunk_index, 'totalChunks': total_chunks})
+                            return
+                        os.replace(part_path, target_path)
+                        total_size = os.path.getsize(target_path)
+                        self._json_response({'status': 'ok', 'path': target_path, 'fileName': file_name, 'size': total_size})
+                    else:
+                        with open(target_path, 'wb') as f:
+                            f.write(raw_bytes)
+                        self._json_response({'status': 'ok', 'path': target_path, 'fileName': file_name, 'size': len(raw_bytes)})
                 except Exception as e:
                     self._json_response({'error': f'导出写盘失败: {e}'}, 500)
             elif self.path == '/api/stores/switch':
@@ -2145,7 +2279,7 @@ def serve_mode():
                 brand_pattern = None
                 if configured_brands:
                     brand_pattern = re.compile(
-                        r'\b(' + '|'.join(re.escape(brand) for brand in configured_brands) + r')(?:\b|(?=[a-z]))',
+                        r'\b(' + '|'.join(re.escape(brand) for brand in configured_brands) + r')\b',
                         re.IGNORECASE,
                     )
 
@@ -2612,7 +2746,236 @@ def serve_mode():
                     self._json_response(res)
                 except Exception as e:
                     self._json_response({'error': str(e)}, 400)
+            # ============ 竞品监控 API ============
+            elif self.path == '/api/competitor-monitor/add':
+                content_length = int(self.headers.get('Content-Length', 0))
+                body = self.rfile.read(content_length).decode('utf-8-sig') if content_length else '{}'
+                try:
+                    import competitor_monitor
+                    data = json.loads(body) if body.strip() else {}
+                    raw_asins = data.get('asins') or []
+                    if isinstance(raw_asins, str):
+                        raw_asins = re.split(r'[\s,;，；\n]+', raw_asins)
+                    mp = str(data.get('marketplace') or 'US').strip().upper()
+                    note = str(data.get('note') or '').strip()
+                    fetch_now = bool(data.get('fetch_now', True))
+
+                    state = competitor_monitor.load_monitor_state()
+                    items = state.setdefault('items', [])
+                    existing_map = {str(x.get('asin') or '').upper(): x for x in items}
+                    added = []
+                    invalid = []
+                    for raw in raw_asins:
+                        a = re.sub(r'[^A-Z0-9]', '', str(raw or '').upper())
+                        if not a:
+                            continue
+                        if not re.fullmatch(r'[A-Z0-9]{10}', a):
+                            invalid.append(str(raw))
+                            continue
+                        if a in existing_map:
+                            if note:
+                                existing_map[a]['note'] = note
+                            continue
+                        new_item = {
+                            'asin': a,
+                            'marketplace': mp,
+                            'title': a,
+                            'note': note,
+                            'status': '待采集',
+                            'last_error': '',
+                            'history': [],
+                        }
+                        items.insert(0, new_item)
+                        existing_map[a] = new_item
+                        added.append(a)
+
+                    fetch_results = []
+                    if fetch_now and added:
+                        ok_cnt = 0
+                        fail_cnt = 0
+                        new_ev_cnt = 0
+                        for a in added:
+                            try:
+                                snap = competitor_monitor.fetch_amazon_dp(a, mp)
+                                _, evs = competitor_monitor.apply_snapshot_to_state(state, snap, source='新增采集')
+                                ok_cnt += 1
+                                new_ev_cnt += len(evs)
+                                fetch_results.append({'asin': a, 'ok': True, 'events': len(evs)})
+                            except Exception as exc:
+                                fail_cnt += 1
+                                it = existing_map.get(a)
+                                if it is not None:
+                                    it['status'] = '采集受阻'
+                                    it['last_error'] = str(exc)
+                                fetch_results.append({'asin': a, 'ok': False, 'error': str(exc)})
+                        state.setdefault('runs', []).insert(0, {
+                            'id': f'run_{int(time.time() * 1000)}',
+                            'time': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                            'source': '新增采集',
+                            'total': len(added),
+                            'success': ok_cnt,
+                            'failed': fail_cnt,
+                            'new_events': new_ev_cnt,
+                        })
+
+                    competitor_monitor.save_monitor_state(state)
+                    self._json_response({
+                        'ok': True,
+                        'added': added,
+                        'invalid': invalid,
+                        'fetch_results': fetch_results,
+                        'state': state,
+                    })
+                except Exception as e:
+                    self._json_response({'error': str(e)}, 400)
+            elif self.path == '/api/competitor-monitor/collect':
+                content_length = int(self.headers.get('Content-Length', 0))
+                body = self.rfile.read(content_length).decode('utf-8-sig') if content_length else '{}'
+                try:
+                    import competitor_monitor
+                    data = json.loads(body) if body.strip() else {}
+                    req_asins = [re.sub(r'[^A-Z0-9]', '', str(a or '').upper()) for a in (data.get('asins') or [])]
+                    req_asins = [a for a in req_asins if a]
+                    state = competitor_monitor.load_monitor_state()
+                    items = state.setdefault('items', [])
+                    targets = [x for x in items if not req_asins or str(x.get('asin') or '').upper() in req_asins]
+
+                    ok_cnt = 0
+                    fail_cnt = 0
+                    new_ev_cnt = 0
+                    details = []
+                    for it in targets:
+                        a = str(it.get('asin') or '').upper()
+                        mp = str(data.get('marketplace') or it.get('marketplace') or 'US').upper()
+                        try:
+                            snap = competitor_monitor.fetch_amazon_dp(a, mp)
+                            _, evs = competitor_monitor.apply_snapshot_to_state(state, snap, source='实时采集')
+                            ok_cnt += 1
+                            new_ev_cnt += len(evs)
+                            details.append({'asin': a, 'ok': True, 'events': len(evs)})
+                        except Exception as exc:
+                            fail_cnt += 1
+                            it['status'] = '采集受阻'
+                            it['last_error'] = str(exc)
+                            details.append({'asin': a, 'ok': False, 'error': str(exc)})
+
+                    run_entry = {
+                        'id': f'run_{int(time.time() * 1000)}',
+                        'time': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                        'source': '实时采集',
+                        'total': len(targets),
+                        'success': ok_cnt,
+                        'failed': fail_cnt,
+                        'new_events': new_ev_cnt,
+                    }
+                    if targets:
+                        state.setdefault('runs', []).insert(0, run_entry)
+                    competitor_monitor.save_monitor_state(state)
+                    self._json_response({'ok': True, 'run': run_entry, 'details': details, 'state': state})
+                except Exception as e:
+                    self._json_response({'error': str(e)}, 400)
+            elif self.path == '/api/competitor-monitor/import-snapshots':
+                content_length = int(self.headers.get('Content-Length', 0))
+                body = self.rfile.read(content_length).decode('utf-8-sig') if content_length else '{}'
+                try:
+                    import competitor_monitor
+                    data = json.loads(body) if body.strip() else {}
+                    snapshots = data.get('snapshots') or []
+                    source = str(data.get('source') or '快照导入').strip()
+                    state = competitor_monitor.load_monitor_state()
+                    imported = 0
+                    new_ev_cnt = 0
+                    for raw_snap in snapshots:
+                        if not isinstance(raw_snap, dict):
+                            continue
+                        a = re.sub(r'[^A-Z0-9]', '', str(raw_snap.get('asin') or '').upper())
+                        if not re.fullmatch(r'[A-Z0-9]{10}', a):
+                            continue
+                        snap = dict(raw_snap)
+                        snap['asin'] = a
+                        snap.setdefault('marketplace', 'US')
+                        _, evs = competitor_monitor.apply_snapshot_to_state(state, snap, source=source)
+                        imported += 1
+                        new_ev_cnt += len(evs)
+                    run_entry = {
+                        'id': f'run_{int(time.time() * 1000)}',
+                        'time': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                        'source': source,
+                        'total': len(snapshots),
+                        'success': imported,
+                        'failed': max(0, len(snapshots) - imported),
+                        'new_events': new_ev_cnt,
+                    }
+                    state.setdefault('runs', []).insert(0, run_entry)
+                    competitor_monitor.save_monitor_state(state)
+                    self._json_response({'ok': True, 'imported': imported, 'new_events': new_ev_cnt, 'state': state})
+                except Exception as e:
+                    self._json_response({'error': str(e)}, 400)
+            elif self.path == '/api/competitor-monitor/ack':
+                content_length = int(self.headers.get('Content-Length', 0))
+                body = self.rfile.read(content_length).decode('utf-8-sig') if content_length else '{}'
+                try:
+                    import competitor_monitor
+                    data = json.loads(body) if body.strip() else {}
+                    event_id = str(data.get('event_id') or '').strip()
+                    ack_all = bool(data.get('all'))
+                    target_asin = str(data.get('asin') or '').strip().upper()
+                    state = competitor_monitor.load_monitor_state()
+                    now_str = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+                    changed = 0
+                    for ev in state.get('events') or []:
+                        if ev.get('status') != '未确认':
+                            continue
+                        if ack_all or (event_id and ev.get('id') == event_id) or (target_asin and str(ev.get('asin') or '').upper() == target_asin):
+                            ev['status'] = '已确认'
+                            ev['ack_at'] = now_str
+                            changed += 1
+                    competitor_monitor.save_monitor_state(state)
+                    self._json_response({'ok': True, 'changed': changed, 'state': state})
+                except Exception as e:
+                    self._json_response({'error': str(e)}, 400)
+            elif self.path == '/api/competitor-monitor/delete':
+                content_length = int(self.headers.get('Content-Length', 0))
+                body = self.rfile.read(content_length).decode('utf-8-sig') if content_length else '{}'
+                try:
+                    import competitor_monitor
+                    data = json.loads(body) if body.strip() else {}
+                    target_asin = re.sub(r'[^A-Z0-9]', '', str(data.get('asin') or '').upper())
+                    state = competitor_monitor.load_monitor_state()
+                    state['items'] = [x for x in (state.get('items') or []) if str(x.get('asin') or '').upper() != target_asin]
+                    state['events'] = [e for e in (state.get('events') or []) if str(e.get('asin') or '').upper() != target_asin]
+                    competitor_monitor.save_monitor_state(state)
+                    self._json_response({'ok': True, 'state': state})
+                except Exception as e:
+                    self._json_response({'error': str(e)}, 400)
+            elif self.path == '/api/competitor-monitor/settings':
+                content_length = int(self.headers.get('Content-Length', 0))
+                body = self.rfile.read(content_length).decode('utf-8-sig') if content_length else '{}'
+                try:
+                    import competitor_monitor
+                    data = json.loads(body) if body.strip() else {}
+                    patch = data.get('settings') if isinstance(data.get('settings'), dict) else data
+                    state = competitor_monitor.load_monitor_state()
+                    settings = dict(competitor_monitor.DEFAULT_SETTINGS)
+                    settings.update(state.get('settings') or {})
+                    for k in competitor_monitor.DEFAULT_SETTINGS:
+                        if k in patch:
+                            settings[k] = patch[k]
+                    state['settings'] = settings
+                    competitor_monitor.save_monitor_state(state)
+                    self._json_response({'ok': True, 'state': state})
+                except Exception as e:
+                    self._json_response({'error': str(e)}, 400)
             # ============ ASIN 智能否定与导出 API ============
+            elif self.path == '/api/asin/compatible-groups':
+                content_length = int(self.headers.get('Content-Length', 0))
+                body = self.rfile.read(content_length).decode('utf-8-sig') if content_length else '{}'
+                try:
+                    data = json.loads(body) if body.strip() else {}
+                    saved = _save_asin_compatible_groups(data.get('groups') or [])
+                    self._json_response({'ok': True, 'groups': saved})
+                except Exception as e:
+                    self._json_response({'error': str(e)}, 400)
             elif self.path == '/api/asin/audit-batch':
                 content_length = int(self.headers.get('Content-Length', 0))
                 body = self.rfile.read(content_length).decode('utf-8-sig') if content_length else '{}'
@@ -2626,7 +2989,13 @@ def serve_mode():
                     items = data.get('items') or []
                     country = str(data.get('country') or 'US').strip().upper()
                     mappings = data.get('campaign_id_mappings') or app.campaign_id_mappings or []
-                    judged_records = asin_audit_service.audit_records_full(items, country=country, campaign_id_mappings=mappings)
+                    compat_groups = data.get('compatible_groups') if isinstance(data.get('compatible_groups'), list) else _load_asin_compatible_groups()
+                    judged_records = asin_audit_service.audit_records_full(
+                        items,
+                        country=country,
+                        campaign_id_mappings=mappings,
+                        compatible_groups=compat_groups,
+                    )
                     self._json_response({'ok': True, 'records': judged_records, 'count': len(judged_records)})
                 except Exception as e:
                     logger.exception(f'Error in /api/asin/audit-batch: {e}')
