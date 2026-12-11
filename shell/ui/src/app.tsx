@@ -199,8 +199,6 @@ function RootApp() {
       });
       if (res?.ok) {
         setStoreVersion((v) => v + 1);
-        void refreshStores();
-        void refreshCloudStatus();
         message.success(`工作台服务已重启（已重载 ${Array.isArray(res.reloadedModules) ? res.reloadedModules.length : 0} 个后端模块）`);
       } else {
         message.error(res?.error || '重启服务失败');
@@ -210,7 +208,7 @@ function RootApp() {
     } finally {
       setRestartingServices(false);
     }
-  }, [refreshCloudStatus, refreshStores]);
+  }, []);
 
   const handleFullBackup = useCallback(async () => {
     if (!window.__MCP_API_FETCH__) return;
