@@ -226,7 +226,8 @@ def judge_single_asin(
     bullet_points = (asin_info.get("bulletPoints") or []) if asin_info else []
 
     target = str(target_model_raw or "").strip()
-    target_norm = target.upper().replace("/", "").replace("-", "").replace(" ", "").replace("_", "").replace("PIXLE", "PIXEL")
+    target_no_size = re.sub(r"[/\-_\s]+\d\.\d(?:\s*(?:inch|\"))?$", "", target, flags=re.I)
+    target_norm = target_no_size.upper().replace("/", "").replace("-", "").replace(" ", "").replace("_", "").replace("PIXLE", "PIXEL")
 
     # 判断标题有效性
     has_valid_title = len(raw_title) >= 5
