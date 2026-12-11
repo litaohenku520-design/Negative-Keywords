@@ -1210,10 +1210,10 @@ export async function writeInventoryWorkbook(result) {
   tolSheet.columns = headers.map((header, idx) => ({ width: tolColWidths[idx] || getColumnWidth(header, tolSheet.name) }));
   tolSheet.autoFilter = { from: 'A2', to: `${excelColumnName(headers.length)}2` };
   tolSheet.views = [{ state: 'frozen', xSplit: 7, ySplit: 2, zoomScale: 85, showGridLines: true }];
-  tolSheet.properties.tabColor = { argb: 'FF1B365D' };
+  tolSheet.properties.tabColor = { argb: 'FF475569' };
 
   // Sheet 2: 可视化分析 (Modern Executive BI Dashboard + native Excel charts populated via openpyxl)
-  visualSheet.properties.tabColor = { argb: 'FF0F172A' };
+  visualSheet.properties.tabColor = { argb: 'FF2563EB' };
   for (let r = 1; r <= 72; r += 1) {
     for (let c = 1; c <= 17; c += 1) {
       visualSheet.getRow(r).getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
@@ -1294,9 +1294,9 @@ export async function writeInventoryWorkbook(result) {
   visualSheet.columns = Array.from({ length: 17 }, (_, idx) => ({ width: idx % 3 === 2 ? 2.5 : 13.5 }));
   visualSheet.views = [{ showGridLines: false, zoomScale: 85 }];
 
-  const buildStyledSummarySheet = (sheetName, titleText, subtitleText, sheetHeaders, groupDefs, rowsData, sumHeaders) => {
+  const buildStyledSummarySheet = (sheetName, titleText, subtitleText, sheetHeaders, groupDefs, rowsData, sumHeaders, tabColor = 'FF0D9488') => {
     const ws = wb.addWorksheet(sheetName);
-    ws.properties.tabColor = { argb: 'FF1E3A8A' };
+    ws.properties.tabColor = { argb: tabColor };
     const colCount = sheetHeaders.length;
     ws.getCell(1, 1).value = titleText;
     ws.mergeCells(1, 1, 1, colCount);
@@ -1462,6 +1462,7 @@ export async function writeInventoryWorkbook(result) {
     modelGroupDefs,
     modelRowsData,
     ['唯一SKU数', '商品组合数', 'ASIN数', '总销量', '销量占比', '昨日销量', '7天销量', '30天销量', '90天销量', '动态日均销量', '总销售额', '销售额占比', '自然销量估算', '广告销量', '广告花费', 'FBA可售', 'FBA在途', '采购在途', '断货风险SKU数', '补货预警SKU数'],
+    'FF0D9488',
   );
 
   // Sheet 4: 颜色销量汇总
@@ -1486,6 +1487,7 @@ export async function writeInventoryWorkbook(result) {
     colorGroupDefs,
     colorRowsData,
     ['唯一SKU数', '商品组合数', 'ASIN数', '总销量', '销量占比', '总销售额', '销售额占比', '广告销量', '自然销量估算', '广告花费', '动态日均销量', 'FBA可售', 'FBA在途', '采购在途'],
+    'FF6366F1',
   );
 
   wb.creator = 'Discover amzn';
@@ -1500,6 +1502,16 @@ from openpyxl.chart import BarChart, DoughnutChart, Reference
 from openpyxl.chart.label import DataLabelList
 p = sys.argv[1]
 wb = openpyxl.load_workbook(p)
+
+def set_clean_labels(ch, show_val=True, show_cat=False, show_pct=False, leader_lines=False):
+    dl = DataLabelList()
+    dl.showVal = show_val
+    dl.showCatName = show_cat
+    dl.showPercent = show_pct
+    dl.showSerName = False
+    dl.showLegendKey = False
+    dl.showLeaderLines = leader_lines
+    ch.dataLabels = dl
 
 def style_bar(ch, colors, legend_pos=None, horizontal=False):
     ch.type = 'bar' if horizontal else 'col'
@@ -1530,8 +1542,7 @@ if '可视化分析' in wb.sheetnames:
             ch1.add_data(Reference(mws, min_col=6, min_row=5, max_row=max_r), titles_from_data=True)
             ch1.set_categories(Reference(mws, min_col=1, min_row=6, max_row=max_r))
             style_bar(ch1, ['1E3A8A'], horizontal=True)
-            ch1.dataLabels = DataLabelList()
-            ch1.dataLabels.showVal = True
+            set_clean_labels(ch1, show_val=True)
             ch1.width = 17.5
             ch1.height = 9.0
             vws.add_chart(ch1, 'A10')
@@ -1576,13 +1587,11 @@ if '可视化分析' in wb.sheetnames:
         if max_r >= 6:
             ch5 = BarChart()
             ch5.title = '各颜色 ${result.dataDays || 30}天总销量分布'
-            ch5.y_axis.title = '总销量'
             ch5.add_data(Reference(cws, min_col=5, min_row=5, max_row=max_r), titles_from_data=True)
             ch5.set_categories(Reference(cws, min_col=1, min_row=6, max_row=max_r))
             style_bar(ch5, ['0D9488'], horizontal=False)
             if c_cnt <= 20:
-                ch5.dataLabels = DataLabelList()
-                ch5.dataLabels.showVal = True
+                set_clean_labels(ch5, show_val=True)
             ch5.width = 17.5
             ch5.height = 9.0
             vws.add_chart(ch5, 'A52')
@@ -1594,11 +1603,7 @@ if '可视化分析' in wb.sheetnames:
             ch6.add_data(Reference(cws, min_col=5, min_row=5, max_row=max_r), titles_from_data=True)
             ch6.set_categories(Reference(cws, min_col=1, min_row=6, max_row=max_r))
             ch6.legend.position = 'r'
-            ch6.dataLabels = DataLabelList()
-            ch6.dataLabels.showPercent = True
-            ch6.dataLabels.showCatName = True
-            ch6.dataLabels.showVal = False
-            ch6.dataLabels.showLeaderLines = True
+            set_clean_labels(ch6, show_val=False, show_cat=True, show_pct=True, leader_lines=True)
             ch6.width = 17.5
             ch6.height = 9.0
             vws.add_chart(ch6, 'J52')
