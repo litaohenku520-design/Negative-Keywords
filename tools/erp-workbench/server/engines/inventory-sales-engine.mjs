@@ -746,23 +746,44 @@ export function loadModelMapping() {
 }
 
 export async function importModelMappingFile(filePath) {
-  const rows = await readSpreadsheetRows(filePath, 0);
-  if (!Array.isArray(rows) || !rows.length) {
+  const parsed = await readSpreadsheetRows(filePath, 0);
+  const rawRows = Array.isArray(parsed) ? parsed : (parsed?.rows || []);
+  if (!Array.isArray(rawRows) || rawRows.length === 0) {
     throw new Error('机型映射文件为空，请检查文件内容');
   }
-  const firstRowKeys = Object.keys(rows[0] || {});
-  const keyCol = firstRowKeys.find((k) => /原始\s*msku|^msku$|^sku$|编码|货号/i.test(k.trim())) || firstRowKeys[0];
-  const modelCol = firstRowKeys.find((k) => /映射机型|目标机型|^机型$|^model$/i.test(k.trim())) || firstRowKeys[1];
-  if (!keyCol || !modelCol || keyCol === modelCol) {
-    throw new Error('未识别到「原始MSKU」和「映射机型」两列，请确认表头格式');
-  }
   const mappings = {};
-  for (const row of rows) {
-    const rawKey = String(row?.[keyCol] ?? '').trim();
-    const rawModel = String(row?.[modelCol] ?? '').trim();
-    if (!rawKey || !rawModel) continue;
-    if (/^(?:原始\s*msku|msku|sku)$/i.test(rawKey) && /^(?:映射机型|机型|model)$/i.test(rawModel)) continue;
-    mappings[rawKey] = rawModel;
+  const firstRow = rawRows[0];
+  if (Array.isArray(firstRow)) {
+    const headers = firstRow.map((h) => String(h ?? '').trim());
+    let keyIdx = headers.findIndex((h) => /原始\s*msku|^msku$|^sku$|编码|货号/i.test(h));
+    let modelIdx = headers.findIndex((h) => /映射机型|目标机型|^机型$|^model$/i.test(h));
+    if (keyIdx < 0) keyIdx = 0;
+    if (modelIdx < 0 || modelIdx === keyIdx) modelIdx = keyIdx === 0 ? 1 : 0;
+    if (headers.length < 2 || keyIdx === modelIdx) {
+      throw new Error('未识别到「原始MSKU」和「映射机型」两列，请确认表头格式');
+    }
+    const startIdx = /^(?:原始\s*msku|msku|sku|编码|货号)$/i.test(headers[keyIdx]) ? 1 : 0;
+    for (let i = startIdx; i < rawRows.length; i += 1) {
+      const row = rawRows[i];
+      const rawKey = String(row?.[keyIdx] ?? '').trim();
+      const rawModel = String(row?.[modelIdx] ?? '').trim();
+      if (!rawKey || !rawModel) continue;
+      mappings[rawKey] = rawModel;
+    }
+  } else {
+    const firstRowKeys = Object.keys(firstRow || {});
+    const keyCol = firstRowKeys.find((k) => /原始\s*msku|^msku$|^sku$|编码|货号/i.test(k.trim())) || firstRowKeys[0];
+    const modelCol = firstRowKeys.find((k) => /映射机型|目标机型|^机型$|^model$/i.test(k.trim())) || firstRowKeys[1];
+    if (!keyCol || !modelCol || keyCol === modelCol) {
+      throw new Error('未识别到「原始MSKU」和「映射机型」两列，请确认表头格式');
+    }
+    for (const row of rawRows) {
+      const rawKey = String(row?.[keyCol] ?? '').trim();
+      const rawModel = String(row?.[modelCol] ?? '').trim();
+      if (!rawKey || !rawModel) continue;
+      if (/^(?:原始\s*msku|msku|sku)$/i.test(rawKey) && /^(?:映射机型|机型|model)$/i.test(rawModel)) continue;
+      mappings[rawKey] = rawModel;
+    }
   }
   const count = Object.keys(mappings).length;
   if (!count) {
