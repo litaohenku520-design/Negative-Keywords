@@ -279,3 +279,27 @@ def open_sub_plugin(plugin_id: str, store_id: str = "default") -> dict:
 def call_sub_plugin_tool(plugin_id: str, tool_name: str, arguments: dict | None = None, store_id: str = "default") -> dict:
     client = _get_client(plugin_id, store_id)
     return client.call_tool(tool_name, arguments or {})
+
+
+def stop_all_sub_plugins() -> int:
+    """停止所有已启动的子插件 Node 进程并清空连接缓存，供工作台热重启使用。"""
+    with _CLIENTS_LOCK:
+        clients = list(_CLIENTS.values())
+        _CLIENTS.clear()
+    stopped = 0
+    for client in clients:
+        with client._lock:
+            proc = client._proc
+            client._proc = None
+            client._initialized = False
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=3.0)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+            stopped += 1
+    return stopped

@@ -16,6 +16,7 @@ import {
   MessageOutlined,
   PlusOutlined,
   RadarChartOutlined,
+  ReloadOutlined,
   RobotOutlined,
   ScheduleOutlined,
   SendOutlined,
@@ -164,6 +165,7 @@ function RootApp() {
   const [newStoreMkt, setNewStoreMkt] = useState('US');
   const [newStoreCopyFrom, setNewStoreCopyFrom] = useState('default');
   const [fullBackingUp, setFullBackingUp] = useState(false);
+  const [restartingServices, setRestartingServices] = useState(false);
   const [cloudSync, setCloudSync] = useState<CloudSyncState | null>(null);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [aiInput, setAiInput] = useState('');
@@ -185,6 +187,30 @@ function RootApp() {
     setActiveKey(key);
     setMountedKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
   };
+
+  const handleRestartServices = useCallback(async () => {
+    if (!window.__MCP_API_FETCH__) return;
+    setRestartingServices(true);
+    try {
+      const res = await window.__MCP_API_FETCH__('/api/system/restart', {
+        method: 'POST',
+        body: JSON.stringify({}),
+        timeoutMs: 30000,
+      });
+      if (res?.ok) {
+        setStoreVersion((v) => v + 1);
+        void refreshStores();
+        void refreshCloudStatus();
+        message.success(`工作台服务已重启（已重载 ${Array.isArray(res.reloadedModules) ? res.reloadedModules.length : 0} 个后端模块）`);
+      } else {
+        message.error(res?.error || '重启服务失败');
+      }
+    } catch (err: any) {
+      message.error(`重启服务失败: ${err?.message || err}`);
+    } finally {
+      setRestartingServices(false);
+    }
+  }, [refreshCloudStatus, refreshStores]);
 
   const handleFullBackup = useCallback(async () => {
     if (!window.__MCP_API_FETCH__) return;
@@ -902,6 +928,15 @@ function RootApp() {
                     onClick={() => { void handleFullBackup(); }}
                   >
                     立即同步与备份
+                  </Button>
+                  <Button
+                    size="small"
+                    block
+                    loading={restartingServices}
+                    icon={<ReloadOutlined />}
+                    onClick={() => { void handleRestartServices(); }}
+                  >
+                    重启工作台服务
                   </Button>
                 </>
               )}

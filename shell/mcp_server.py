@@ -11,6 +11,7 @@ UPBestKS 否词工具 MCP Server (stdio JSON-RPC 2.0 + MCP App UI)
 from __future__ import annotations
 
 import gzip
+import importlib
 import json
 import os
 import re
@@ -109,6 +110,49 @@ def _ensure_embedded_server() -> str:
                     return _EMBEDDED_BASE_URL
             time.sleep(0.05)
         raise RuntimeError("内置否词 HTTP 服务启动超时")
+
+
+def _restart_embedded_services() -> dict:
+    """重启内嵌 HTTP 服务与全部子插件进程，并热重载核心后端模块。"""
+    global _EMBEDDED_BASE_URL
+    stopped_sub = 0
+    try:
+        import sub_mcp_bridge  # noqa: WPS433
+        stopped_sub = sub_mcp_bridge.stop_all_sub_plugins()
+    except Exception:
+        pass
+
+    reloaded: list[str] = []
+    with _EMBEDDED_LOCK:
+        _EMBEDDED_BASE_URL = None
+        if "serve" in sys.modules:
+            try:
+                sys.modules["serve"].stop_server(timeout=5.0)
+            except Exception:
+                pass
+        for mod_name in (
+            "normalization",
+            "matching",
+            "rules",
+            "asin_audit_service",
+            "neg_audit_engine",
+            "config",
+            "cloud_sync",
+            "sub_mcp_bridge",
+            "serve",
+        ):
+            mod = sys.modules.get(mod_name)
+            if mod is not None:
+                importlib.reload(mod)
+                reloaded.append(mod_name)
+
+    base_url = _ensure_embedded_server()
+    return {
+        "ok": True,
+        "baseUrl": base_url,
+        "stoppedSubPlugins": stopped_sub,
+        "reloadedModules": reloaded,
+    }
 
 
 def _http_call(method: str, path: str, body: dict | list | str | None = None, timeout: int = 120) -> dict | list:
@@ -515,6 +559,12 @@ def _handle_tool_call(name: str, args: dict) -> dict:
         method = str(args.get("method") or "GET").upper()
         path = str(args.get("path") or "")
         body = args.get("body")
+        if method == "POST" and path == "/api/system/restart":
+            data = _restart_embedded_services()
+            return {
+                "content": [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}],
+                "structuredContent": {"ok": True, "data": data},
+            }
         data = _http_call(method, path, body=body)
         return {
             "content": [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}],
