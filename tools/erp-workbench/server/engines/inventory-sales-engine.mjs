@@ -1552,6 +1552,7 @@ if '可视化分析' in wb.sheetnames:
             ch2.add_data(Reference(mws, min_col=13, min_row=5, max_row=max_r), titles_from_data=True)
             ch2.set_categories(Reference(mws, min_col=1, min_row=6, max_row=max_r))
             style_bar(ch2, ['2563EB'], horizontal=True)
+            set_clean_labels(ch2, show_val=True)
             ch2.width = 17.5
             ch2.height = 9.0
             vws.add_chart(ch2, 'J10')
@@ -1564,6 +1565,7 @@ if '可视化分析' in wb.sheetnames:
             ch3.add_data(Reference(mws, min_col=16, min_row=5, max_row=max_r), titles_from_data=True)
             ch3.set_categories(Reference(mws, min_col=1, min_row=6, max_row=max_r))
             style_bar(ch3, ['0D9488', '3B82F6'], legend_pos='b', horizontal=True)
+            set_clean_labels(ch3, show_val=True)
             ch3.width = 17.5
             ch3.height = 9.0
             vws.add_chart(ch3, 'A31')
@@ -1577,6 +1579,7 @@ if '可视化分析' in wb.sheetnames:
             ch4.add_data(Reference(mws, min_col=22, min_row=5, max_row=max_r), titles_from_data=True)
             ch4.set_categories(Reference(mws, min_col=1, min_row=6, max_row=max_r))
             style_bar(ch4, ['1E3A8A', '0284C7', 'F59E0B'], legend_pos='b', horizontal=True)
+            set_clean_labels(ch4, show_val=True)
             ch4.width = 17.5
             ch4.height = 9.0
             vws.add_chart(ch4, 'J31')
@@ -1590,8 +1593,7 @@ if '可视化分析' in wb.sheetnames:
             ch5.add_data(Reference(cws, min_col=5, min_row=5, max_row=max_r), titles_from_data=True)
             ch5.set_categories(Reference(cws, min_col=1, min_row=6, max_row=max_r))
             style_bar(ch5, ['0D9488'], horizontal=False)
-            if c_cnt <= 20:
-                set_clean_labels(ch5, show_val=True)
+            set_clean_labels(ch5, show_val=True)
             ch5.width = 17.5
             ch5.height = 9.0
             vws.add_chart(ch5, 'A52')
