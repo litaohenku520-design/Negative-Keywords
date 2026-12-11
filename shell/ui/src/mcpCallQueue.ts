@@ -1,9 +1,10 @@
 type McpAppLike = {
-  callServerTool: (request: any) => Promise<any>;
+  callServerTool: (request: any, options?: { timeout?: number }) => Promise<any>;
 };
 
 type QueueOptions = {
   shouldRun?: () => boolean;
+  timeoutMs?: number;
 };
 
 const callTails = new WeakMap<object, Promise<void>>();
@@ -30,16 +31,17 @@ function delay(ms: number): Promise<void> {
 export function callServerToolQueued(
   app: McpAppLike,
   request: any,
-  { shouldRun = () => true }: QueueOptions = {},
+  { shouldRun = () => true, timeoutMs }: QueueOptions = {},
 ): Promise<any | null> {
   const previous = callTails.get(app as object) || Promise.resolve();
   const current = previous.catch(() => undefined).then(async () => {
     if (!shouldRun()) return null;
+    const reqOptions = timeoutMs && timeoutMs > 0 ? { timeout: timeoutMs } : undefined;
 
     for (let attempt = 0; ; attempt += 1) {
       if (!shouldRun()) return null;
       try {
-        const response = await app.callServerTool(request);
+        const response = await app.callServerTool(request, reqOptions);
         if (!isConcurrencyLimit(response) || attempt >= RETRY_DELAYS_MS.length) return response;
         await delay(RETRY_DELAYS_MS[attempt]);
       } catch (error) {

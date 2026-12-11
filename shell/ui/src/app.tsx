@@ -384,10 +384,11 @@ function RootApp() {
         body = options.body;
       }
 
+      const timeoutMs = Math.max(120000, Number(options?.timeoutMs) || 180000);
       const res: any = await callServerToolQueued(mcpApp, {
         name: 'app_api_request',
         arguments: { method, path, body },
-      });
+      }, { timeoutMs });
       if (res?.isError) {
         const errText = res?.content?.[0]?.text || 'MCP tool call failed';
         throw new Error(errText);
