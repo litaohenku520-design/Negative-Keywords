@@ -1212,35 +1212,41 @@ export async function writeInventoryWorkbook(result) {
   tolSheet.views = [{ state: 'frozen', xSplit: 7, ySplit: 2, zoomScale: 85, showGridLines: true }];
   tolSheet.properties.tabColor = { argb: 'FF1B365D' };
 
-  // Sheet 3: 可视化分析 (KPI cards with dynamic formulas + native Excel charts populated via openpyxl)
-  visualSheet.properties.tabColor = { argb: theme.blue };
-  visualSheet.getCell('A1').value = `${shopName ? `${shopName} ` : ''}库存与销售可视化分析看板`;
+  // Sheet 2: 可视化分析 (Modern Executive BI Dashboard + native Excel charts populated via openpyxl)
+  visualSheet.properties.tabColor = { argb: 'FF0F172A' };
+  for (let r = 1; r <= 72; r += 1) {
+    for (let c = 1; c <= 17; c += 1) {
+      visualSheet.getRow(r).getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+    }
+  }
+  visualSheet.getCell('A1').value = `${shopName ? `${shopName} · ` : ''}库存与销售可视化分析看板`;
   visualSheet.mergeCells('A1:Q1');
-  visualSheet.getRow(1).height = 37.5;
-  visualSheet.getRow(1).font = { name: 'Microsoft YaHei', size: 15, bold: true, color: { argb: theme.white } };
+  visualSheet.getRow(1).height = 40;
+  visualSheet.getRow(1).font = { name: 'Microsoft YaHei UI', size: 15, bold: true, color: { argb: theme.white } };
   visualSheet.getRow(1).alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
-  visualSheet.getCell('A2').value = `导出时间：${exportTime}  ·  统计周期：${result.dataDays || 0} 天  ·  唯一商品：${uniqueProducts.length.toLocaleString('zh-CN')}  ·  广告活动行：${focusEntries.length.toLocaleString('zh-CN')}  ·  覆盖机型：${sortedModelGroups.length}  ·  覆盖颜色：${sortedColorGroups.length}`;
+  visualSheet.getCell('A2').value = `导出时间：${exportTime}   |   统计周期：${result.dataDays || 0} 天   |   唯一商品：${uniqueProducts.length.toLocaleString('zh-CN')}   |   广告活动行：${focusEntries.length.toLocaleString('zh-CN')}   |   覆盖机型：${sortedModelGroups.length}   |   覆盖颜色：${sortedColorGroups.length}`;
   visualSheet.mergeCells('A2:Q2');
-  visualSheet.getRow(2).height = 21.75;
-  visualSheet.getRow(2).font = { name: 'Microsoft YaHei', size: 9.5, color: { argb: 'FF475569' } };
+  visualSheet.getRow(2).height = 24;
+  visualSheet.getRow(2).font = { name: 'Microsoft YaHei UI', size: 9.5, color: { argb: 'FF475569' } };
   visualSheet.getRow(2).alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
   for (let c = 1; c <= 17; c += 1) {
-    visualSheet.getRow(1).getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1B365D' } };
-    visualSheet.getRow(2).getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+    visualSheet.getRow(1).getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+    visualSheet.getRow(2).getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: theme.white } };
+    visualSheet.getRow(2).getCell(c).border = { bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } } };
   }
   visualSheet.getRow(3).height = 10;
-  visualSheet.getRow(4).height = 21.75;
-  visualSheet.getRow(5).height = 36;
-  visualSheet.getRow(6).height = 19.5;
-  visualSheet.getRow(7).height = 10;
-  const mSumRow = Math.max(5, 4 + sortedModelGroups.length + (sortedModelGroups.length > 0 ? 1 : 0));
+  visualSheet.getRow(4).height = 23;
+  visualSheet.getRow(5).height = 38;
+  visualSheet.getRow(6).height = 20;
+  visualSheet.getRow(7).height = 12;
+  const mSumRow = Math.max(6, 5 + sortedModelGroups.length + (sortedModelGroups.length > 0 ? 1 : 0));
   const kpiCards = [
-    { cols: ['A', 'B'], title: `${result.dataDays || 30}天总销量`, formula: `机型销量汇总!F${mSumRow}`, caption: '商品去重总销量', fill: 'FF1B365D', fmt: '#,##0' },
-    { cols: ['D', 'E'], title: `${result.dataDays || 30}天总销售额`, formula: `机型销量汇总!M${mSumRow}`, caption: '商品去重总销售额', fill: 'FF2B5B9A', fmt: '$#,##0.00' },
-    { cols: ['G', 'H'], title: '广告总花费', formula: `机型销量汇总!Q${mSumRow}`, caption: '全店活动累计花费', fill: 'FF0F766E', fmt: '$#,##0.00' },
+    { cols: ['A', 'B'], title: `${result.dataDays || 30}天总销量`, formula: `机型销量汇总!F${mSumRow}`, caption: '商品去重总销量', fill: 'FF1E3A8A', fmt: '#,##0' },
+    { cols: ['D', 'E'], title: `${result.dataDays || 30}天总销售额`, formula: `机型销量汇总!M${mSumRow}`, caption: '商品去重总销售额', fill: 'FF2563EB', fmt: '$#,##0.00' },
+    { cols: ['G', 'H'], title: '广告总花费', formula: `机型销量汇总!Q${mSumRow}`, caption: '全店活动累计花费', fill: 'FF0D9488', fmt: '$#,##0.00' },
     { cols: ['J', 'K'], title: '整体广告 ACOS', formula: `IFERROR(机型销量汇总!Q${mSumRow}/TOL!Y${tolSumRow},0)`, caption: '广告花费 ÷ 广告销售额', fill: 'FF334155', fmt: '0.0%' },
-    { cols: ['M', 'N'], title: '含在途覆盖天数', formula: `IFERROR((机型销量汇总!T${mSumRow}+机型销量汇总!U${mSumRow}+机型销量汇总!V${mSumRow})/机型销量汇总!L${mSumRow},0)`, capFormula: `"总可供货 "&TEXT(机型销量汇总!T${mSumRow}+机型销量汇总!U${mSumRow}+机型销量汇总!V${mSumRow},"#,##0")`, fill: 'FF0369A1', fmt: '#,##0.0" 天"' },
-    { cols: ['P', 'Q'], title: '断货风险 SKU', formula: `机型销量汇总!X${mSumRow}`, capFormula: `"补货预警 "&机型销量汇总!Y${mSumRow}&" · 总SKU "&机型销量汇总!B${mSumRow}`, fill: 'FFB91C1C', fmt: '#,##0' },
+    { cols: ['M', 'N'], title: '含在途覆盖天数', formula: `IFERROR((机型销量汇总!T${mSumRow}+机型销量汇总!U${mSumRow}+机型销量汇总!V${mSumRow})/机型销量汇总!L${mSumRow},0)`, capFormula: `"总可供货 "&TEXT(机型销量汇总!T${mSumRow}+机型销量汇总!U${mSumRow}+机型销量汇总!V${mSumRow},"#,##0")`, fill: 'FF0284C7', fmt: '#,##0.0" 天"' },
+    { cols: ['P', 'Q'], title: '断货风险 SKU', formula: `机型销量汇总!X${mSumRow}`, capFormula: `"补货预警 "&机型销量汇总!Y${mSumRow}&" · 总SKU "&机型销量汇总!B${mSumRow}`, fill: 'FFDC2626', fmt: '#,##0' },
   ];
   for (const card of kpiCards) {
     const [c1, c2] = card.cols;
@@ -1249,121 +1255,168 @@ export async function writeInventoryWorkbook(result) {
     visualSheet.mergeCells(`${c1}6:${c2}6`);
     const titleCell = visualSheet.getCell(`${c1}4`);
     titleCell.value = card.title;
-    titleCell.font = { name: 'Microsoft YaHei', size: 9.5, bold: true, color: { argb: theme.white } };
+    titleCell.font = { name: 'Microsoft YaHei UI', size: 9.5, bold: true, color: { argb: theme.white } };
     titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: card.fill } };
     titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
     const valCell = visualSheet.getCell(`${c1}5`);
     valCell.value = { formula: card.formula };
-    valCell.font = { name: 'Microsoft YaHei', size: 16, bold: true, color: { argb: card.fill } };
+    valCell.font = { name: 'Microsoft YaHei UI', size: 17, bold: true, color: { argb: card.fill } };
     valCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: theme.white } };
     valCell.alignment = { vertical: 'middle', horizontal: 'center' };
     valCell.numFmt = card.fmt;
-    valCell.border = { left: { style: 'thin', color: { argb: 'FFCBD5E1' } }, right: { style: 'thin', color: { argb: 'FFCBD5E1' } } };
+    valCell.border = { left: { style: 'thin', color: { argb: 'FFE2E8F0' } }, right: { style: 'thin', color: { argb: 'FFE2E8F0' } } };
     const capCell = visualSheet.getCell(`${c1}6`);
     capCell.value = card.capFormula ? { formula: card.capFormula } : card.caption;
-    capCell.font = { name: 'Microsoft YaHei', size: 8.5, color: { argb: 'FF475569' } };
+    capCell.font = { name: 'Microsoft YaHei UI', size: 8.5, color: { argb: 'FF64748B' } };
     capCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: theme.white } };
     capCell.alignment = { vertical: 'middle', horizontal: 'center' };
-    capCell.border = { left: { style: 'thin', color: { argb: 'FFCBD5E1' } }, right: { style: 'thin', color: { argb: 'FFCBD5E1' } }, bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } } };
+    capCell.border = { left: { style: 'thin', color: { argb: 'FFE2E8F0' } }, right: { style: 'thin', color: { argb: 'FFE2E8F0' } }, bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } } };
   }
-  const addVisualSectionHeader = (rowIdx, titleText) => {
+  const addVisualSectionHeader = (rowIdx, titleText, accentColor = 'FF1E40AF') => {
     visualSheet.mergeCells(rowIdx, 1, rowIdx, 17);
     const row = visualSheet.getRow(rowIdx);
-    row.height = 25.5;
+    row.height = 26;
     const cell = row.getCell(1);
     cell.value = titleText;
-    cell.font = { name: 'Microsoft YaHei', size: 11, bold: true, color: { argb: 'FF1B365D' } };
+    cell.font = { name: 'Microsoft YaHei UI', size: 11, bold: true, color: { argb: 'FF0F172A' } };
     cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
     for (let c = 1; c <= 17; c += 1) {
-      row.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEBF1F6' } };
-      row.getCell(c).border = { bottom: { style: 'medium', color: { argb: 'FF2B5B9A' } } };
+      row.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: theme.white } };
+      row.getCell(c).border = {
+        top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        bottom: { style: 'medium', color: { argb: accentColor } },
+      };
     }
   };
-  addVisualSectionHeader(8, `一、Top 15 核心机型销量与销售额表现（按${result.dataDays || 30}天总销量排序）`);
-  addVisualSectionHeader(32, '二、Top 15 机型流量结构与库存健康度');
-  addVisualSectionHeader(56, '三、全量颜色销量分布与占比分析');
-  visualSheet.columns = Array.from({ length: 17 }, (_, idx) => ({ width: idx % 3 === 2 ? 2.5 : (idx % 3 === 0 ? 13.5 : 13) }));
-  visualSheet.views = [{ showGridLines: true, zoomScale: 85 }];
+  addVisualSectionHeader(8, `一、Top 15 核心机型销量与销售额排行（按${result.dataDays || 30}天总销量排序）`, 'FF1E40AF');
+  addVisualSectionHeader(29, '二、Top 15 机型流量结构与库存健康度', 'FF0D9488');
+  addVisualSectionHeader(50, '三、全量颜色销量分布与占比分析', 'FF7C3AED');
+  visualSheet.columns = Array.from({ length: 17 }, (_, idx) => ({ width: idx % 3 === 2 ? 2.5 : 13.5 }));
+  visualSheet.views = [{ showGridLines: false, zoomScale: 85 }];
 
-  const buildStyledSummarySheet = (sheetName, titleText, subtitleText, sheetHeaders, rowsData, sumHeaders) => {
+  const buildStyledSummarySheet = (sheetName, titleText, subtitleText, sheetHeaders, groupDefs, rowsData, sumHeaders) => {
     const ws = wb.addWorksheet(sheetName);
-    ws.properties.tabColor = { argb: theme.navy };
+    ws.properties.tabColor = { argb: 'FF1E3A8A' };
     const colCount = sheetHeaders.length;
     ws.getCell(1, 1).value = titleText;
     ws.mergeCells(1, 1, 1, colCount);
     const titleRow = ws.getRow(1);
-    titleRow.height = 33.75;
-    titleRow.font = { name: 'Microsoft YaHei', size: 15, bold: true, color: { argb: theme.white } };
+    titleRow.height = 36;
+    titleRow.font = { name: 'Microsoft YaHei UI', size: 14.5, bold: true, color: { argb: theme.white } };
     titleRow.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
 
     ws.getCell(2, 1).value = subtitleText;
     ws.mergeCells(2, 1, 2, colCount);
     const subRow = ws.getRow(2);
-    subRow.height = 21.75;
-    subRow.font = { name: 'Microsoft YaHei', size: 9.5, color: { argb: 'FF475569' } };
+    subRow.height = 22;
+    subRow.font = { name: 'Microsoft YaHei UI', size: 9.5, color: { argb: 'FF475569' } };
     subRow.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
 
     for (let col = 1; col <= colCount; col += 1) {
-      titleRow.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1B365D' } };
-      subRow.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+      titleRow.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+      subRow.getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+      subRow.getCell(col).border = { bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } } };
     }
     ws.getRow(3).height = 8;
 
-    const headerRow = ws.getRow(4);
+    const headerWhiteBorder = {
+      top: { style: 'thin', color: { argb: theme.white } },
+      bottom: { style: 'medium', color: { argb: theme.white } },
+      left: { style: 'thin', color: { argb: theme.white } },
+      right: { style: 'thin', color: { argb: theme.white } },
+    };
+    const grpRow = ws.getRow(4);
+    grpRow.height = 24;
+    for (const grp of groupDefs) {
+      ws.mergeCells(4, grp.start, 4, grp.end);
+      for (let c = grp.start; c <= grp.end; c += 1) {
+        const cell = grpRow.getCell(c);
+        if (c === grp.start) cell.value = grp.title;
+        cell.font = { name: 'Microsoft YaHei UI', size: 9.5, bold: true, color: { argb: theme.white } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: grp.fill } };
+        cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        cell.border = headerWhiteBorder;
+      }
+    }
+
+    const headerRow = ws.getRow(5);
     headerRow.height = 30;
     headerRow.values = sheetHeaders;
-    headerRow.font = { name: 'Microsoft YaHei', size: 9.5, bold: true, color: { argb: theme.white } };
-    headerRow.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
     headerRow.eachCell({ includeEmpty: true }, (cell) => {
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1B365D' } };
-      cell.border = { bottom: { style: 'medium', color: { argb: theme.navy } }, right: { style: 'hair', color: { argb: 'FF334155' } } };
+      const grp = groupDefs.find((g) => cell.col >= g.start && cell.col <= g.end);
+      cell.font = { name: 'Microsoft YaHei UI', size: 9.5, bold: true, color: { argb: theme.white } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: grp ? grp.subFill : 'FF1E3A8A' } };
+      cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+      cell.border = headerWhiteBorder;
     });
 
+    const gridBorder = {
+      top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+      bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+      left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+      right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+    };
     for (let idx = 0; idx < rowsData.length; idx += 1) {
-      const rNum = 5 + idx;
+      const rNum = 6 + idx;
       const row = ws.getRow(rNum);
       row.values = rowsData[idx];
-      row.height = 21;
+      row.height = 22;
       const stripeColor = idx % 2 === 1 ? 'FFF8FAFC' : theme.white;
       row.eachCell({ includeEmpty: true }, (cell) => {
         const header = sheetHeaders[cell.col - 1] || '';
         const isNumeric = typeof cell.value === 'number';
-        cell.font = { name: 'Microsoft YaHei', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
-        cell.alignment = { vertical: 'middle', horizontal: isNumeric ? 'right' : 'left' };
+        cell.font = { name: 'Microsoft YaHei UI', size: 9.5, bold: cell.col === 1, color: { argb: 'FF0F172A' } };
+        cell.alignment = { vertical: 'middle', horizontal: cell.col === 1 ? 'left' : isNumeric ? 'right' : 'center' };
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: stripeColor } };
-        cell.border = { bottom: { style: 'hair', color: { argb: theme.border } }, right: { style: 'hair', color: { argb: theme.border } } };
+        cell.border = gridBorder;
         const nf = getNumberFormat(header, cell.value);
         if (nf && isNumeric) cell.numFmt = nf;
+        else if (isNumeric && Number.isInteger(cell.value)) cell.numFmt = '#,##0;[Red]-#,##0;"-"';
         if (header === '断货风险SKU数' && isNumeric && cell.value > 0) {
-          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFDE2E2' } };
-          cell.font = { name: 'Microsoft YaHei', size: 9.5, bold: true, color: { argb: 'FF991B1B' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
+          cell.font = { name: 'Microsoft YaHei UI', size: 9.5, bold: true, color: { argb: 'FF991B1B' } };
+          cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        }
+        if (header === '补货预警SKU数' && isNumeric && cell.value > 0) {
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+          cell.font = { name: 'Microsoft YaHei UI', size: 9.5, bold: true, color: { argb: 'FF92400E' } };
+          cell.alignment = { vertical: 'middle', horizontal: 'center' };
         }
         if (header === '可供货覆盖天数' && isNumeric && cell.value > 0 && cell.value <= 15) {
-          cell.font = { name: 'Microsoft YaHei', size: 9.5, bold: true, color: { argb: 'FF991B1B' } };
+          cell.font = { name: 'Microsoft YaHei UI', size: 9.5, bold: true, color: { argb: 'FFB91C1C' } };
+        }
+        if (header === 'ACOS' && isNumeric && cell.value >= 0.6) {
+          cell.font = { name: 'Microsoft YaHei UI', size: 9.5, bold: true, color: { argb: 'FFB91C1C' } };
+        }
+        if (header === 'ROAS' && isNumeric && cell.value >= 2.5) {
+          cell.font = { name: 'Microsoft YaHei UI', size: 9.5, bold: true, color: { argb: 'FF15803D' } };
         }
       });
     }
 
     if (rowsData.length > 0) {
-      const dataEndRow = 4 + rowsData.length;
+      const dataEndRow = 5 + rowsData.length;
       const sumRowIdx = dataEndRow + 1;
       const sumRow = ws.getRow(sumRowIdx);
-      sumRow.height = 24.75;
+      sumRow.height = 25;
       sumRow.getCell(1).value = '汇总';
       for (const hName of sumHeaders) {
         const cIdx = sheetHeaders.indexOf(hName) + 1;
         if (cIdx > 0) {
           const colL = excelColumnName(cIdx);
-          sumRow.getCell(cIdx).value = { formula: `SUM(${colL}5:${colL}${dataEndRow})` };
+          sumRow.getCell(cIdx).value = { formula: `SUM(${colL}6:${colL}${dataEndRow})` };
         }
       }
       for (let c = 1; c <= colCount; c += 1) {
         const cell = sumRow.getCell(c);
-        cell.font = { name: 'Microsoft YaHei', size: 10, bold: true, color: { argb: 'FF1B365D' } };
+        cell.font = { name: 'Microsoft YaHei UI', size: 10, bold: true, color: { argb: 'FF0F172A' } };
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
-        cell.border = { top: { style: 'thin', color: { argb: theme.navy } }, bottom: { style: 'medium', color: { argb: theme.navy } } };
-        const nf = getNumberFormat(sheetHeaders[c - 1] || '', 0);
+        cell.alignment = { vertical: 'middle', horizontal: c === 1 ? 'center' : 'right' };
+        cell.border = { top: { style: 'thin', color: { argb: 'FF1E3A8A' } }, bottom: { style: 'medium', color: { argb: 'FF1E3A8A' } }, left: { style: 'thin', color: { argb: 'FFCBD5E1' } }, right: { style: 'thin', color: { argb: 'FFCBD5E1' } } };
+        const hName = sheetHeaders[c - 1] || '';
+        const nf = getNumberFormat(hName, 0);
         if (nf && c > 1) cell.numFmt = nf;
+        else if (c > 1 && sumHeaders.includes(hName)) cell.numFmt = '#,##0;[Red]-#,##0;"-"';
       }
 
       let formattingPriority = 1;
@@ -1372,21 +1425,27 @@ export async function writeInventoryWorkbook(result) {
         if (shareIndex >= 0) {
           const column = excelColumnName(shareIndex + 1);
           ws.addConditionalFormatting({
-            ref: `${column}5:${column}${dataEndRow}`,
-            rules: [{ type: 'dataBar', priority: formattingPriority++, color: { argb: theme.blue }, cfvo: [{ type: 'min' }, { type: 'max' }] }],
+            ref: `${column}6:${column}${dataEndRow}`,
+            rules: [{ type: 'dataBar', priority: formattingPriority++, color: { argb: 'FF3B82F6' }, cfvo: [{ type: 'min' }, { type: 'max' }] }],
           });
         }
       }
     }
 
     ws.columns = sheetHeaders.map((header) => ({ width: getColumnWidth(header, sheetName) }));
-    ws.autoFilter = { from: 'A4', to: `${excelColumnName(colCount)}4` };
-    ws.views = [{ state: 'frozen', xSplit: 1, ySplit: 4, zoomScale: 85, showGridLines: false }];
+    ws.autoFilter = { from: 'A5', to: `${excelColumnName(colCount)}5` };
+    ws.views = [{ state: 'frozen', xSplit: 1, ySplit: 5, zoomScale: 85, showGridLines: true }];
     return ws;
   };
 
-  // Sheet 4: 机型销量汇总
+  // Sheet 3: 机型销量汇总
   const modelHeaders = ['机型', '唯一SKU数', '商品组合数', 'ASIN数', '颜色数', '总销量', '销量占比', '昨日销量', '7天销量', '30天销量', '90天销量', '动态日均销量', '总销售额', '销售额占比', '自然销量估算', '广告销量', '广告花费', 'ACOS', 'ROAS', 'FBA可售', 'FBA在途', '采购在途', '可供货覆盖天数', '断货风险SKU数', '补货预警SKU数'];
+  const modelGroupDefs = [
+    { start: 1, end: 5, title: '机型与SKU覆盖', fill: 'FF0F172A', subFill: 'FF1E293B' },
+    { start: 6, end: 14, title: '全周期销量与销售额', fill: 'FF1E3A8A', subFill: 'FF2563EB' },
+    { start: 15, end: 19, title: '广告投放与效率', fill: 'FF0F766E', subFill: 'FF0D9488' },
+    { start: 20, end: 25, title: '库存水位与断货预警', fill: 'FF9A3412', subFill: 'FFB45309' },
+  ];
   const modelRowsData = sortedModelGroups.map((row) => {
     const cover = row.avgDailySales > 0 ? (row.fbaAvailable + row.fbaInTransit + row.procurementInTransit) / row.avgDailySales : 0;
     return [row.model, row.skus.size, row.products, row.asins.size, row.colors.size, row.sales, uniqueTotals.totalSales ? row.sales / uniqueTotals.totalSales : 0,
@@ -1397,15 +1456,22 @@ export async function writeInventoryWorkbook(result) {
   });
   buildStyledSummarySheet(
     '机型销量汇总',
-    `${shopName ? `${shopName} ` : ''}库存销售分析 · 机型销量汇总`,
+    `${shopName ? `${shopName} · ` : ''}库存销售分析 · 机型销量汇总`,
     `${workbookSubtitle}  ·  ${sheetNotes['机型销售统计']}`,
     modelHeaders,
+    modelGroupDefs,
     modelRowsData,
     ['唯一SKU数', '商品组合数', 'ASIN数', '总销量', '销量占比', '昨日销量', '7天销量', '30天销量', '90天销量', '动态日均销量', '总销售额', '销售额占比', '自然销量估算', '广告销量', '广告花费', 'FBA可售', 'FBA在途', '采购在途', '断货风险SKU数', '补货预警SKU数'],
   );
 
-  // Sheet 5: 颜色销量汇总
+  // Sheet 4: 颜色销量汇总
   const colorHeaders = ['颜色', '唯一SKU数', '商品组合数', 'ASIN数', '总销量', '销量占比', '总销售额', '销售额占比', '广告销量', '自然销量估算', '广告花费', 'ACOS', 'ROAS', '动态日均销量', 'FBA可售', 'FBA在途', '采购在途'];
+  const colorGroupDefs = [
+    { start: 1, end: 4, title: '颜色与SKU覆盖', fill: 'FF0F172A', subFill: 'FF1E293B' },
+    { start: 5, end: 8, title: '销量与销售额表现', fill: 'FF1E3A8A', subFill: 'FF2563EB' },
+    { start: 9, end: 13, title: '广告投放与效率', fill: 'FF0F766E', subFill: 'FF0D9488' },
+    { start: 14, end: 17, title: '库存水位', fill: 'FF9A3412', subFill: 'FFB45309' },
+  ];
   const colorRowsData = sortedColorGroups.map((row) => [
     row.color, row.skus.size, row.products, row.asins.size, row.sales, uniqueTotals.totalSales ? row.sales / uniqueTotals.totalSales : 0,
     row.revenue, uniqueTotals.totalRevenue ? row.revenue / uniqueTotals.totalRevenue : 0,
@@ -1414,9 +1480,10 @@ export async function writeInventoryWorkbook(result) {
   ]);
   buildStyledSummarySheet(
     '颜色销量汇总',
-    `${shopName ? `${shopName} ` : ''}库存销售分析 · 颜色销量汇总`,
+    `${shopName ? `${shopName} · ` : ''}库存销售分析 · 颜色销量汇总`,
     `${workbookSubtitle}  ·  ${sheetNotes['SKU颜色销量分布']}`,
     colorHeaders,
+    colorGroupDefs,
     colorRowsData,
     ['唯一SKU数', '商品组合数', 'ASIN数', '总销量', '销量占比', '总销售额', '销售额占比', '广告销量', '自然销量估算', '广告花费', '动态日均销量', 'FBA可售', 'FBA在途', '采购在途'],
   );
@@ -1434,10 +1501,15 @@ from openpyxl.chart.label import DataLabelList
 p = sys.argv[1]
 wb = openpyxl.load_workbook(p)
 
-def style_bar(ch, colors, legend_pos=None):
+def style_bar(ch, colors, legend_pos=None, horizontal=False):
+    ch.type = 'bar' if horizontal else 'col'
+    ch.style = 2
     ch.x_axis.delete = False
     ch.y_axis.delete = False
     ch.x_axis.tickLblPos = 'low'
+    if horizontal:
+        ch.y_axis.crosses = 'min'
+        ch.x_axis.scaling.orientation = 'maxMin'
     if legend_pos:
         ch.legend.position = legend_pos
     else:
@@ -1451,98 +1523,85 @@ if '可视化分析' in wb.sheetnames:
     vws = wb['可视化分析']
     if '机型销量汇总' in wb.sheetnames:
         mws = wb['机型销量汇总']
-        max_r = min(19, mws.max_row - 1)
-        m_cnt = max(1, max_r - 4)
-        if max_r >= 5:
+        max_r = min(20, mws.max_row - 1)
+        if max_r >= 6:
             ch1 = BarChart()
-            ch1.type = 'col'
-            ch1.style = 10
             ch1.title = 'Top 15 机型 · ${result.dataDays || 30}天总销量排行'
-            ch1.y_axis.title = '总销量'
-            ch1.add_data(Reference(mws, min_col=6, min_row=4, max_row=max_r), titles_from_data=True)
-            ch1.set_categories(Reference(mws, min_col=1, min_row=5, max_row=max_r))
-            style_bar(ch1, ['1B365D'])
+            ch1.add_data(Reference(mws, min_col=6, min_row=5, max_row=max_r), titles_from_data=True)
+            ch1.set_categories(Reference(mws, min_col=1, min_row=6, max_row=max_r))
+            style_bar(ch1, ['1E3A8A'], horizontal=True)
             ch1.dataLabels = DataLabelList()
             ch1.dataLabels.showVal = True
-            ch1.width = 15
-            ch1.height = 7.5
+            ch1.width = 17.5
+            ch1.height = 9.0
             vws.add_chart(ch1, 'A10')
 
             ch2 = BarChart()
-            ch2.type = 'col'
-            ch2.style = 10
             ch2.title = 'Top 15 机型 · ${result.dataDays || 30}天总销售额排行 (USD)'
-            ch2.y_axis.title = '销售额 (USD)'
-            ch2.add_data(Reference(mws, min_col=13, min_row=4, max_row=max_r), titles_from_data=True)
-            ch2.set_categories(Reference(mws, min_col=1, min_row=5, max_row=max_r))
-            style_bar(ch2, ['2B5B9A'])
-            ch2.width = 15
-            ch2.height = 7.5
+            ch2.add_data(Reference(mws, min_col=13, min_row=5, max_row=max_r), titles_from_data=True)
+            ch2.set_categories(Reference(mws, min_col=1, min_row=6, max_row=max_r))
+            style_bar(ch2, ['2563EB'], horizontal=True)
+            ch2.width = 17.5
+            ch2.height = 9.0
             vws.add_chart(ch2, 'J10')
 
             ch3 = BarChart()
-            ch3.type = 'col'
             ch3.grouping = 'stacked'
             ch3.overlap = 100
-            ch3.style = 10
             ch3.title = 'Top 15 机型 · 自然销量 vs 广告销量结构'
-            ch3.y_axis.title = '销量'
-            ch3.add_data(Reference(mws, min_col=15, min_row=4, max_row=max_r), titles_from_data=True)
-            ch3.add_data(Reference(mws, min_col=16, min_row=4, max_row=max_r), titles_from_data=True)
-            ch3.set_categories(Reference(mws, min_col=1, min_row=5, max_row=max_r))
-            style_bar(ch3, ['0F766E', '2B5B9A'], legend_pos='b')
-            ch3.width = 15
-            ch3.height = 7.5
-            vws.add_chart(ch3, 'A34')
+            ch3.add_data(Reference(mws, min_col=15, min_row=5, max_row=max_r), titles_from_data=True)
+            ch3.add_data(Reference(mws, min_col=16, min_row=5, max_row=max_r), titles_from_data=True)
+            ch3.set_categories(Reference(mws, min_col=1, min_row=6, max_row=max_r))
+            style_bar(ch3, ['0D9488', '3B82F6'], legend_pos='b', horizontal=True)
+            ch3.width = 17.5
+            ch3.height = 9.0
+            vws.add_chart(ch3, 'A31')
 
             ch4 = BarChart()
-            ch4.type = 'col'
             ch4.grouping = 'stacked'
             ch4.overlap = 100
-            ch4.style = 10
             ch4.title = 'Top 15 机型 · 库存分布（FBA可售 / FBA在途 / 采购在途）'
-            ch4.y_axis.title = '库存数量'
-            ch4.add_data(Reference(mws, min_col=20, min_row=4, max_row=max_r), titles_from_data=True)
-            ch4.add_data(Reference(mws, min_col=21, min_row=4, max_row=max_r), titles_from_data=True)
-            ch4.add_data(Reference(mws, min_col=22, min_row=4, max_row=max_r), titles_from_data=True)
-            ch4.set_categories(Reference(mws, min_col=1, min_row=5, max_row=max_r))
-            style_bar(ch4, ['1B365D', '0369A1', 'F59E0B'], legend_pos='b')
-            ch4.width = 15
-            ch4.height = 7.5
-            vws.add_chart(ch4, 'J34')
+            ch4.add_data(Reference(mws, min_col=20, min_row=5, max_row=max_r), titles_from_data=True)
+            ch4.add_data(Reference(mws, min_col=21, min_row=5, max_row=max_r), titles_from_data=True)
+            ch4.add_data(Reference(mws, min_col=22, min_row=5, max_row=max_r), titles_from_data=True)
+            ch4.set_categories(Reference(mws, min_col=1, min_row=6, max_row=max_r))
+            style_bar(ch4, ['1E3A8A', '0284C7', 'F59E0B'], legend_pos='b', horizontal=True)
+            ch4.width = 17.5
+            ch4.height = 9.0
+            vws.add_chart(ch4, 'J31')
     if '颜色销量汇总' in wb.sheetnames:
         cws = wb['颜色销量汇总']
         max_r = cws.max_row - 1
-        c_cnt = max(1, max_r - 4)
-        if max_r >= 5:
+        c_cnt = max(1, max_r - 5)
+        if max_r >= 6:
             ch5 = BarChart()
-            ch5.type = 'col'
-            ch5.style = 10
             ch5.title = '各颜色 ${result.dataDays || 30}天总销量分布'
             ch5.y_axis.title = '总销量'
-            ch5.add_data(Reference(cws, min_col=5, min_row=4, max_row=max_r), titles_from_data=True)
-            ch5.set_categories(Reference(cws, min_col=1, min_row=5, max_row=max_r))
-            style_bar(ch5, ['0F766E'])
+            ch5.add_data(Reference(cws, min_col=5, min_row=5, max_row=max_r), titles_from_data=True)
+            ch5.set_categories(Reference(cws, min_col=1, min_row=6, max_row=max_r))
+            style_bar(ch5, ['0D9488'], horizontal=False)
             if c_cnt <= 20:
                 ch5.dataLabels = DataLabelList()
                 ch5.dataLabels.showVal = True
-            ch5.width = 15
-            ch5.height = 7.5
-            vws.add_chart(ch5, 'A58')
+            ch5.width = 17.5
+            ch5.height = 9.0
+            vws.add_chart(ch5, 'A52')
 
             ch6 = DoughnutChart()
+            ch6.style = 2
+            ch6.holeSize = 55
             ch6.title = '各颜色销量占比分布'
-            ch6.add_data(Reference(cws, min_col=5, min_row=4, max_row=max_r), titles_from_data=True)
-            ch6.set_categories(Reference(cws, min_col=1, min_row=5, max_row=max_r))
+            ch6.add_data(Reference(cws, min_col=5, min_row=5, max_row=max_r), titles_from_data=True)
+            ch6.set_categories(Reference(cws, min_col=1, min_row=6, max_row=max_r))
             ch6.legend.position = 'r'
             ch6.dataLabels = DataLabelList()
             ch6.dataLabels.showPercent = True
             ch6.dataLabels.showCatName = True
             ch6.dataLabels.showVal = False
             ch6.dataLabels.showLeaderLines = True
-            ch6.width = 15
-            ch6.height = 7.5
-            vws.add_chart(ch6, 'J58')
+            ch6.width = 17.5
+            ch6.height = 9.0
+            vws.add_chart(ch6, 'J52')
 wb.save(p)
 `.trim();
   const pyCandidates = [
