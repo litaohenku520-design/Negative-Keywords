@@ -18,6 +18,7 @@ import shutil
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 import urllib.error
 import urllib.request
 from datetime import datetime
@@ -781,10 +782,15 @@ def _read_ui_html() -> str:
     return "<html><body><h3>否词工具 UI 尚未构建（缺少 ui/dist/app.html）</h3></body></html>"
 
 
+_STDOUT_LOCK = threading.Lock()
+_RPC_EXECUTOR = ThreadPoolExecutor(max_workers=16, thread_name_prefix="mcp-rpc")
+
+
 def _send_json_rpc(obj: dict) -> None:
     line = json.dumps(obj, ensure_ascii=False) + "\n"
-    _MCP_STDOUT.write(line)
-    _MCP_STDOUT.flush()
+    with _STDOUT_LOCK:
+        _MCP_STDOUT.write(line)
+        _MCP_STDOUT.flush()
 
 
 def _handle_request(req: dict) -> dict | None:
@@ -877,6 +883,17 @@ def _handle_request(req: dict) -> dict | None:
     return None
 
 
+def _dispatch_request(req: dict) -> None:
+    try:
+        resp = _handle_request(req)
+        if resp is not None:
+            _send_json_rpc(resp)
+    except Exception as e:
+        req_id = req.get("id")
+        if req_id is not None:
+            _send_json_rpc({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32603, "message": str(e)}})
+
+
 def main() -> None:
     while True:
         line = sys.stdin.readline()
@@ -890,9 +907,11 @@ def main() -> None:
         except json.JSONDecodeError as e:
             _send_json_rpc({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(e)}})
             continue
-        resp = _handle_request(req)
-        if resp is not None:
-            _send_json_rpc(resp)
+        method = req.get("method")
+        if method in ("initialize", "notifications/initialized"):
+            _dispatch_request(req)
+        else:
+            _RPC_EXECUTOR.submit(_dispatch_request, req)
 
 
 if __name__ == "__main__":
