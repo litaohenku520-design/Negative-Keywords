@@ -1475,9 +1475,21 @@ def serve_mode():
                 # 统一用通用 model_groups (无论 USA / EU / DE)
                 groups = getattr(app, 'model_groups', [])
                 aliases = getattr(app, 'alias_rules', [])
-                # 同一个分类批次内配置不变，预编译一次即可；避免每条搜索词
-                # 重复扫描 2.5 万条拓词、排序机型组和编译正则。
-                matcher = prepare_matcher(groups, aliases)
+                # 同一个分类批次内配置不变，预编译一次并缓存在 app 上；避免每次请求
+                # 重复扫描 2.5 万条拓词、排序机型组和编译 4.4 万条正则（原耗时 ~10.7s/次）。
+                _matcher_sig = (
+                    id(groups),
+                    id(aliases),
+                    len(groups or ()),
+                    len(aliases or ()),
+                    sum(len(g.get('keywords') or ()) for g in (groups or ())),
+                )
+                if getattr(app, '_cached_matcher_sig', None) == _matcher_sig and getattr(app, '_cached_matcher', None) is not None:
+                    matcher = app._cached_matcher
+                else:
+                    matcher = prepare_matcher(groups, aliases)
+                    app._cached_matcher = matcher
+                    app._cached_matcher_sig = _matcher_sig
                 # 兼容老配置: 如果 usa_model_groups != model_groups, 警告
                 if hasattr(app, 'usa_model_groups') and app.usa_model_groups != groups:
                     import sys
@@ -1489,6 +1501,8 @@ def serve_mode():
                     reverse=True,
                 )
 
+                _campaign_cache = {}
+
                 def _resolve_campaign_group(name_val):
                     """按活动名/机型号查找映射组（最长优先 + 边界保护 + 自动回退 model_groups）：
                     精确匹配 → 忽略大小写 → 最长边界匹配(含前缀如 SUAN-/UP-Auto-) →
@@ -1498,20 +1512,27 @@ def serve_mode():
                     s = str(name_val).strip()
                     if not s:
                         return None
+                    if s in _campaign_cache:
+                        return _campaign_cache[s]
+
+                    def _cache_ret(val):
+                        _campaign_cache[s] = val
+                        return val
+
                     direct = app.campaign_group_map.get(s, None)
                     if direct:
-                        return direct
+                        return _cache_ret(direct)
                     s_low = s.lower()
                     for _k in _sorted_map_keys:
                         if _k.lower() == s_low:
-                            return app.campaign_group_map[_k]
+                            return _cache_ret(app.campaign_group_map[_k])
                     # 最长键优先的边界匹配（支持 SUAN-IP16e-DX-Auto、UP-Auto-IP17ProMax、REVVL/V+-PU-CK-自动 等）
                     for _k in _sorted_map_keys:
                         _k_low = str(_k).strip().lower()
                         if not _k_low or len(_k_low) < 3:
                             continue
                         if re.search(r'(?:^|[-_/\s.])' + re.escape(_k_low) + r'(?=$|[-_/\s.])', s_low):
-                            return app.campaign_group_map[_k]
+                            return _cache_ret(app.campaign_group_map[_k])
                     # 归一化候选集合：去掉 /、-、空格，并生成剥离末尾 5G/4G 后的变体
                     _strip_sep = lambda x: re.sub(r'[/\s\-]', '', x)
                     forms = {_strip_sep(s_low)}
@@ -1535,26 +1556,28 @@ def serve_mode():
                             if len(_kn) > len(suf) and _kn.endswith(suf):
                                 _k_forms.add(_kn[: -len(suf)])
                         if _k_forms & forms:
-                            return app.campaign_group_map[_k]
+                            return _cache_ret(app.campaign_group_map[_k])
 
                     # 按分隔符拆分，最长分段优先匹配映射表
                     _parts = [p for p in re.split(r'[_\-/\s.]+', s) if p and len(p) >= 3]
                     for _part in sorted(_parts, key=len, reverse=True):
                         _direct = app.campaign_group_map.get(_part, None)
                         if _direct:
-                            return _direct
+                            return _cache_ret(_direct)
                         _part_low = _part.lower()
                         for _k in _sorted_map_keys:
                             if _k.lower() == _part_low:
-                                return app.campaign_group_map[_k]
+                                return _cache_ret(app.campaign_group_map[_k])
                         _part_norm = re.sub(r'[/\s\-]', '', _part_low)
                         for _k in _sorted_map_keys:
                             _k_norm = re.sub(r'[/\s\-]', '', _k.lower())
                             if _k_norm == _part_norm:
-                                return app.campaign_group_map[_k]
+                                return _cache_ret(app.campaign_group_map[_k])
 
                     # 自动回退到 groups（仅匹配含数字的明确机型词，避免误匹配通用词）
                     _s_compact = re.sub(r'[/\s\-_.]', '', s_low)
+                    if not any(ch.isdigit() for ch in _s_compact):
+                        return _cache_ret(None)
                     _best_group = None
                     _best_len = 0
                     for _grp in (groups or []):
@@ -1574,7 +1597,7 @@ def serve_mode():
                                 if len(_c_compact) > _best_len:
                                     _best_len = len(_c_compact)
                                     _best_group = _gname
-                    return _best_group
+                    return _cache_ret(_best_group)
 
                 results = []
                 with _lock:
