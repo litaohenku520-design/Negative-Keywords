@@ -5947,10 +5947,12 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
       </Modal>
 
       <style>{`
-        .row-deny { background: #fff1f0 !important; }
-        .row-keep { background: #f6ffed !important; }
-        .row-review { background: #fffbe6 !important; }
-        .ant-table-row:hover > td { background: inherit !important; }
+        .row-deny > td { background: var(--neg-row-deny, rgba(255, 77, 109, 0.13)) !important; }
+        .row-keep > td { background: var(--neg-row-keep, rgba(16, 245, 160, 0.08)) !important; }
+        .row-review > td { background: var(--neg-row-review, rgba(255, 176, 32, 0.12)) !important; }
+        .row-deny:hover > td { background: var(--neg-row-deny-hover, rgba(255, 77, 109, 0.23)) !important; }
+        .row-keep:hover > td { background: var(--neg-row-keep-hover, rgba(16, 245, 160, 0.16)) !important; }
+        .row-review:hover > td { background: var(--neg-row-review-hover, rgba(255, 176, 32, 0.22)) !important; }
       `}</style>
     </div>
   );};

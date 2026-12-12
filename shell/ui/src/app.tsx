@@ -774,10 +774,17 @@ function RootApp() {
       --da-shadow-md: 0 12px 34px -10px rgba(0, 212, 255, 0.16), 0 0 0 1px rgba(56, 189, 248, 0.14);
       --neg-bg: var(--da-bg);
       --neg-surface: var(--da-surface);
+      --neg-sub-surface: rgba(12, 24, 48, 0.84);
       --neg-border: var(--da-border);
       --neg-shadow: var(--da-shadow-sm);
       --neg-text: var(--da-text);
       --neg-text-muted: var(--da-text-muted);
+      --neg-row-deny: rgba(255, 77, 109, 0.13);
+      --neg-row-deny-hover: rgba(255, 77, 109, 0.23);
+      --neg-row-keep: rgba(16, 245, 160, 0.08);
+      --neg-row-keep-hover: rgba(16, 245, 160, 0.16);
+      --neg-row-review: rgba(255, 176, 32, 0.12);
+      --neg-row-review-hover: rgba(255, 176, 32, 0.22);
     }
     @keyframes daPulseGlow {
       0%, 100% { opacity: 0.9; box-shadow: 0 0 0 0 rgba(16, 245, 160, 0.45); }
