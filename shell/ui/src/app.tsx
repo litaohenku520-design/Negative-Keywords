@@ -667,52 +667,271 @@ function RootApp() {
   }, [activeKey, activeModObj?.label, activeAiContext?.context, activeStoreId, aiInput, aiLoading, aiMessages, currentStoreObj?.marketplace, currentStoreObj?.name]);
 
   if (!ready || !mcpAppRef.current) {
-    return <div style={{ padding: 24, color: '#888' }}>正在启动 Discover amzn 工作台...</div>;
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 14,
+          background: isDark ? '#0b1120' : '#f4f6fa',
+          fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif',
+        }}
+      >
+        <div
+          style={{
+            width: 56,
+            height: 56,
+            borderRadius: 16,
+            background: 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            boxShadow: '0 14px 30px -8px rgba(37, 99, 235, 0.45)',
+          }}
+        >
+          <svg viewBox="0 0 64 64" width={36} height={36} style={{ display: 'block' }}>
+            <rect x="15" y="11" width="34" height="6.5" rx="3" fill="#ffffff" />
+            <rect x="28.5" y="15.5" width="7" height="17.5" rx="3" fill="#ffffff" />
+            <rect x="13" y="47" width="7" height="6" rx="2" fill="#fde047" opacity="0.88" />
+            <rect x="23" y="44" width="7" height="9" rx="2" fill="#fde047" opacity="0.92" />
+            <rect x="33" y="40" width="7" height="13" rx="2" fill="#fde047" opacity="0.96" />
+            <rect x="43" y="35" width="7" height="18" rx="2" fill="#fde047" />
+            <path d="M13 43.5 L26 40 L36 36 L49.5 29.5" fill="none" stroke="#fef08a" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M44.5 28.5 L50.5 29 L49 35" fill="none" stroke="#fef08a" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </div>
+        <div style={{ textAlign: 'center' }}>
+          <div style={{ fontSize: 16, fontWeight: 700, color: isDark ? '#f8fafc' : '#0f172a', letterSpacing: '-0.015em' }}>
+            Discover amzn
+          </div>
+          <div style={{ fontSize: 12, color: isDark ? '#94a3b8' : '#64748b', marginTop: 4 }}>
+            正在初始化全能运营工作台...
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const groups = ['工作台主页', '广告工具', '经营与选品'];
+  const getBadgeStyle = (badge?: string): React.CSSProperties => {
+    if (badge === '主') {
+      return {
+        background: isDark ? 'rgba(99, 102, 241, 0.22)' : '#eef2ff',
+        color: isDark ? '#a5b4fc' : '#4338ca',
+        border: isDark ? '1px solid rgba(129, 140, 248, 0.3)' : '1px solid #c7d2fe',
+      };
+    }
+    if (badge === 'ERP') {
+      return {
+        background: isDark ? 'rgba(16, 185, 129, 0.2)' : '#ecfdf5',
+        color: isDark ? '#6ee7b7' : '#047857',
+        border: isDark ? '1px solid rgba(52, 211, 153, 0.3)' : '1px solid #a7f3d0',
+      };
+    }
+    return {
+      background: isDark ? 'rgba(14, 165, 233, 0.2)' : '#f0f9ff',
+      color: isDark ? '#7dd3fc' : '#0369a1',
+      border: isDark ? '1px solid rgba(56, 189, 248, 0.3)' : '1px solid #bae6fd',
+    };
+  };
+
+  const globalStyles = `
+    :root {
+      --da-bg: ${isDark ? '#0b1120' : '#f4f6fa'};
+      --da-surface: ${isDark ? '#111827' : '#ffffff'};
+      --da-surface-soft: ${isDark ? '#1e293b' : '#f8fafc'};
+      --da-border: ${isDark ? 'rgba(148, 163, 184, 0.16)' : '#e2e8f0'};
+      --da-border-strong: ${isDark ? 'rgba(148, 163, 184, 0.28)' : '#cbd5e1'};
+      --da-text: ${isDark ? '#f1f5f9' : '#0f172a'};
+      --da-text-muted: ${isDark ? '#94a3b8' : '#64748b'};
+      --da-shadow-sm: ${isDark ? '0 1px 2px rgba(0,0,0,0.35)' : '0 1px 3px rgba(15,23,42,0.04), 0 1px 2px rgba(15,23,42,0.03)'};
+      --da-shadow-md: ${isDark ? '0 8px 24px -6px rgba(0,0,0,0.5)' : '0 10px 25px -8px rgba(15,23,42,0.08), 0 2px 6px rgba(15,23,42,0.04)'};
+      --neg-bg: var(--da-bg);
+      --neg-surface: var(--da-surface);
+      --neg-border: var(--da-border);
+      --neg-shadow: var(--da-shadow-sm);
+    }
+    html, body {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+      background: var(--da-bg);
+      color: var(--da-text);
+      -webkit-font-smoothing: antialiased;
+    }
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: ${isDark ? 'rgba(148,163,184,0.28) transparent' : 'rgba(148,163,184,0.45) transparent'};
+    }
+    *::-webkit-scrollbar { width: 6px; height: 6px; }
+    *::-webkit-scrollbar-track { background: transparent; }
+    *::-webkit-scrollbar-thumb {
+      background: ${isDark ? 'rgba(148,163,184,0.28)' : 'rgba(148,163,184,0.45)'};
+      border-radius: 999px;
+    }
+    *::-webkit-scrollbar-thumb:hover {
+      background: ${isDark ? 'rgba(148,163,184,0.48)' : 'rgba(100,116,139,0.65)'};
+    }
+    .da-nav-btn {
+      position: relative;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      cursor: pointer;
+      background: transparent;
+      color: ${isDark ? '#cbd5e1' : '#334155'};
+      font-weight: 500;
+      font-size: 13px;
+      transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+      text-align: left;
+    }
+    .da-nav-btn:hover {
+      background: ${isDark ? 'rgba(51, 65, 85, 0.55)' : '#f1f5f9'};
+      color: ${isDark ? '#f8fafc' : '#0f172a'};
+    }
+    .da-nav-btn.active {
+      background: ${isDark ? 'linear-gradient(90deg, rgba(37,99,235,0.24), rgba(79,70,229,0.12))' : 'linear-gradient(90deg, #eff6ff, #f5f3ff)'};
+      color: ${isDark ? '#93c5fd' : '#1d4ed8'};
+      border-color: ${isDark ? 'rgba(59, 130, 246, 0.28)' : '#dbeafe'};
+      font-weight: 600;
+      box-shadow: ${isDark ? 'none' : '0 1px 2px rgba(37, 99, 235, 0.06)'};
+    }
+    .da-nav-btn.active::before {
+      content: '';
+      position: absolute;
+      left: -1px;
+      top: 7px;
+      bottom: 7px;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: linear-gradient(180deg, #2563eb 0%, #6366f1 100%);
+    }
+    .ant-table-wrapper .ant-table {
+      font-variant-numeric: tabular-nums;
+      border-radius: 10px;
+    }
+    .ant-table-wrapper .ant-table-thead > tr > th {
+      font-weight: 600 !important;
+      font-size: 12px !important;
+      letter-spacing: 0.01em;
+    }
+    .ant-card {
+      border-radius: 12px !important;
+      box-shadow: var(--da-shadow-sm);
+    }
+    .da-status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .da-topbar {
+      position: sticky;
+      top: 0;
+      z-index: 15;
+      height: 46px;
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: ${isDark ? 'rgba(17, 24, 39, 0.82)' : 'rgba(255, 255, 255, 0.84)'};
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--da-border);
+    }
+    .da-store-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: ${isDark ? 'rgba(30, 41, 59, 0.9)' : '#f8fafc'};
+      border: 1px solid var(--da-border);
+      color: ${isDark ? '#e2e8f0' : '#334155'};
+    }
+    .da-sync-chip {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 9px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 500;
+      background: ${isDark ? 'rgba(30, 41, 59, 0.7)' : '#f8fafc'};
+      border: 1px solid var(--da-border);
+      color: ${isDark ? '#cbd5e1' : '#475569'};
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  `;
 
   return (
     <ErrorBoundary>
+      <style>{globalStyles}</style>
       <ConfigProvider
         theme={{
           algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
           token: {
-            colorPrimary: '#1677ff',
-            colorBgLayout: isDark ? undefined : '#f4f8ff',
-            colorBorderSecondary: isDark ? undefined : '#dbeafe',
+            colorPrimary: '#2563eb',
+            colorBgLayout: isDark ? '#0b1120' : '#f4f6fa',
+            colorBgContainer: isDark ? '#111827' : '#ffffff',
+            colorBorder: isDark ? 'rgba(148, 163, 184, 0.22)' : '#e2e8f0',
+            colorBorderSecondary: isDark ? 'rgba(148, 163, 184, 0.14)' : '#f1f5f9',
+            colorTextHeading: isDark ? '#f8fafc' : '#0f172a',
             borderRadius: 8,
+            borderRadiusLG: 12,
             fontSize: 13,
+            controlHeightSM: 28,
+            fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif',
           },
           components: {
             Table: {
-              cellPaddingBlockSM: 7,
-              cellPaddingInlineSM: 10,
-              headerBg: isDark ? undefined : '#eff6ff',
-              headerColor: isDark ? undefined : '#1e3a8a',
+              cellPaddingBlockSM: 8,
+              cellPaddingInlineSM: 11,
+              headerBg: isDark ? '#1e293b' : '#f8fafc',
+              headerColor: isDark ? '#e2e8f0' : '#334155',
+              rowHoverBg: isDark ? 'rgba(37, 99, 235, 0.1)' : '#f8fafc',
+              borderColor: isDark ? 'rgba(148, 163, 184, 0.14)' : '#f1f5f9',
             },
             Card: {
               paddingLG: 16,
+              borderRadiusLG: 12,
+            },
+            Button: {
+              fontWeight: 500,
+              borderRadius: 8,
+            },
+            Modal: {
+              borderRadiusLG: 14,
             },
           },
         }}
       >
-        <div style={{ display: 'flex', minHeight: '100vh', width: '100%', background: isDark ? 'var(--neg-bg)' : '#f4f8ff' }}>
+        <div style={{ display: 'flex', minHeight: '100vh', width: '100%', background: 'var(--da-bg)' }}>
           {/* 左侧集成侧边栏 */}
           <aside
             style={{
-              width: collapsed ? 62 : 216,
+              width: collapsed ? 64 : 228,
               flexShrink: 0,
-              background: isDark ? 'var(--neg-surface)' : '#ffffff',
-              borderRight: isDark ? '1px solid var(--neg-border)' : '1px solid #dbeafe',
+              background: 'var(--da-surface)',
+              borderRight: '1px solid var(--da-border)',
               display: 'flex',
               flexDirection: 'column',
-              transition: 'width 0.18s ease',
+              transition: 'width 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
               position: 'sticky',
               top: 0,
               height: '100vh',
               overflowY: 'auto',
               zIndex: 20,
+              boxShadow: isDark ? 'none' : '1px 0 12px rgba(15, 23, 42, 0.03)',
             }}
           >
             {/* 品牌头 */}
@@ -720,18 +939,19 @@ function RootApp() {
               align="center"
               justify={collapsed ? 'center' : 'space-between'}
               style={{
-                padding: collapsed ? '12px 6px' : '12px 14px',
-                borderBottom: '1px solid var(--neg-border)',
+                height: 56,
+                padding: collapsed ? '0 8px' : '0 14px',
+                borderBottom: '1px solid var(--da-border)',
+                flexShrink: 0,
               }}
             >
               {!collapsed && (
-                <Flex align="center" gap={8}>
-                  <svg viewBox="0 0 64 64" width={28} height={28} style={{ flexShrink: 0, display: 'block' }}>
+                <Flex align="center" gap={10}>
+                  <svg viewBox="0 0 64 64" width={30} height={30} style={{ flexShrink: 0, display: 'block', filter: 'drop-shadow(0 4px 8px rgba(37,99,235,0.28))' }}>
                     <defs>
                       <linearGradient id="brandBgGrad" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-                        <stop offset="0%" stopColor="#1677ff" />
-                        <stop offset="60%" stopColor="#2563eb" />
-                        <stop offset="100%" stopColor="#3b82f6" />
+                        <stop offset="0%" stopColor="#2563eb" />
+                        <stop offset="100%" stopColor="#4f46e5" />
                       </linearGradient>
                     </defs>
                     <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#brandBgGrad)" />
@@ -745,42 +965,57 @@ function RootApp() {
                     <path d="M44.5 28.5 L50.5 29 L49 35" fill="none" stroke="#fef08a" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                   <div>
-                    <Text strong style={{ fontSize: 14, display: 'block', lineHeight: 1.2 }}>Discover amzn</Text>
-                    <Text type="secondary" style={{ fontSize: 10 }}>全能运营工作台</Text>
+                    <Text strong style={{ fontSize: 14, display: 'block', lineHeight: 1.2, letterSpacing: '-0.02em', color: 'var(--da-text)' }}>
+                      Discover amzn
+                    </Text>
+                    <Text style={{ fontSize: 10.5, color: 'var(--da-text-muted)', display: 'block', marginTop: 1 }}>
+                      全能运营工作台 · Pro
+                    </Text>
                   </div>
                 </Flex>
               )}
-              <Button
-                type="text"
-                size="small"
-                icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-                onClick={() => setCollapsed((c) => !c)}
-              />
+              <Tooltip title={collapsed ? '展开侧边栏' : '收起侧边栏'} placement="right">
+                <Button
+                  type="text"
+                  size="small"
+                  icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+                  onClick={() => setCollapsed((c) => !c)}
+                  style={{ color: 'var(--da-text-muted)' }}
+                />
+              </Tooltip>
             </Flex>
 
             {/* 全局店铺切换区 */}
-            <div style={{ padding: collapsed ? '8px 6px' : '10px 10px 8px', borderBottom: '1px solid var(--neg-border)' }}>
+            <div
+              style={{
+                padding: collapsed ? '10px 8px' : '12px 12px 10px',
+                borderBottom: '1px solid var(--da-border)',
+                background: isDark ? 'rgba(15, 23, 42, 0.35)' : '#fcfdff',
+              }}
+            >
               {collapsed ? (
-                <Tooltip title={`当前店铺: ${currentStoreObj?.name || activeStoreId}`} placement="right">
+                <Tooltip title={`当前店铺: ${currentStoreObj?.name || activeStoreId} [${currentStoreObj?.marketplace || 'US'}]`} placement="right">
                   <Button
                     size="small"
                     type="text"
-                    icon={<ShopOutlined />}
+                    icon={<ShopOutlined style={{ color: '#2563eb' }} />}
                     style={{ width: '100%' }}
                     onClick={() => setCollapsed(false)}
                   />
                 </Tooltip>
               ) : (
-                <Flex vertical gap={6}>
+                <Flex vertical gap={7}>
                   <Flex align="center" justify="space-between">
-                    <Space size={4}>
+                    <Space size={5}>
                       <ShopOutlined style={{ color: '#2563eb', fontSize: 12 }} />
-                      <Text type="secondary" style={{ fontSize: 11, fontWeight: 600 }}>当前店铺 (数据隔离)</Text>
+                      <Text style={{ fontSize: 11, fontWeight: 600, color: 'var(--da-text-muted)', letterSpacing: '0.02em' }}>
+                        当前店铺 · 数据隔离
+                      </Text>
                     </Space>
                     <Button
                       size="small"
                       type="link"
-                      style={{ padding: 0, height: 'auto', fontSize: 11 }}
+                      style={{ padding: 0, height: 'auto', fontSize: 11, fontWeight: 600 }}
                       icon={<PlusOutlined />}
                       onClick={() => {
                         setNewStoreCopyFrom(activeStoreId || 'default');
@@ -806,53 +1041,72 @@ function RootApp() {
             </div>
 
             {/* 菜单列表 */}
-            <div style={{ flex: 1, padding: collapsed ? '8px 6px' : '10px 10px' }}>
+            <div style={{ flex: 1, padding: collapsed ? '10px 8px' : '12px 10px', overflowY: 'auto' }}>
               {groups.map((grp) => {
                 const items = MODULES.filter((m) => m.group === grp);
                 return (
-                  <div key={grp} style={{ marginBottom: 14 }}>
+                  <div key={grp} style={{ marginBottom: 16 }}>
                     {!collapsed && (
                       <Text
-                        type="secondary"
-                        style={{ fontSize: 11, fontWeight: 600, padding: '0 8px', marginBottom: 6, display: 'block' }}
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: 700,
+                          letterSpacing: '0.06em',
+                          color: 'var(--da-text-muted)',
+                          padding: '0 10px',
+                          marginBottom: 6,
+                          display: 'block',
+                          textTransform: 'uppercase',
+                        }}
                       >
                         {grp}
                       </Text>
                     )}
-                    <Flex vertical gap={3}>
+                    <Flex vertical gap={2}>
                       {items.map((item) => {
                         const isActive = activeKey === item.key;
                         const btn = (
                           <button
                             key={item.key}
                             type="button"
+                            className={`da-nav-btn${isActive ? ' active' : ''}`}
                             onClick={() => selectModule(item.key)}
                             style={{
-                              width: '100%',
-                              display: 'flex',
-                              alignItems: 'center',
                               justifyContent: collapsed ? 'center' : 'space-between',
                               gap: 8,
                               padding: collapsed ? '9px 0' : '8px 10px',
-                              border: 'none',
-                              borderRadius: 8,
-                              cursor: 'pointer',
-                              background: isActive ? 'rgba(37, 99, 235, 0.12)' : 'transparent',
-                              color: isActive ? '#2563eb' : 'inherit',
-                              fontWeight: isActive ? 600 : 500,
-                              fontSize: 13,
-                              transition: 'all 0.15s ease',
-                              textAlign: 'left',
                             }}
                           >
-                            <Flex align="center" gap={9}>
-                              <span style={{ fontSize: 15, display: 'inline-flex' }}>{item.icon}</span>
-                              {!collapsed && <span>{item.label}</span>}
+                            <Flex align="center" gap={9} style={{ minWidth: 0 }}>
+                              <span
+                                style={{
+                                  fontSize: 15,
+                                  display: 'inline-flex',
+                                  opacity: isActive ? 1 : 0.78,
+                                }}
+                              >
+                                {item.icon}
+                              </span>
+                              {!collapsed && (
+                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {item.label}
+                                </span>
+                              )}
                             </Flex>
                             {!collapsed && item.badge && (
-                              <Tag color="blue" style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 5px' }}>
+                              <span
+                                style={{
+                                  ...getBadgeStyle(item.badge),
+                                  fontSize: 10,
+                                  fontWeight: 600,
+                                  lineHeight: '16px',
+                                  padding: '0 6px',
+                                  borderRadius: 999,
+                                  flexShrink: 0,
+                                }}
+                              >
                                 {item.badge}
-                              </Tag>
+                              </span>
                             )}
                           </button>
                         );
@@ -870,38 +1124,80 @@ function RootApp() {
               })}
             </div>
 
-            {/* 底部助手、云同步状态与备份按钮 */}
-            <Flex vertical gap={6} style={{ padding: collapsed ? '8px 6px' : '10px 10px', borderTop: '1px solid var(--neg-border)' }}>
-              <Tooltip title={cloudSyncTooltip} placement="right">
-                <Tag color={cloudSyncColor} style={{ margin: 0, textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {collapsed ? '云' : cloudSyncLabel}
-                </Tag>
-              </Tooltip>
-              <Tooltip title={driveBackupTooltip} placement="right">
-                <Tag color={driveBackupColor} style={{ margin: 0, textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {collapsed ? '盘' : driveBackupLabel}
-                </Tag>
-              </Tooltip>
+            {/* 底部助手、云同步状态与操作按钮 */}
+            <Flex
+              vertical
+              gap={7}
+              style={{
+                padding: collapsed ? '10px 8px' : '12px 12px',
+                borderTop: '1px solid var(--da-border)',
+                background: isDark ? 'rgba(15, 23, 42, 0.45)' : '#fafbfd',
+                flexShrink: 0,
+              }}
+            >
+              {!collapsed && (
+                <Flex vertical gap={5}>
+                  <Tooltip title={cloudSyncTooltip} placement="right">
+                    <div className="da-sync-chip">
+                      <span
+                        className="da-status-dot"
+                        style={{
+                          background: cloudSyncColor === 'green' ? '#10b981' : cloudSyncColor === 'orange' ? '#f59e0b' : '#94a3b8',
+                          boxShadow: cloudSyncColor === 'green' ? '0 0 0 3px rgba(16,185,129,0.18)' : 'none',
+                        }}
+                      />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{cloudSyncLabel}</span>
+                    </div>
+                  </Tooltip>
+                  <Tooltip title={driveBackupTooltip} placement="right">
+                    <div className="da-sync-chip">
+                      <span
+                        className="da-status-dot"
+                        style={{
+                          background: driveBackupColor === 'green' ? '#10b981' : driveBackupColor === 'orange' ? '#f59e0b' : '#94a3b8',
+                          boxShadow: driveBackupColor === 'green' ? '0 0 0 3px rgba(16,185,129,0.18)' : 'none',
+                        }}
+                      />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{driveBackupLabel}</span>
+                    </div>
+                  </Tooltip>
+                </Flex>
+              )}
               {collapsed ? (
                 <>
+                  <Tooltip title={`云同步: ${cloudSyncLabel}`} placement="right">
+                    <div style={{ display: 'flex', justifyContent: 'center', padding: '2px 0' }}>
+                      <span
+                        className="da-status-dot"
+                        style={{ background: cloudSyncColor === 'green' ? '#10b981' : cloudSyncColor === 'orange' ? '#f59e0b' : '#94a3b8' }}
+                      />
+                    </div>
+                  </Tooltip>
                   <Tooltip title="Gemini AI 助手（分析/检查）" placement="right">
                     <Button
                       size="small"
                       type="primary"
                       icon={<RobotOutlined />}
-                      style={{ width: '100%' }}
+                      style={{ width: '100%', background: 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)', border: 'none' }}
                       onClick={() => setAiDrawerOpen(true)}
                     />
                   </Tooltip>
-                  <Tooltip title="立即同步业务数据并生成 ZIP 快照；实时同步由后台持续运行" placement="right">
+                  <Tooltip title="立即同步业务数据并生成 ZIP 快照" placement="right">
                     <Button
                       size="small"
-                      type="primary"
-                      ghost
                       loading={fullBackingUp}
                       icon={<CloudUploadOutlined />}
                       style={{ width: '100%' }}
                       onClick={() => { void handleFullBackup(); }}
+                    />
+                  </Tooltip>
+                  <Tooltip title="重启工作台后端与子插件" placement="right">
+                    <Button
+                      size="small"
+                      loading={restartingServices}
+                      icon={<ReloadOutlined />}
+                      style={{ width: '100%' }}
+                      onClick={() => { void handleRestartServices(); }}
                     />
                   </Tooltip>
                 </>
@@ -913,36 +1209,100 @@ function RootApp() {
                     block
                     icon={<RobotOutlined />}
                     onClick={() => setAiDrawerOpen(true)}
+                    style={{
+                      background: 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
+                      border: 'none',
+                      boxShadow: '0 4px 10px -2px rgba(37, 99, 235, 0.35)',
+                    }}
                   >
                     Gemini AI 助手
                   </Button>
-                  <Button
-                    size="small"
-                    type="primary"
-                    ghost
-                    block
-                    loading={fullBackingUp}
-                    icon={<CloudUploadOutlined />}
-                    onClick={() => { void handleFullBackup(); }}
-                  >
-                    立即同步与备份
-                  </Button>
-                  <Button
-                    size="small"
-                    block
-                    loading={restartingServices}
-                    icon={<ReloadOutlined />}
-                    onClick={() => { void handleRestartServices(); }}
-                  >
-                    重启工作台服务
-                  </Button>
+                  <Flex gap={6}>
+                    <Button
+                      size="small"
+                      loading={fullBackingUp}
+                      icon={<CloudUploadOutlined />}
+                      onClick={() => { void handleFullBackup(); }}
+                      style={{ flex: 1, fontSize: 12 }}
+                    >
+                      同步备份
+                    </Button>
+                    <Button
+                      size="small"
+                      loading={restartingServices}
+                      icon={<ReloadOutlined />}
+                      onClick={() => { void handleRestartServices(); }}
+                      style={{ flex: 1, fontSize: 12 }}
+                    >
+                      重启服务
+                    </Button>
+                  </Flex>
                 </>
               )}
             </Flex>
           </aside>
 
           {/* 右侧主内容区 */}
-          <main style={{ flex: 1, minWidth: 0, padding: '10px 14px', overflowX: 'hidden' }}>
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflowX: 'hidden' }}>
+            {/* 顶部毛玻璃上下文导航栏 */}
+            <header className="da-topbar">
+              <Flex align="center" gap={8} style={{ minWidth: 0 }}>
+                <Text style={{ fontSize: 12, color: 'var(--da-text-muted)', whiteSpace: 'nowrap' }}>
+                  {activeModObj?.group || '工作台'}
+                </Text>
+                <span style={{ color: 'var(--da-border-strong)', fontSize: 12 }}>/</span>
+                <Flex align="center" gap={6} style={{ minWidth: 0 }}>
+                  <span style={{ color: '#2563eb', fontSize: 14, display: 'inline-flex' }}>
+                    {activeModObj?.icon}
+                  </span>
+                  <Text strong style={{ fontSize: 13.5, color: 'var(--da-text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {activeModObj?.label || 'Discover amzn'}
+                  </Text>
+                  {activeModObj?.badge && (
+                    <span
+                      style={{
+                        ...getBadgeStyle(activeModObj.badge),
+                        fontSize: 10,
+                        fontWeight: 600,
+                        lineHeight: '16px',
+                        padding: '0 6px',
+                        borderRadius: 999,
+                      }}
+                    >
+                      {activeModObj.badge}
+                    </span>
+                  )}
+                </Flex>
+              </Flex>
+              <Flex align="center" gap={8} style={{ flexShrink: 0 }}>
+                <span className="da-store-pill">
+                  <span className="da-status-dot" style={{ background: '#2563eb' }} />
+                  <span>{currentStoreObj?.name || activeStoreId}</span>
+                  <span style={{ color: 'var(--da-text-muted)', fontWeight: 500 }}>
+                    {currentStoreObj?.marketplace || 'US'}
+                  </span>
+                </span>
+                <Tooltip title="打开 Gemini AI 助手">
+                  <Button
+                    size="small"
+                    type="text"
+                    icon={<RobotOutlined style={{ color: '#2563eb' }} />}
+                    onClick={() => setAiDrawerOpen(true)}
+                  />
+                </Tooltip>
+                <Tooltip title="重启工作台后端与子插件">
+                  <Button
+                    size="small"
+                    type="text"
+                    loading={restartingServices}
+                    icon={<ReloadOutlined />}
+                    onClick={() => { void handleRestartServices(); }}
+                  />
+                </Tooltip>
+              </Flex>
+            </header>
+
+            <main style={{ flex: 1, minWidth: 0, padding: '14px 18px', overflowX: 'hidden' }}>
             {MODULES.filter((m) => mountedKeys.includes(m.key)).map((mod) => {
               const visible = activeKey === mod.key;
               if (mod.key === 'neg') {
@@ -1032,7 +1392,8 @@ function RootApp() {
                 </div>
               );
             })}
-          </main>
+            </main>
+          </div>
         </div>
 
         {/* 全局新增店铺弹窗 */}
