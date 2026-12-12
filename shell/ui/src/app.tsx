@@ -675,40 +675,56 @@ function RootApp() {
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          gap: 14,
-          background: isDark ? '#0b1120' : '#f4f6fa',
+          gap: 18,
+          background:
+            'radial-gradient(circle at 50% 42%, rgba(0, 212, 255, 0.14), transparent 38%), radial-gradient(circle at 20% 80%, rgba(99, 102, 241, 0.16), transparent 42%), #050914',
           fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif',
         }}
       >
-        <div
-          style={{
-            width: 56,
-            height: 56,
-            borderRadius: 16,
-            background: 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            boxShadow: '0 14px 30px -8px rgba(37, 99, 235, 0.45)',
-          }}
-        >
-          <svg viewBox="0 0 64 64" width={36} height={36} style={{ display: 'block' }}>
-            <rect x="15" y="11" width="34" height="6.5" rx="3" fill="#ffffff" />
-            <rect x="28.5" y="15.5" width="7" height="17.5" rx="3" fill="#ffffff" />
-            <rect x="13" y="47" width="7" height="6" rx="2" fill="#fde047" opacity="0.88" />
-            <rect x="23" y="44" width="7" height="9" rx="2" fill="#fde047" opacity="0.92" />
-            <rect x="33" y="40" width="7" height="13" rx="2" fill="#fde047" opacity="0.96" />
-            <rect x="43" y="35" width="7" height="18" rx="2" fill="#fde047" />
-            <path d="M13 43.5 L26 40 L36 36 L49.5 29.5" fill="none" stroke="#fef08a" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M44.5 28.5 L50.5 29 L49 35" fill="none" stroke="#fef08a" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+        <div style={{ position: 'relative', width: 76, height: 76, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <style>{`@keyframes daSpin { to { transform: rotate(360deg); } }`}</style>
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              borderRadius: '50%',
+              border: '2px solid rgba(0, 212, 255, 0.14)',
+              borderTopColor: '#00d4ff',
+              borderRightColor: '#6366f1',
+              animation: 'daSpin 1.6s linear infinite',
+              boxShadow: '0 0 22px rgba(0, 212, 255, 0.28)',
+            }}
+          />
+          <div
+            style={{
+              width: 54,
+              height: 54,
+              borderRadius: 15,
+              background: 'linear-gradient(135deg, #00c6ff 0%, #2563eb 52%, #6366f1 100%)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              boxShadow: '0 0 26px rgba(0, 212, 255, 0.45)',
+            }}
+          >
+            <svg viewBox="0 0 64 64" width={34} height={34} style={{ display: 'block' }}>
+              <rect x="15" y="11" width="34" height="6.5" rx="3" fill="#ffffff" />
+              <rect x="28.5" y="15.5" width="7" height="17.5" rx="3" fill="#ffffff" />
+              <rect x="13" y="47" width="7" height="6" rx="2" fill="#fde047" opacity="0.88" />
+              <rect x="23" y="44" width="7" height="9" rx="2" fill="#fde047" opacity="0.92" />
+              <rect x="33" y="40" width="7" height="13" rx="2" fill="#fde047" opacity="0.96" />
+              <rect x="43" y="35" width="7" height="18" rx="2" fill="#fde047" />
+              <path d="M13 43.5 L26 40 L36 36 L49.5 29.5" fill="none" stroke="#fef08a" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M44.5 28.5 L50.5 29 L49 35" fill="none" stroke="#fef08a" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </div>
         </div>
         <div style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: 16, fontWeight: 700, color: isDark ? '#f8fafc' : '#0f172a', letterSpacing: '-0.015em' }}>
-            Discover amzn
+          <div style={{ fontSize: 18, fontWeight: 800, color: '#e6f1ff', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+            Discover AMZN
           </div>
-          <div style={{ fontSize: 12, color: isDark ? '#94a3b8' : '#64748b', marginTop: 4 }}>
-            正在初始化全能运营工作台...
+          <div style={{ fontSize: 11.5, color: '#38bdf8', marginTop: 6, letterSpacing: '0.16em', textTransform: 'uppercase' }}>
+            Initializing Command Deck...
           </div>
         </div>
       </div>
@@ -719,60 +735,87 @@ function RootApp() {
   const getBadgeStyle = (badge?: string): React.CSSProperties => {
     if (badge === '主') {
       return {
-        background: isDark ? 'rgba(99, 102, 241, 0.22)' : '#eef2ff',
-        color: isDark ? '#a5b4fc' : '#4338ca',
-        border: isDark ? '1px solid rgba(129, 140, 248, 0.3)' : '1px solid #c7d2fe',
+        background: 'rgba(99, 102, 241, 0.2)',
+        color: '#a5b4fc',
+        border: '1px solid rgba(129, 140, 248, 0.45)',
+        boxShadow: '0 0 8px rgba(99, 102, 241, 0.2)',
       };
     }
     if (badge === 'ERP') {
       return {
-        background: isDark ? 'rgba(16, 185, 129, 0.2)' : '#ecfdf5',
-        color: isDark ? '#6ee7b7' : '#047857',
-        border: isDark ? '1px solid rgba(52, 211, 153, 0.3)' : '1px solid #a7f3d0',
+        background: 'rgba(16, 245, 160, 0.14)',
+        color: '#34f5b5',
+        border: '1px solid rgba(16, 245, 160, 0.4)',
+        boxShadow: '0 0 8px rgba(16, 245, 160, 0.18)',
       };
     }
     return {
-      background: isDark ? 'rgba(14, 165, 233, 0.2)' : '#f0f9ff',
-      color: isDark ? '#7dd3fc' : '#0369a1',
-      border: isDark ? '1px solid rgba(56, 189, 248, 0.3)' : '1px solid #bae6fd',
+      background: 'rgba(0, 212, 255, 0.14)',
+      color: '#5ce1ff',
+      border: '1px solid rgba(0, 212, 255, 0.4)',
+      boxShadow: '0 0 8px rgba(0, 212, 255, 0.18)',
     };
   };
 
   const globalStyles = `
     :root {
-      --da-bg: ${isDark ? '#0b1120' : '#f4f6fa'};
-      --da-surface: ${isDark ? '#111827' : '#ffffff'};
-      --da-surface-soft: ${isDark ? '#1e293b' : '#f8fafc'};
-      --da-border: ${isDark ? 'rgba(148, 163, 184, 0.16)' : '#e2e8f0'};
-      --da-border-strong: ${isDark ? 'rgba(148, 163, 184, 0.28)' : '#cbd5e1'};
-      --da-text: ${isDark ? '#f1f5f9' : '#0f172a'};
-      --da-text-muted: ${isDark ? '#94a3b8' : '#64748b'};
-      --da-shadow-sm: ${isDark ? '0 1px 2px rgba(0,0,0,0.35)' : '0 1px 3px rgba(15,23,42,0.04), 0 1px 2px rgba(15,23,42,0.03)'};
-      --da-shadow-md: ${isDark ? '0 8px 24px -6px rgba(0,0,0,0.5)' : '0 10px 25px -8px rgba(15,23,42,0.08), 0 2px 6px rgba(15,23,42,0.04)'};
+      --da-bg: #050914;
+      --da-surface: rgba(10, 18, 36, 0.84);
+      --da-surface-solid: #0a1224;
+      --da-surface-soft: rgba(15, 29, 56, 0.72);
+      --da-border: rgba(56, 189, 248, 0.18);
+      --da-border-strong: rgba(0, 212, 255, 0.42);
+      --da-cyan: #00d4ff;
+      --da-indigo: #6366f1;
+      --da-emerald: #10f5a0;
+      --da-text: #e6f1ff;
+      --da-text-muted: #8ba3c7;
+      --da-shadow-sm: 0 4px 18px -6px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(125, 211, 252, 0.08);
+      --da-shadow-md: 0 12px 34px -10px rgba(0, 212, 255, 0.16), 0 0 0 1px rgba(56, 189, 248, 0.14);
       --neg-bg: var(--da-bg);
       --neg-surface: var(--da-surface);
       --neg-border: var(--da-border);
       --neg-shadow: var(--da-shadow-sm);
+      --neg-text: var(--da-text);
+      --neg-text-muted: var(--da-text-muted);
+    }
+    @keyframes daPulseGlow {
+      0%, 100% { opacity: 0.9; box-shadow: 0 0 0 0 rgba(16, 245, 160, 0.45); }
+      50% { opacity: 1; box-shadow: 0 0 0 5px rgba(16, 245, 160, 0); }
+    }
+    @keyframes daScanLine {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(100%); }
     }
     html, body {
       font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
-      background: var(--da-bg);
-      color: var(--da-text);
+      background-color: #050914 !important;
+      background-image:
+        radial-gradient(circle at 12% 8%, rgba(0, 212, 255, 0.11), transparent 34%),
+        radial-gradient(circle at 88% 12%, rgba(99, 102, 241, 0.13), transparent 38%),
+        radial-gradient(circle at 50% 95%, rgba(16, 185, 129, 0.07), transparent 40%),
+        linear-gradient(rgba(56, 189, 248, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56, 189, 248, 0.04) 1px, transparent 1px) !important;
+      background-size: 100% 100%, 100% 100%, 100% 100%, 38px 38px, 38px 38px !important;
+      background-attachment: fixed !important;
+      color: var(--da-text) !important;
       -webkit-font-smoothing: antialiased;
     }
     * {
       scrollbar-width: thin;
-      scrollbar-color: ${isDark ? 'rgba(148,163,184,0.28) transparent' : 'rgba(148,163,184,0.45) transparent'};
+      scrollbar-color: rgba(0, 212, 255, 0.32) rgba(10, 18, 36, 0.4);
     }
     *::-webkit-scrollbar { width: 6px; height: 6px; }
-    *::-webkit-scrollbar-track { background: transparent; }
+    *::-webkit-scrollbar-track { background: rgba(10, 18, 36, 0.35); }
     *::-webkit-scrollbar-thumb {
-      background: ${isDark ? 'rgba(148,163,184,0.28)' : 'rgba(148,163,184,0.45)'};
+      background: linear-gradient(180deg, rgba(0, 212, 255, 0.45), rgba(99, 102, 241, 0.45));
       border-radius: 999px;
     }
     *::-webkit-scrollbar-thumb:hover {
-      background: ${isDark ? 'rgba(148,163,184,0.48)' : 'rgba(100,116,139,0.65)'};
+      background: linear-gradient(180deg, rgba(0, 212, 255, 0.8), rgba(99, 102, 241, 0.8));
     }
+
+    /* ===== 指挥栏导航 ===== */
     .da-nav-btn {
       position: relative;
       width: 100%;
@@ -782,45 +825,64 @@ function RootApp() {
       border-radius: 9px;
       cursor: pointer;
       background: transparent;
-      color: ${isDark ? '#cbd5e1' : '#334155'};
+      color: #9bb2d4;
       font-weight: 500;
-      font-size: 13px;
-      transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+      font-size: 12.8px;
+      transition: all 0.18s ease;
       text-align: left;
     }
     .da-nav-btn:hover {
-      background: ${isDark ? 'rgba(51, 65, 85, 0.55)' : '#f1f5f9'};
-      color: ${isDark ? '#f8fafc' : '#0f172a'};
+      background: rgba(0, 212, 255, 0.08);
+      border-color: rgba(56, 189, 248, 0.22);
+      color: #e6f1ff;
     }
     .da-nav-btn.active {
-      background: ${isDark ? 'linear-gradient(90deg, rgba(37,99,235,0.24), rgba(79,70,229,0.12))' : 'linear-gradient(90deg, #eff6ff, #f5f3ff)'};
-      color: ${isDark ? '#93c5fd' : '#1d4ed8'};
-      border-color: ${isDark ? 'rgba(59, 130, 246, 0.28)' : '#dbeafe'};
+      background: linear-gradient(90deg, rgba(0, 212, 255, 0.18) 0%, rgba(99, 102, 241, 0.14) 100%);
+      color: #6ce5ff;
+      border-color: rgba(0, 212, 255, 0.42);
       font-weight: 600;
-      box-shadow: ${isDark ? 'none' : '0 1px 2px rgba(37, 99, 235, 0.06)'};
+      box-shadow: 0 0 18px -6px rgba(0, 212, 255, 0.45), inset 0 1px 0 rgba(125, 211, 252, 0.18);
     }
     .da-nav-btn.active::before {
       content: '';
       position: absolute;
       left: -1px;
-      top: 7px;
-      bottom: 7px;
+      top: 6px;
+      bottom: 6px;
       width: 3px;
       border-radius: 0 3px 3px 0;
-      background: linear-gradient(180deg, #2563eb 0%, #6366f1 100%);
+      background: linear-gradient(180deg, #00d4ff 0%, #6366f1 100%);
+      box-shadow: 0 0 10px rgba(0, 212, 255, 0.8);
     }
-    .ant-table-wrapper .ant-table {
-      font-variant-numeric: tabular-nums;
-      border-radius: 10px;
+
+    /* ===== 顶部 HUD 状态栏 ===== */
+    .da-topbar {
+      position: sticky;
+      top: 0;
+      z-index: 15;
+      height: 48px;
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: rgba(7, 13, 28, 0.86);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom: 1px solid rgba(56, 189, 248, 0.22);
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.42);
+      overflow: hidden;
     }
-    .ant-table-wrapper .ant-table-thead > tr > th {
-      font-weight: 600 !important;
-      font-size: 12px !important;
-      letter-spacing: 0.01em;
-    }
-    .ant-card {
-      border-radius: 12px !important;
-      box-shadow: var(--da-shadow-sm);
+    .da-topbar::after {
+      content: '';
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(0, 212, 255, 0.75), rgba(99, 102, 241, 0.65), transparent);
+      animation: daScanLine 6.5s linear infinite;
+      pointer-events: none;
     }
     .da-status-dot {
       width: 7px;
@@ -829,32 +891,22 @@ function RootApp() {
       display: inline-block;
       flex-shrink: 0;
     }
-    .da-topbar {
-      position: sticky;
-      top: 0;
-      z-index: 15;
-      height: 46px;
-      padding: 0 18px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      background: ${isDark ? 'rgba(17, 24, 39, 0.82)' : 'rgba(255, 255, 255, 0.84)'};
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--da-border);
+    .da-status-dot.live {
+      background: #10f5a0;
+      animation: daPulseGlow 2.2s ease-in-out infinite;
     }
     .da-store-pill {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 3px 10px;
+      gap: 7px;
+      padding: 3px 11px;
       border-radius: 999px;
       font-size: 11.5px;
       font-weight: 600;
-      background: ${isDark ? 'rgba(30, 41, 59, 0.9)' : '#f8fafc'};
-      border: 1px solid var(--da-border);
-      color: ${isDark ? '#e2e8f0' : '#334155'};
+      background: rgba(12, 24, 48, 0.88);
+      border: 1px solid rgba(0, 212, 255, 0.34);
+      color: #e6f1ff;
+      box-shadow: 0 0 12px -4px rgba(0, 212, 255, 0.3);
     }
     .da-sync-chip {
       display: flex;
@@ -864,12 +916,197 @@ function RootApp() {
       border-radius: 8px;
       font-size: 11px;
       font-weight: 500;
-      background: ${isDark ? 'rgba(30, 41, 59, 0.7)' : '#f8fafc'};
-      border: 1px solid var(--da-border);
-      color: ${isDark ? '#cbd5e1' : '#475569'};
+      background: rgba(12, 24, 48, 0.72);
+      border: 1px solid rgba(56, 189, 248, 0.2);
+      color: #a9c0e0;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+    .da-hud-label {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #38bdf8;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .da-hud-label::before {
+      content: '';
+      width: 5px;
+      height: 5px;
+      background: #00d4ff;
+      transform: rotate(45deg);
+      box-shadow: 0 0 6px #00d4ff;
+      display: inline-block;
+    }
+
+    /* ===== 全站 Ant Design 组件科幻全息重构 ===== */
+    .ant-card {
+      position: relative;
+      background: linear-gradient(155deg, rgba(12, 22, 44, 0.86) 0%, rgba(9, 16, 34, 0.88) 100%) !important;
+      border: 1px solid rgba(56, 189, 248, 0.2) !important;
+      border-radius: 12px !important;
+      box-shadow: 0 8px 26px -12px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(125, 211, 252, 0.1) !important;
+      backdrop-filter: blur(12px);
+      transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
+    }
+    .ant-card:hover {
+      border-color: rgba(0, 212, 255, 0.36) !important;
+      box-shadow: 0 10px 30px -10px rgba(0, 212, 255, 0.18), inset 0 1px 0 rgba(125, 211, 252, 0.16) !important;
+    }
+    .ant-card .ant-card-head {
+      border-bottom: 1px solid rgba(56, 189, 248, 0.16) !important;
+      color: #e6f1ff !important;
+    }
+    .ant-statistic-content {
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+    .ant-table-wrapper .ant-table {
+      background: rgba(8, 15, 30, 0.8) !important;
+      border: 1px solid rgba(56, 189, 248, 0.18);
+      border-radius: 10px !important;
+      font-variant-numeric: tabular-nums;
+      overflow: hidden;
+    }
+    .ant-table-wrapper .ant-table-thead > tr > th {
+      background: linear-gradient(180deg, rgba(16, 33, 66, 0.96) 0%, rgba(11, 23, 48, 0.96) 100%) !important;
+      color: #7dd3fc !important;
+      border-bottom: 1px solid rgba(0, 212, 255, 0.3) !important;
+      font-weight: 600 !important;
+      font-size: 12px !important;
+      letter-spacing: 0.02em;
+    }
+    .ant-table-wrapper .ant-table-tbody > tr > td {
+      border-bottom: 1px solid rgba(56, 189, 248, 0.1) !important;
+      color: #dbeafe;
+    }
+    .ant-table-wrapper .ant-table-tbody > tr:hover > td {
+      background: rgba(0, 212, 255, 0.09) !important;
+    }
+    .ant-table-wrapper .ant-table-cell-fix-left,
+    .ant-table-wrapper .ant-table-cell-fix-right {
+      background: rgba(10, 19, 38, 0.96) !important;
+    }
+    .ant-tabs .ant-tabs-nav::before {
+      border-bottom: 1px solid rgba(56, 189, 248, 0.18) !important;
+    }
+    .ant-tabs .ant-tabs-tab {
+      color: #8ba3c7 !important;
+      font-weight: 500;
+      transition: color 0.18s ease;
+    }
+    .ant-tabs .ant-tabs-tab:hover {
+      color: #7dd3fc !important;
+    }
+    .ant-tabs .ant-tabs-tab-active .ant-tabs-tab-btn {
+      color: #00d4ff !important;
+      text-shadow: 0 0 12px rgba(0, 212, 255, 0.45);
+      font-weight: 600;
+    }
+    .ant-tabs .ant-tabs-ink-bar {
+      background: linear-gradient(90deg, #00d4ff, #6366f1) !important;
+      height: 2.5px !important;
+      box-shadow: 0 0 10px rgba(0, 212, 255, 0.75);
+    }
+    .ant-btn-primary:not(.ant-btn-background-ghost):not(:disabled) {
+      background: linear-gradient(135deg, #00b4ff 0%, #2563eb 52%, #6366f1 100%) !important;
+      border: 1px solid rgba(125, 211, 252, 0.35) !important;
+      color: #ffffff !important;
+      box-shadow: 0 0 16px -3px rgba(0, 212, 255, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+    }
+    .ant-btn-primary:not(.ant-btn-background-ghost):not(:disabled):hover {
+      filter: brightness(1.12);
+      box-shadow: 0 0 22px -2px rgba(0, 212, 255, 0.65) !important;
+    }
+    .ant-btn-default:not(:disabled) {
+      background: rgba(12, 24, 48, 0.78) !important;
+      border-color: rgba(56, 189, 248, 0.28) !important;
+      color: #d6e6ff !important;
+    }
+    .ant-btn-default:not(:disabled):hover {
+      background: rgba(0, 212, 255, 0.12) !important;
+      border-color: rgba(0, 212, 255, 0.62) !important;
+      color: #7dd3fc !important;
+    }
+    .ant-input,
+    .ant-input-affix-wrapper,
+    .ant-input-number,
+    .ant-select-selector,
+    .ant-picker {
+      background: rgba(8, 17, 36, 0.85) !important;
+      border-color: rgba(56, 189, 248, 0.24) !important;
+      color: #e6f1ff !important;
+    }
+    .ant-input:focus,
+    .ant-input-affix-wrapper-focused,
+    .ant-select-focused .ant-select-selector {
+      border-color: #00d4ff !important;
+      box-shadow: 0 0 0 2px rgba(0, 212, 255, 0.18) !important;
+    }
+    .ant-modal .ant-modal-content,
+    .ant-drawer .ant-drawer-content {
+      background: linear-gradient(160deg, rgba(10, 19, 38, 0.96) 0%, rgba(7, 13, 28, 0.98) 100%) !important;
+      border: 1px solid rgba(0, 212, 255, 0.32) !important;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75), 0 0 30px -10px rgba(0, 212, 255, 0.28) !important;
+      backdrop-filter: blur(18px);
+    }
+    .ant-modal .ant-modal-header,
+    .ant-drawer .ant-drawer-header {
+      background: transparent !important;
+      border-bottom: 1px solid rgba(56, 189, 248, 0.2) !important;
+    }
+    .ant-alert {
+      background: rgba(12, 28, 56, 0.7) !important;
+      border-color: rgba(0, 212, 255, 0.28) !important;
+      border-radius: 10px !important;
+    }
+    .ant-tag {
+      border-radius: 6px;
+      font-weight: 500;
+    }
+    .ant-select-dropdown,
+    .ant-dropdown .ant-dropdown-menu,
+    .ant-popover .ant-popover-inner {
+      background: rgba(10, 19, 38, 0.96) !important;
+      border: 1px solid rgba(56, 189, 248, 0.28) !important;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65) !important;
+    }
+    .ant-pagination .ant-pagination-item-active {
+      background: rgba(0, 212, 255, 0.16) !important;
+      border-color: #00d4ff !important;
+    }
+    .ant-pagination .ant-pagination-item-active a {
+      color: #00d4ff !important;
+    }
+    .ant-empty-description {
+      color: #6b87ae !important;
+    }
+    .ant-divider {
+      border-color: rgba(56, 189, 248, 0.16) !important;
+    }
+    .ant-segmented {
+      background: rgba(8, 17, 36, 0.85) !important;
+      border: 1px solid rgba(56, 189, 248, 0.2);
+    }
+    .ant-segmented .ant-segmented-item-selected {
+      background: linear-gradient(135deg, rgba(0, 212, 255, 0.25), rgba(99, 102, 241, 0.25)) !important;
+      color: #6ce5ff !important;
+    }
+    /* 消除旧组件内联纯白背景块 */
+    main div[style*="background: rgb(255, 255, 255)"],
+    main div[style*="background:#fff"],
+    main div[style*="background: #fff"],
+    main div[style*="background:#ffffff"],
+    main div[style*="background: #ffffff"],
+    main div[style*="background:#f8fafc"],
+    main div[style*="background: #f8fafc"] {
+      background: rgba(11, 22, 44, 0.82) !important;
+      border-color: rgba(56, 189, 248, 0.2) !important;
+      color: #e6f1ff !important;
     }
   `;
 
@@ -878,14 +1115,21 @@ function RootApp() {
       <style>{globalStyles}</style>
       <ConfigProvider
         theme={{
-          algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+          algorithm: antdTheme.darkAlgorithm,
           token: {
-            colorPrimary: '#2563eb',
-            colorBgLayout: isDark ? '#0b1120' : '#f4f6fa',
-            colorBgContainer: isDark ? '#111827' : '#ffffff',
-            colorBorder: isDark ? 'rgba(148, 163, 184, 0.22)' : '#e2e8f0',
-            colorBorderSecondary: isDark ? 'rgba(148, 163, 184, 0.14)' : '#f1f5f9',
-            colorTextHeading: isDark ? '#f8fafc' : '#0f172a',
+            colorPrimary: '#00d4ff',
+            colorInfo: '#38bdf8',
+            colorSuccess: '#10f5a0',
+            colorWarning: '#ffb020',
+            colorError: '#ff4d6d',
+            colorBgLayout: '#050914',
+            colorBgContainer: '#0a1224',
+            colorBgElevated: '#0f1d38',
+            colorBorder: 'rgba(56, 189, 248, 0.22)',
+            colorBorderSecondary: 'rgba(56, 189, 248, 0.14)',
+            colorText: '#e6f1ff',
+            colorTextSecondary: '#8ba3c7',
+            colorTextHeading: '#f0f7ff',
             borderRadius: 8,
             borderRadiusLG: 12,
             fontSize: 13,
@@ -896,17 +1140,17 @@ function RootApp() {
             Table: {
               cellPaddingBlockSM: 8,
               cellPaddingInlineSM: 11,
-              headerBg: isDark ? '#1e293b' : '#f8fafc',
-              headerColor: isDark ? '#e2e8f0' : '#334155',
-              rowHoverBg: isDark ? 'rgba(37, 99, 235, 0.1)' : '#f8fafc',
-              borderColor: isDark ? 'rgba(148, 163, 184, 0.14)' : '#f1f5f9',
+              headerBg: '#0f2042',
+              headerColor: '#7dd3fc',
+              rowHoverBg: 'rgba(0, 212, 255, 0.08)',
+              borderColor: 'rgba(56, 189, 248, 0.12)',
             },
             Card: {
               paddingLG: 16,
               borderRadiusLG: 12,
             },
             Button: {
-              fontWeight: 500,
+              fontWeight: 600,
               borderRadius: 8,
             },
             Modal: {
@@ -915,23 +1159,24 @@ function RootApp() {
           },
         }}
       >
-        <div style={{ display: 'flex', minHeight: '100vh', width: '100%', background: 'var(--da-bg)' }}>
-          {/* 左侧集成侧边栏 */}
+        <div style={{ display: 'flex', minHeight: '100vh', width: '100%', background: 'transparent' }}>
+          {/* 左侧集成指挥栏 */}
           <aside
             style={{
-              width: collapsed ? 64 : 228,
+              width: collapsed ? 64 : 232,
               flexShrink: 0,
-              background: 'var(--da-surface)',
-              borderRight: '1px solid var(--da-border)',
+              background: 'linear-gradient(180deg, rgba(7, 14, 30, 0.92) 0%, rgba(5, 10, 22, 0.94) 100%)',
+              borderRight: '1px solid rgba(56, 189, 248, 0.22)',
               display: 'flex',
               flexDirection: 'column',
-              transition: 'width 0.2s cubic-bezier(0.22, 1, 0.36, 1)',
+              transition: 'width 0.22s cubic-bezier(0.22, 1, 0.36, 1)',
               position: 'sticky',
               top: 0,
               height: '100vh',
               overflowY: 'auto',
               zIndex: 20,
-              boxShadow: isDark ? 'none' : '1px 0 12px rgba(15, 23, 42, 0.03)',
+              backdropFilter: 'blur(16px)',
+              boxShadow: '4px 0 28px rgba(0, 0, 0, 0.55)',
             }}
           >
             {/* 品牌头 */}
@@ -989,8 +1234,8 @@ function RootApp() {
             <div
               style={{
                 padding: collapsed ? '10px 8px' : '12px 12px 10px',
-                borderBottom: '1px solid var(--da-border)',
-                background: isDark ? 'rgba(15, 23, 42, 0.35)' : '#fcfdff',
+                borderBottom: '1px solid rgba(56, 189, 248, 0.16)',
+                background: 'rgba(10, 20, 42, 0.55)',
               }}
             >
               {collapsed ? (
@@ -1047,20 +1292,9 @@ function RootApp() {
                 return (
                   <div key={grp} style={{ marginBottom: 16 }}>
                     {!collapsed && (
-                      <Text
-                        style={{
-                          fontSize: 10.5,
-                          fontWeight: 700,
-                          letterSpacing: '0.06em',
-                          color: 'var(--da-text-muted)',
-                          padding: '0 10px',
-                          marginBottom: 6,
-                          display: 'block',
-                          textTransform: 'uppercase',
-                        }}
-                      >
-                        {grp}
-                      </Text>
+                      <div style={{ padding: '0 8px', marginBottom: 7 }}>
+                        <span className="da-hud-label">{grp}</span>
+                      </div>
                     )}
                     <Flex vertical gap={2}>
                       {items.map((item) => {
@@ -1130,8 +1364,8 @@ function RootApp() {
               gap={7}
               style={{
                 padding: collapsed ? '10px 8px' : '12px 12px',
-                borderTop: '1px solid var(--da-border)',
-                background: isDark ? 'rgba(15, 23, 42, 0.45)' : '#fafbfd',
+                borderTop: '1px solid rgba(56, 189, 248, 0.18)',
+                background: 'rgba(7, 14, 30, 0.72)',
                 flexShrink: 0,
               }}
             >
@@ -1252,7 +1486,7 @@ function RootApp() {
                 </Text>
                 <span style={{ color: 'var(--da-border-strong)', fontSize: 12 }}>/</span>
                 <Flex align="center" gap={6} style={{ minWidth: 0 }}>
-                  <span style={{ color: '#2563eb', fontSize: 14, display: 'inline-flex' }}>
+                  <span style={{ color: '#00d4ff', fontSize: 14, display: 'inline-flex', filter: 'drop-shadow(0 0 6px rgba(0,212,255,0.6))' }}>
                     {activeModObj?.icon}
                   </span>
                   <Text strong style={{ fontSize: 13.5, color: 'var(--da-text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -1275,10 +1509,14 @@ function RootApp() {
                 </Flex>
               </Flex>
               <Flex align="center" gap={8} style={{ flexShrink: 0 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 700, letterSpacing: '0.08em', color: '#10f5a0' }}>
+                  <span className="da-status-dot live" />
+                  ONLINE
+                </span>
                 <span className="da-store-pill">
-                  <span className="da-status-dot" style={{ background: '#2563eb' }} />
+                  <span className="da-status-dot" style={{ background: '#00d4ff', boxShadow: '0 0 8px #00d4ff' }} />
                   <span>{currentStoreObj?.name || activeStoreId}</span>
-                  <span style={{ color: 'var(--da-text-muted)', fontWeight: 500 }}>
+                  <span style={{ color: '#7dd3fc', fontWeight: 500 }}>
                     {currentStoreObj?.marketplace || 'US'}
                   </span>
                 </span>
