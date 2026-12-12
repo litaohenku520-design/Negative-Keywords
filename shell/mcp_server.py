@@ -485,6 +485,31 @@ TOOLS = [
         },
     },
     {
+        "name": "erp_fba_discrepancy",
+        "description": "FBA 丢件/损坏与逾期货件差异审计引擎：自动扫描 inventory 预留/丢失差异与超期未关闭货件并估算可索赔金额。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "store_id": {"type": "string", "default": "UPBestKS"},
+                "min_gap": {"type": "integer", "default": 1},
+                "est_unit_value": {"type": "number", "default": 14.99},
+                "limit": {"type": "integer", "default": 150},
+            },
+        },
+    },
+    {
+        "name": "erp_supply_pipeline",
+        "description": "参考 wimoor 的采购发货全链路引擎：汇总 FBA 可售/在途/采购在途与货件状态分布，并输出补货建议量。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "store_id": {"type": "string", "default": "UPBestKS"},
+                "target_cover_days": {"type": "integer", "default": 60},
+                "limit": {"type": "integer", "default": 150},
+            },
+        },
+    },
+    {
         "name": "erp_workspace_summary",
         "description": "汇总当前店铺在 Discover amzn 所有功能页面（库存销售、否词助手、运营计划、广告汇总、周复盘、采购补货、产品库、月报）的实时数据状态。",
         "inputSchema": {
@@ -744,12 +769,13 @@ def _handle_tool_call(name: str, args: dict) -> dict:
             }]
         }
 
-    if name in ("erp_sync_product_master", "erp_stock_ad_linkage", "erp_profit_summary", "erp_workspace_summary", "erp_action_audit"):
+    if name in ("erp_sync_product_master", "erp_stock_ad_linkage", "erp_profit_summary", "erp_workspace_summary", "erp_action_audit", "erp_fba_discrepancy", "erp_supply_pipeline"):
         import csv as _csv
         import re as _re
         import sqlite3 as _sqlite3
         import time as _time
         from shell.data_core.product_master import list_products, sync_product_master, upsert_product_costs
+        from shell.data_core.erp_extensions import get_fba_discrepancy_audit, get_supply_chain_pipeline
         from shell.data_core.erp_linkage import (
             get_stock_ad_linkage,
             get_profit_summary,
@@ -816,6 +842,21 @@ def _handle_tool_call(name: str, args: dict) -> dict:
                     overstock_days=int(args.get("overstock_days") or 90),
                     store_id=store_id,
                     plugin_root=plugin_root,
+                )
+            elif name == "erp_fba_discrepancy":
+                res = get_fba_discrepancy_audit(
+                    conn,
+                    store_id=store_id,
+                    min_gap=int(args.get("min_gap") or 1),
+                    est_unit_value=float(args.get("est_unit_value") or 14.99),
+                    limit=int(args.get("limit") or 150),
+                )
+            elif name == "erp_supply_pipeline":
+                res = get_supply_chain_pipeline(
+                    conn,
+                    store_id=store_id,
+                    target_cover_days=int(args.get("target_cover_days") or 60),
+                    limit=int(args.get("limit") or 150),
                 )
             else:
                 res = get_profit_summary(conn, days=int(args.get("days") or 30), store_id=store_id, plugin_root=plugin_root)

@@ -61,6 +61,8 @@ export default function ErpCockpitPanel({ mcpApp, storeId, storeName, isDark, on
   const [productsData, setProductsData] = useState<any>(null);
   const [workspaceData, setWorkspaceData] = useState<any>(null);
   const [audits, setAudits] = useState<any[]>([]);
+  const [fbaAudit, setFbaAudit] = useState<any>(null);
+  const [pipeline, setPipeline] = useState<any>(null);
   const [edits, setEdits] = useState<Record<string, Record<string, number | null>>>({});
 
   const effectiveStore = storeId === 'default' ? 'UPBestKS' : storeId;
@@ -69,23 +71,29 @@ export default function ErpCockpitPanel({ mcpApp, storeId, storeName, isDark, on
     if (!mcpApp) return;
     setLoading(true);
     try {
-      const [linkRes, profitRes, prodRes, wsRes, auditRes] = await Promise.all([
+      const [linkRes, profitRes, prodRes, wsRes, auditRes, fbaRes, pipeRes] = await Promise.all([
         callServerToolQueued(mcpApp, { name: 'erp_stock_ad_linkage', arguments: { store_id: effectiveStore, danger_days: 15, overstock_days: 90 } }),
         callServerToolQueued(mcpApp, { name: 'erp_profit_summary', arguments: { store_id: effectiveStore, days: 30 } }),
         callServerToolQueued(mcpApp, { name: 'erp_sync_product_master', arguments: { store_id: effectiveStore, action: 'list', limit: 300 } }),
         callServerToolQueued(mcpApp, { name: 'erp_workspace_summary', arguments: { store_id: effectiveStore } }),
         callServerToolQueued(mcpApp, { name: 'erp_action_audit', arguments: { store_id: effectiveStore, action: 'list' } }),
+        callServerToolQueued(mcpApp, { name: 'erp_fba_discrepancy', arguments: { store_id: effectiveStore, min_gap: 1, limit: 150 } }),
+        callServerToolQueued(mcpApp, { name: 'erp_supply_pipeline', arguments: { store_id: effectiveStore, target_cover_days: 60, limit: 150 } }),
       ]);
       const lJson = parseToolJson(linkRes);
       const pJson = parseToolJson(profitRes);
       const mJson = parseToolJson(prodRes);
       const wJson = parseToolJson(wsRes);
       const aJson = parseToolJson(auditRes);
+      const fJson = parseToolJson(fbaRes);
+      const spJson = parseToolJson(pipeRes);
       if (lJson) setLinkage(lJson);
       if (pJson) setProfit(pJson);
       if (mJson) setProductsData(mJson);
       if (wJson) setWorkspaceData(wJson);
       if (aJson?.rows) setAudits(aJson.rows);
+      if (fJson) setFbaAudit(fJson);
+      if (spJson) setPipeline(spJson);
     } catch (err: any) {
       message.error(`加载 ERP 驾驶舱失败: ${err?.message || err}`);
     } finally {
@@ -660,6 +668,139 @@ export default function ErpCockpitPanel({ mcpApp, storeId, storeName, isDark, on
                       },
                     ]}
                   />
+                </Space>
+              ),
+            },
+            {
+              key: 'fba-claim',
+              label: (
+                <Space size={6}>
+                  <WarningOutlined style={{ color: '#ffb020' }} />
+                  <span>FBA 丢件/差异索赔 ({(fbaAudit?.gapSkuCount ?? 0) + (fbaAudit?.overdueCount ?? 0)})</span>
+                </Space>
+              ),
+              children: !fbaAudit?.available ? (
+                <Empty description="当前店铺暂无 FBA 库存或货件快照。" />
+              ) : (
+                <Space direction="vertical" style={{ width: '100%' }} size={14}>
+                  <Row gutter={[12, 12]}>
+                    <Col xs={12} xl={4}>
+                      <CyberRadarRing
+                        label="差异 SKU 占比"
+                        valueText={`${fbaAudit.totalSkusChecked ? Math.round((fbaAudit.gapSkuCount / fbaAudit.totalSkusChecked) * 100) : 0}%`}
+                        subText={`${fbaAudit.gapSkuCount}/${fbaAudit.totalSkusChecked}`}
+                        percent={fbaAudit.totalSkusChecked ? (fbaAudit.gapSkuCount / fbaAudit.totalSkusChecked) * 100 : 0}
+                        color="#ffb020"
+                        accentColor="#ff4d6d"
+                      />
+                    </Col>
+                    <Col xs={24} xl={20}>
+                      <CyberBarChart
+                        title="FBA DISCREPANCY TELEMETRY · 差异货值与逾期货件估算（参考 Amazon_MCP_ERP）"
+                        items={[
+                          { label: `库存预留/丢失差异 (${fbaAudit.totalGapUnits} 件)`, value: Number(fbaAudit.totalGapClaimUsd || 0), display: `$${Number(fbaAudit.totalGapClaimUsd || 0).toLocaleString()}`, color: '#ffb020' },
+                          { label: `逾期未关闭货件 (${fbaAudit.overdueCount} 批 / ${fbaAudit.totalOverdueUnits} 件)`, value: Number(fbaAudit.totalOverdueClaimUsd || 0), display: `$${Number(fbaAudit.totalOverdueClaimUsd || 0).toLocaleString()}`, color: '#ff4d6d' },
+                          { label: '合计关注货值 (USD · 保守估值)', value: Number(fbaAudit.totalEstClaimUsd || 0), display: `$${Number(fbaAudit.totalEstClaimUsd || 0).toLocaleString()}`, color: '#00f0ff' },
+                        ]}
+                      />
+                    </Col>
+                  </Row>
+                  <Card size="small" title={`库存预留 / 丢失差异明细 (${fbaAudit.gapSkuCount} 个 SKU · 差异 ${fbaAudit.totalGapUnits} 件)`}>
+                    <Table
+                      size="small"
+                      rowKey={(r: any) => `${r.sku}-${r.asin}`}
+                      dataSource={fbaAudit.inventoryGaps || []}
+                      pagination={{ pageSize: 10 }}
+                      scroll={{ x: 960 }}
+                      columns={[
+                        { title: 'ASIN', dataIndex: 'asin', width: 120 },
+                        { title: 'SKU', dataIndex: 'sku', width: 180 },
+                        { title: 'FBA可售', dataIndex: 'fbaAvailable', width: 85, align: 'right' },
+                        { title: 'FBA在途', dataIndex: 'fbaInTransit', width: 85, align: 'right' },
+                        { title: 'FBA总量', dataIndex: 'fbaTotal', width: 85, align: 'right' },
+                        { title: '差异件数', dataIndex: 'gapUnits', width: 90, align: 'right', render: (v: number) => <Tag color="gold">{v} 件</Tag> },
+                        { title: '估算货值', dataIndex: 'estClaimUsd', width: 100, align: 'right', render: (v: number) => `$${Number(v || 0).toFixed(2)}` },
+                        { title: '索赔建议', dataIndex: 'suggestion', width: 260 },
+                      ]}
+                    />
+                  </Card>
+                  <Card size="small" title={`逾期未关闭 FBA 货件 (${fbaAudit.overdueCount} 批 · ${fbaAudit.totalOverdueUnits} 件)`}>
+                    <Table
+                      size="small"
+                      rowKey={(r: any) => `${r.shipmentId}-${r.sku}-${r.asin}`}
+                      dataSource={fbaAudit.overdueShipments || []}
+                      pagination={{ pageSize: 10 }}
+                      scroll={{ x: 980 }}
+                      columns={[
+                        { title: '货件编号', dataIndex: 'shipmentId', width: 140 },
+                        { title: '状态', dataIndex: 'status', width: 105, render: (v: string) => <Tag color="red">{v}</Tag> },
+                        { title: 'SKU', dataIndex: 'sku', width: 170 },
+                        { title: '预计到达', dataIndex: 'eta', width: 200 },
+                        { title: '超期天数', dataIndex: 'overdueDays', width: 90, align: 'right', render: (v: number) => <Tag color="volcano">+{v} 天</Tag> },
+                        { title: '件数', dataIndex: 'units', width: 80, align: 'right' },
+                        { title: '估算货值', dataIndex: 'estClaimUsd', width: 100, align: 'right', render: (v: number) => `$${Number(v || 0).toFixed(2)}` },
+                      ]}
+                    />
+                  </Card>
+                </Space>
+              ),
+            },
+            {
+              key: 'supply-pipeline',
+              label: (
+                <Space size={6}>
+                  <SyncOutlined style={{ color: '#00f0ff' }} />
+                  <span>采购发货全链路 ({pipeline?.replenishCount ?? 0})</span>
+                </Space>
+              ),
+              children: !pipeline?.available ? (
+                <Empty description="当前店铺暂无库存数据。" />
+              ) : (
+                <Space direction="vertical" style={{ width: '100%' }} size={14}>
+                  <Row gutter={[12, 12]}>
+                    <Col xs={12} xl={4}>
+                      <CyberRadarRing
+                        label="紧急补货占比"
+                        valueText={`${pipeline.totalSkus ? Math.round(((pipeline.bucketCounts?.urgent || 0) / pipeline.totalSkus) * 100) : 0}%`}
+                        subText={`${pipeline.bucketCounts?.urgent || 0} SKU`}
+                        percent={pipeline.totalSkus ? ((pipeline.bucketCounts?.urgent || 0) / pipeline.totalSkus) * 100 : 0}
+                        color="#ff4d6d"
+                        accentColor="#ffb020"
+                      />
+                    </Col>
+                    <Col xs={24} xl={20}>
+                      <CyberBarChart
+                        title="SUPPLY CHAIN PIPELINE · 全链路库存漏斗（参考 wimoor · 目标备货 60 天）"
+                        items={[
+                          { label: 'FBA 可售库存', value: Number(pipeline.totalAvailableUnits || 0), display: `${Number(pipeline.totalAvailableUnits || 0).toLocaleString()} 件`, color: '#10f5a0' },
+                          { label: 'FBA 在途库存', value: Number(pipeline.totalFbaTransitUnits || 0), display: `${Number(pipeline.totalFbaTransitUnits || 0).toLocaleString()} 件`, color: '#00f0ff' },
+                          { label: '采购在途库存', value: Number(pipeline.totalProcurementUnits || 0), display: `${Number(pipeline.totalProcurementUnits || 0).toLocaleString()} 件`, color: '#818cf8' },
+                          { label: `建议补货下单 (${pipeline.replenishCount} SKU)`, value: Number(pipeline.totalSuggestedQty || 0), display: `${Number(pipeline.totalSuggestedQty || 0).toLocaleString()} 件`, color: '#ffb020' },
+                        ]}
+                      />
+                    </Col>
+                  </Row>
+                  <Card size="small" title={`建议补货清单 (${pipeline.replenishCount} SKU · 建议下单合计 ${Number(pipeline.totalSuggestedQty || 0).toLocaleString()} 件)`}>
+                    <Table
+                      size="small"
+                      rowKey={(r: any) => `${r.sku}-${r.asin}`}
+                      dataSource={pipeline.replenishRows || []}
+                      pagination={{ pageSize: 12 }}
+                      scroll={{ x: 1020 }}
+                      columns={[
+                        { title: '阶段', dataIndex: 'stage', width: 95, render: (v: string) => <Tag color={v === '紧急补货' ? 'red' : 'blue'}>{v}</Tag> },
+                        { title: 'SKU', dataIndex: 'sku', width: 185 },
+                        { title: 'ASIN', dataIndex: 'asin', width: 115 },
+                        { title: '日均销量', dataIndex: 'avgDailySales', width: 90, align: 'right' },
+                        { title: 'FBA可售', dataIndex: 'fbaAvailable', width: 85, align: 'right' },
+                        { title: 'FBA在途', dataIndex: 'fbaInTransit', width: 85, align: 'right' },
+                        { title: '采购在途', dataIndex: 'procurementInTransit', width: 85, align: 'right' },
+                        { title: '可售天数', dataIndex: 'coverDaysAvail', width: 90, align: 'right', render: (v: number | null) => (v == null ? '-' : <Tag color={v <= 15 ? 'red' : v <= 45 ? 'gold' : 'green'}>{v} 天</Tag>) },
+                        { title: '全链路天数', dataIndex: 'coverDaysTotal', width: 95, align: 'right', render: (v: number | null) => (v == null ? '-' : `${v} 天`) },
+                        { title: '建议下单', dataIndex: 'suggestOrderQty', width: 95, align: 'right', render: (v: number) => <Text strong style={{ color: '#00f0ff' }}>{v}</Text> },
+                      ]}
+                    />
+                  </Card>
                 </Space>
               ),
             },
