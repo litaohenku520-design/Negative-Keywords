@@ -31,6 +31,7 @@ import {
 } from '@ant-design/icons';
 import { callServerToolQueued } from '../mcpCallQueue';
 import { CyberBarChart, CyberRadarRing } from './CyberHudCharts';
+import { MultiPlatformChannelsTab, PurchaseOrdersTab, WmsWarehouseTab } from './ErpSuiteTabs';
 
 const { Title, Text } = Typography;
 
@@ -803,6 +804,36 @@ export default function ErpCockpitPanel({ mcpApp, storeId, storeName, isDark, on
                   </Card>
                 </Space>
               ),
+            },
+            {
+              key: 'multi-channel',
+              label: (
+                <Space size={6}>
+                  <DatabaseOutlined style={{ color: '#00f0ff' }} />
+                  <span>多平台渠道</span>
+                </Space>
+              ),
+              children: <MultiPlatformChannelsTab mcpApp={mcpApp} storeId={effectiveStore} />,
+            },
+            {
+              key: 'wms-suite',
+              label: (
+                <Space size={6}>
+                  <SaveOutlined style={{ color: '#10f5a0' }} />
+                  <span>WMS 仓储/出入库</span>
+                </Space>
+              ),
+              children: <WmsWarehouseTab mcpApp={mcpApp} storeId={effectiveStore} />,
+            },
+            {
+              key: 'p2p-po',
+              label: (
+                <Space size={6}>
+                  <DollarOutlined style={{ color: '#a78bfa' }} />
+                  <span>采购单 P2P</span>
+                </Space>
+              ),
+              children: <PurchaseOrdersTab mcpApp={mcpApp} storeId={effectiveStore} />,
             },
             {
               key: 'audit',

@@ -320,3 +320,222 @@ def get_supply_chain_pipeline(
         "totalSuggestedQty": int(sum(r["suggestOrderQty"] for r in replenish_rows)),
         "replenishRows": replenish_rows[:limit],
     }
+
+
+def ensure_erp_suite_tables(conn: sqlite3.Connection) -> None:
+    """Create tables for multi-platform channels (Lemon-Ecom), WMS (Greater/ModernWMS), and P2P POs (Odoo)."""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS erp_channels (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            platform TEXT NOT NULL,
+            shop_name TEXT NOT NULL,
+            marketplace TEXT NOT NULL DEFAULT 'US',
+            status TEXT NOT NULL DEFAULT 'active',
+            monthly_target_usd REAL NOT NULL DEFAULT 0,
+            notes TEXT DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS wms_warehouses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            wh_type TEXT NOT NULL DEFAULT 'FBA',
+            country TEXT NOT NULL DEFAULT 'US',
+            capacity INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'active',
+            updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS wms_suppliers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            contact TEXT DEFAULT '',
+            lead_time_days INTEGER NOT NULL DEFAULT 15,
+            moq INTEGER NOT NULL DEFAULT 100,
+            currency TEXT NOT NULL DEFAULT 'CNY',
+            updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS wms_stock_moves (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            move_type TEXT NOT NULL,
+            sku TEXT NOT NULL,
+            warehouse_code TEXT NOT NULL,
+            qty INTEGER NOT NULL,
+            ref_no TEXT DEFAULT '',
+            operator TEXT DEFAULT 'admin',
+            note TEXT DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS erp_purchase_orders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            po_no TEXT NOT NULL UNIQUE,
+            supplier_name TEXT NOT NULL,
+            sku TEXT NOT NULL,
+            qty INTEGER NOT NULL,
+            unit_cost REAL NOT NULL DEFAULT 0,
+            total_amount REAL NOT NULL DEFAULT 0,
+            currency TEXT NOT NULL DEFAULT 'CNY',
+            status TEXT NOT NULL DEFAULT 'draft',
+            eta_date TEXT DEFAULT '',
+            note TEXT DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        """
+    )
+    conn.commit()
+
+
+def _rows_as_dicts(cursor: sqlite3.Cursor) -> list[dict[str, Any]]:
+    cols = [d[0] for d in cursor.description]
+    return [dict(zip(cols, row)) for row in cursor.fetchall()]
+
+
+def manage_erp_suite(
+    conn: sqlite3.Connection,
+    section: str = "overview",
+    action: str = "list",
+    payload: dict[str, Any] | None = None,
+    store_id: str = "UPBestKS",
+) -> dict[str, Any]:
+    """Unified CRUD handler for Lemon-Ecom channels, Greater/ModernWMS, ERP-Go TMS, and Odoo P2P POs."""
+    ensure_erp_suite_tables(conn)
+    data = payload or {}
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    if section == "overview":
+        return {
+            "ok": True,
+            "store_id": store_id,
+            "counts": {
+                "channels": conn.execute("SELECT COUNT(*) FROM erp_channels").fetchone()[0],
+                "warehouses": conn.execute("SELECT COUNT(*) FROM wms_warehouses").fetchone()[0],
+                "suppliers": conn.execute("SELECT COUNT(*) FROM wms_suppliers").fetchone()[0],
+                "stock_moves": conn.execute("SELECT COUNT(*) FROM wms_stock_moves").fetchone()[0],
+                "purchase_orders": conn.execute("SELECT COUNT(*) FROM erp_purchase_orders").fetchone()[0],
+            },
+        }
+
+    if section == "channels":
+        if action == "create":
+            conn.execute(
+                """INSERT INTO erp_channels (platform, shop_name, marketplace, status, monthly_target_usd, notes, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    str(data.get("platform") or "Amazon").strip(),
+                    str(data.get("shop_name") or "").strip(),
+                    str(data.get("marketplace") or "US").strip().upper(),
+                    str(data.get("status") or "active").strip(),
+                    _num(data.get("monthly_target_usd")),
+                    str(data.get("notes") or "").strip(),
+                    now,
+                ),
+            )
+            conn.commit()
+        elif action == "delete" and data.get("id"):
+            conn.execute("DELETE FROM erp_channels WHERE id=?", (int(data["id"]),))
+            conn.commit()
+        rows = _rows_as_dicts(conn.execute("SELECT * FROM erp_channels ORDER BY id DESC"))
+        return {"ok": True, "section": section, "rows": rows}
+
+    if section == "warehouses":
+        if action == "create":
+            conn.execute(
+                """INSERT OR REPLACE INTO wms_warehouses (code, name, wh_type, country, capacity, status, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    str(data.get("code") or "").strip().upper(),
+                    str(data.get("name") or "").strip(),
+                    str(data.get("wh_type") or "FBA").strip(),
+                    str(data.get("country") or "US").strip().upper(),
+                    int(_num(data.get("capacity"))),
+                    str(data.get("status") or "active").strip(),
+                    now,
+                ),
+            )
+            conn.commit()
+        elif action == "delete" and data.get("id"):
+            conn.execute("DELETE FROM wms_warehouses WHERE id=?", (int(data["id"]),))
+            conn.commit()
+        rows = _rows_as_dicts(conn.execute("SELECT * FROM wms_warehouses ORDER BY id DESC"))
+        return {"ok": True, "section": section, "rows": rows}
+
+    if section == "suppliers":
+        if action == "create":
+            conn.execute(
+                """INSERT OR REPLACE INTO wms_suppliers (code, name, contact, lead_time_days, moq, currency, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    str(data.get("code") or "").strip().upper(),
+                    str(data.get("name") or "").strip(),
+                    str(data.get("contact") or "").strip(),
+                    max(1, int(_num(data.get("lead_time_days") or 15))),
+                    max(1, int(_num(data.get("moq") or 100))),
+                    str(data.get("currency") or "CNY").strip().upper(),
+                    now,
+                ),
+            )
+            conn.commit()
+        elif action == "delete" and data.get("id"):
+            conn.execute("DELETE FROM wms_suppliers WHERE id=?", (int(data["id"]),))
+            conn.commit()
+        rows = _rows_as_dicts(conn.execute("SELECT * FROM wms_suppliers ORDER BY id DESC"))
+        return {"ok": True, "section": section, "rows": rows}
+
+    if section == "stock_moves":
+        if action == "create":
+            conn.execute(
+                """INSERT INTO wms_stock_moves (move_type, sku, warehouse_code, qty, ref_no, operator, note, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    str(data.get("move_type") or "INBOUND").strip().upper(),
+                    str(data.get("sku") or "").strip(),
+                    str(data.get("warehouse_code") or "FBA-US").strip().upper(),
+                    int(_num(data.get("qty"))),
+                    str(data.get("ref_no") or "").strip(),
+                    str(data.get("operator") or "admin").strip(),
+                    str(data.get("note") or "").strip(),
+                    now,
+                ),
+            )
+            conn.commit()
+        rows = _rows_as_dicts(conn.execute("SELECT * FROM wms_stock_moves ORDER BY id DESC LIMIT 200"))
+        return {"ok": True, "section": section, "rows": rows}
+
+    if section == "purchase_orders":
+        if action == "create":
+            qty = max(1, int(_num(data.get("qty") or 1)))
+            unit_cost = max(0.0, _num(data.get("unit_cost") or 0))
+            po_no = str(data.get("po_no") or f"PO-{datetime.now().strftime('%Y%m%d%H%M%S')}").strip()
+            conn.execute(
+                """INSERT OR REPLACE INTO erp_purchase_orders
+                   (po_no, supplier_name, sku, qty, unit_cost, total_amount, currency, status, eta_date, note, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    po_no,
+                    str(data.get("supplier_name") or "").strip(),
+                    str(data.get("sku") or "").strip(),
+                    qty,
+                    unit_cost,
+                    round(qty * unit_cost, 2),
+                    str(data.get("currency") or "CNY").strip().upper(),
+                    str(data.get("status") or "draft").strip().lower(),
+                    str(data.get("eta_date") or "").strip(),
+                    str(data.get("note") or "").strip(),
+                    now,
+                ),
+            )
+            conn.commit()
+        elif action == "update_status" and data.get("id") and data.get("status"):
+            conn.execute(
+                "UPDATE erp_purchase_orders SET status=?, updated_at=? WHERE id=?",
+                (str(data["status"]).strip().lower(), now, int(data["id"])),
+            )
+            conn.commit()
+        elif action == "delete" and data.get("id"):
+            conn.execute("DELETE FROM erp_purchase_orders WHERE id=?", (int(data["id"]),))
+            conn.commit()
+        rows = _rows_as_dicts(conn.execute("SELECT * FROM erp_purchase_orders ORDER BY id DESC LIMIT 200"))
+        return {"ok": True, "section": section, "rows": rows}
+
+    raise ValueError(f"Unknown ERP suite section: {section}")

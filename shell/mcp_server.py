@@ -510,6 +510,19 @@ TOOLS = [
         },
     },
     {
+        "name": "erp_suite_manage",
+        "description": "统一管理多平台渠道(Lemon-Ecom)、WMS 多仓/供应商/出入库(GreaterWMS/ModernWMS) 与采购单 P2P(Odoo)。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "store_id": {"type": "string", "default": "UPBestKS"},
+                "section": {"type": "string", "enum": ["overview", "channels", "warehouses", "suppliers", "stock_moves", "purchase_orders"], "default": "overview"},
+                "action": {"type": "string", "enum": ["list", "create", "update_status", "delete"], "default": "list"},
+                "payload": {"type": "object"},
+            },
+        },
+    },
+    {
         "name": "erp_workspace_summary",
         "description": "汇总当前店铺在 Discover amzn 所有功能页面（库存销售、否词助手、运营计划、广告汇总、周复盘、采购补货、产品库、月报）的实时数据状态。",
         "inputSchema": {
@@ -769,13 +782,13 @@ def _handle_tool_call(name: str, args: dict) -> dict:
             }]
         }
 
-    if name in ("erp_sync_product_master", "erp_stock_ad_linkage", "erp_profit_summary", "erp_workspace_summary", "erp_action_audit", "erp_fba_discrepancy", "erp_supply_pipeline"):
+    if name in ("erp_sync_product_master", "erp_stock_ad_linkage", "erp_profit_summary", "erp_workspace_summary", "erp_action_audit", "erp_fba_discrepancy", "erp_supply_pipeline", "erp_suite_manage"):
         import csv as _csv
         import re as _re
         import sqlite3 as _sqlite3
         import time as _time
         from shell.data_core.product_master import list_products, sync_product_master, upsert_product_costs
-        from shell.data_core.erp_extensions import get_fba_discrepancy_audit, get_supply_chain_pipeline
+        from shell.data_core.erp_extensions import get_fba_discrepancy_audit, get_supply_chain_pipeline, manage_erp_suite
         from shell.data_core.erp_linkage import (
             get_stock_ad_linkage,
             get_profit_summary,
@@ -857,6 +870,14 @@ def _handle_tool_call(name: str, args: dict) -> dict:
                     store_id=store_id,
                     target_cover_days=int(args.get("target_cover_days") or 60),
                     limit=int(args.get("limit") or 150),
+                )
+            elif name == "erp_suite_manage":
+                res = manage_erp_suite(
+                    conn,
+                    section=str(args.get("section") or "overview"),
+                    action=str(args.get("action") or "list"),
+                    payload=args.get("payload") if isinstance(args.get("payload"), dict) else None,
+                    store_id=store_id,
                 )
             else:
                 res = get_profit_summary(conn, days=int(args.get("days") or 30), store_id=store_id, plugin_root=plugin_root)
