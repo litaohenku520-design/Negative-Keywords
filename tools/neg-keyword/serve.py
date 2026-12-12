@@ -841,7 +841,8 @@ def serve_mode():
                 plugin_id = path[len('/sub/'):].strip('/')
                 try:
                     from sub_mcp_bridge import get_sub_plugin_html
-                    html = get_sub_plugin_html(plugin_id)
+                    from scifi_theme import inject_scifi_theme
+                    html = inject_scifi_theme(get_sub_plugin_html(plugin_id))
                     body = html.encode('utf-8')
                     self.send_response(200)
                     self.send_header('Content-Type', 'text/html; charset=utf-8')
