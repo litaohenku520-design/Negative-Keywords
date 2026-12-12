@@ -36,10 +36,15 @@ export function CyberRadarRing({
         alignItems: 'center',
         justifyContent: 'center',
         padding: '12px 10px',
-        borderRadius: 12,
-        background: 'linear-gradient(155deg, rgba(10, 20, 42, 0.88) 0%, rgba(7, 13, 28, 0.92) 100%)',
+        clipPath: 'polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px)',
+        background:
+          'linear-gradient(#00f0ff, #00f0ff) top left / 12px 2px no-repeat,' +
+          'linear-gradient(#00f0ff, #00f0ff) top left / 2px 12px no-repeat,' +
+          'linear-gradient(#7c3aed, #7c3aed) bottom right / 12px 2px no-repeat,' +
+          'linear-gradient(#7c3aed, #7c3aed) bottom right / 2px 12px no-repeat,' +
+          'linear-gradient(155deg, rgba(10, 20, 42, 0.9) 0%, rgba(7, 13, 28, 0.94) 100%)',
         border: '1px solid rgba(56, 189, 248, 0.24)',
-        boxShadow: '0 8px 24px -10px rgba(0, 212, 255, 0.22), inset 0 1px 0 rgba(125, 211, 252, 0.12)',
+        boxShadow: '0 8px 24px -10px rgba(0, 240, 255, 0.24), inset 0 1px 0 rgba(125, 211, 252, 0.12)',
         position: 'relative',
         overflow: 'hidden',
       }}
@@ -154,8 +159,13 @@ export function CyberBarChart({
     <div
       style={{
         padding: '14px 16px',
-        borderRadius: 12,
-        background: 'linear-gradient(155deg, rgba(10, 20, 42, 0.88) 0%, rgba(7, 13, 28, 0.92) 100%)',
+        clipPath: 'polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px)',
+        background:
+          'linear-gradient(#00f0ff, #00f0ff) top left / 14px 2px no-repeat,' +
+          'linear-gradient(#00f0ff, #00f0ff) top left / 2px 14px no-repeat,' +
+          'linear-gradient(#7c3aed, #7c3aed) bottom right / 14px 2px no-repeat,' +
+          'linear-gradient(#7c3aed, #7c3aed) bottom right / 2px 14px no-repeat,' +
+          'linear-gradient(155deg, rgba(10, 20, 42, 0.9) 0%, rgba(7, 13, 28, 0.94) 100%)',
         border: '1px solid rgba(56, 189, 248, 0.24)',
         boxShadow: '0 8px 24px -10px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(125, 211, 252, 0.1)',
         height: '100%',
@@ -245,10 +255,15 @@ export function CyberHourlyWave({
     <div
       style={{
         padding: '14px 16px 10px',
-        borderRadius: 12,
-        background: 'linear-gradient(155deg, rgba(8, 17, 36, 0.94) 0%, rgba(5, 11, 24, 0.96) 100%)',
-        border: '1px solid rgba(0, 212, 255, 0.28)',
-        boxShadow: '0 10px 30px -12px rgba(0, 212, 255, 0.22), inset 0 1px 0 rgba(125, 211, 252, 0.14)',
+        clipPath: 'polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px)',
+        background:
+          'linear-gradient(#00f0ff, #00f0ff) top left / 16px 2px no-repeat,' +
+          'linear-gradient(#00f0ff, #00f0ff) top left / 2px 16px no-repeat,' +
+          'linear-gradient(#7c3aed, #7c3aed) bottom right / 16px 2px no-repeat,' +
+          'linear-gradient(#7c3aed, #7c3aed) bottom right / 2px 16px no-repeat,' +
+          'linear-gradient(155deg, rgba(8, 17, 36, 0.94) 0%, rgba(5, 11, 24, 0.96) 100%)',
+        border: '1px solid rgba(0, 240, 255, 0.28)',
+        boxShadow: '0 10px 30px -12px rgba(0, 240, 255, 0.24), inset 0 1px 0 rgba(125, 211, 252, 0.14)',
         marginBottom: 14,
       }}
     >

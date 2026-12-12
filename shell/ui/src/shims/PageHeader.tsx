@@ -24,13 +24,18 @@ export default function PageHeader({
       style={{
         position: 'relative',
         overflow: 'hidden',
-        background: 'linear-gradient(135deg, rgba(10, 19, 38, 0.92) 0%, rgba(14, 26, 52, 0.84) 100%)',
+        background:
+          'linear-gradient(rgba(0,240,255,0.65), rgba(0,240,255,0.65)) top left / 14px 2px no-repeat,' +
+          'linear-gradient(rgba(0,240,255,0.65), rgba(0,240,255,0.65)) top left / 2px 14px no-repeat,' +
+          'linear-gradient(rgba(124,58,237,0.65), rgba(124,58,237,0.65)) bottom right / 14px 2px no-repeat,' +
+          'linear-gradient(rgba(124,58,237,0.65), rgba(124,58,237,0.65)) bottom right / 2px 14px no-repeat,' +
+          'linear-gradient(135deg, rgba(8, 16, 34, 0.94) 0%, rgba(12, 22, 46, 0.86) 100%)',
         border: '1px solid rgba(56, 189, 248, 0.24)',
-        borderRadius: 12,
-        padding: '14px 18px',
+        clipPath: 'polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px)',
+        padding: '15px 20px',
         marginBottom: 14,
-        boxShadow: '0 8px 28px -10px rgba(0, 212, 255, 0.2), inset 0 1px 0 rgba(125, 211, 252, 0.16)',
-        backdropFilter: 'blur(12px)',
+        boxShadow: '0 10px 30px -12px rgba(0, 240, 255, 0.24), inset 0 1px 0 rgba(125, 211, 252, 0.14)',
+        backdropFilter: 'blur(14px)',
       }}
     >
       <div
@@ -41,35 +46,35 @@ export default function PageHeader({
           left: 0,
           right: 0,
           height: 2,
-          background: 'linear-gradient(90deg, rgba(0,212,255,0) 0%, #00d4ff 25%, #6366f1 70%, rgba(99,102,241,0) 100%)',
-          opacity: 0.85,
+          background: 'linear-gradient(90deg, rgba(0,240,255,0) 0%, #00f0ff 28%, #7c3aed 72%, rgba(124,58,237,0) 100%)',
+          opacity: 0.9,
         }}
       />
       <Flex justify="space-between" align="center" wrap="wrap" gap={12}>
-        <Flex align="center" gap={12}>
+        <Flex align="center" gap={13}>
           <div
             style={{
               width: 40,
               height: 40,
-              borderRadius: 10,
+              clipPath: 'polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              background: 'linear-gradient(135deg, #00c6ff 0%, #3b82f6 52%, #6366f1 100%)',
-              color: '#04101e',
+              background: 'linear-gradient(135deg, #00f0ff 0%, #2563eb 52%, #7c3aed 100%)',
+              color: '#030b17',
               fontSize: 18,
-              boxShadow: '0 0 18px rgba(0, 212, 255, 0.42), inset 0 1px 1px rgba(255, 255, 255, 0.5)',
+              boxShadow: '0 0 20px rgba(0, 240, 255, 0.45)',
               flexShrink: 0,
             }}
           >
             {icon || <StopOutlined />}
           </div>
           <div>
-            <Title level={4} style={{ margin: 0, fontSize: 16.5, fontWeight: 700, letterSpacing: '0.01em', lineHeight: 1.3, color: '#e6f1ff' }}>
+            <Title level={4} style={{ margin: 0, fontSize: 16.5, fontWeight: 700, letterSpacing: '0.015em', lineHeight: 1.3, color: '#f1f5f9' }}>
               {title}
             </Title>
             {(subTitle || subtitle) && (
-              <Text style={{ fontSize: 12, color: '#8ba3c7', letterSpacing: '0.01em' }}>
+              <Text style={{ fontSize: 12, color: '#94a3b8', letterSpacing: '0.01em' }}>
                 {subTitle || subtitle}
               </Text>
             )}

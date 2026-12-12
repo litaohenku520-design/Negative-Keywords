@@ -943,19 +943,24 @@ function RootApp() {
       display: inline-block;
     }
 
-    /* ===== 全站 Ant Design 组件科幻全息重构 ===== */
+    /* ===== 全站 Ant Design 组件 NeonBlade × shadcn-admin 融合重构 ===== */
     .ant-card {
       position: relative;
-      background: linear-gradient(155deg, rgba(12, 22, 44, 0.86) 0%, rgba(9, 16, 34, 0.88) 100%) !important;
-      border: 1px solid rgba(56, 189, 248, 0.2) !important;
-      border-radius: 12px !important;
-      box-shadow: 0 8px 26px -12px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(125, 211, 252, 0.1) !important;
+      background:
+        linear-gradient(rgba(0, 240, 255, 0.55), rgba(0, 240, 255, 0.55)) top left / 10px 1.5px no-repeat,
+        linear-gradient(rgba(0, 240, 255, 0.55), rgba(0, 240, 255, 0.55)) top left / 1.5px 10px no-repeat,
+        linear-gradient(rgba(124, 58, 237, 0.5), rgba(124, 58, 237, 0.5)) bottom right / 10px 1.5px no-repeat,
+        linear-gradient(rgba(124, 58, 237, 0.5), rgba(124, 58, 237, 0.5)) bottom right / 1.5px 10px no-repeat,
+        linear-gradient(155deg, rgba(10, 18, 34, 0.88) 0%, rgba(7, 13, 26, 0.92) 100%) !important;
+      border: 1px solid rgba(148, 163, 184, 0.18) !important;
+      border-radius: 10px !important;
+      box-shadow: 0 8px 26px -14px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(148, 163, 184, 0.08) !important;
       backdrop-filter: blur(12px);
       transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
     }
     .ant-card:hover {
-      border-color: rgba(0, 212, 255, 0.36) !important;
-      box-shadow: 0 10px 30px -10px rgba(0, 212, 255, 0.18), inset 0 1px 0 rgba(125, 211, 252, 0.16) !important;
+      border-color: rgba(0, 240, 255, 0.36) !important;
+      box-shadow: 0 10px 30px -12px rgba(0, 240, 255, 0.2), inset 0 1px 0 rgba(125, 211, 252, 0.16) !important;
     }
     .ant-card .ant-card-head {
       border-bottom: 1px solid rgba(56, 189, 248, 0.16) !important;
@@ -1013,14 +1018,15 @@ function RootApp() {
       box-shadow: 0 0 10px rgba(0, 212, 255, 0.75);
     }
     .ant-btn-primary:not(.ant-btn-background-ghost):not(:disabled) {
-      background: linear-gradient(135deg, #00b4ff 0%, #2563eb 52%, #6366f1 100%) !important;
-      border: 1px solid rgba(125, 211, 252, 0.35) !important;
+      background: linear-gradient(135deg, #00e5ff 0%, #2563eb 50%, #7c3aed 100%) !important;
+      border: 1px solid rgba(0, 240, 255, 0.48) !important;
+      clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
       color: #ffffff !important;
-      box-shadow: 0 0 16px -3px rgba(0, 212, 255, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+      box-shadow: 0 0 18px -3px rgba(0, 240, 255, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
     }
     .ant-btn-primary:not(.ant-btn-background-ghost):not(:disabled):hover {
       filter: brightness(1.12);
-      box-shadow: 0 0 22px -2px rgba(0, 212, 255, 0.65) !important;
+      box-shadow: 0 0 24px -2px rgba(0, 240, 255, 0.7) !important;
     }
     .ant-btn-default:not(:disabled) {
       background: rgba(12, 24, 48, 0.78) !important;
@@ -1509,9 +1515,9 @@ function RootApp() {
                 </Flex>
               </Flex>
               <Flex align="center" gap={8} style={{ flexShrink: 0 }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 700, letterSpacing: '0.08em', color: '#10f5a0' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 700, letterSpacing: '0.1em', color: '#00ffa3', fontFamily: '"JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, monospace' }}>
                   <span className="da-status-dot live" />
-                  ONLINE
+                  SYS // ONLINE
                 </span>
                 <span className="da-store-pill">
                   <span className="da-status-dot" style={{ background: '#00d4ff', boxShadow: '0 0 8px #00d4ff' }} />
