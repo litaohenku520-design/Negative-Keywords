@@ -30,6 +30,7 @@ import {
   WarningOutlined,
 } from '@ant-design/icons';
 import { callServerToolQueued } from '../mcpCallQueue';
+import { CyberBarChart, CyberRadarRing } from './CyberHudCharts';
 
 const { Title, Text } = Typography;
 
@@ -292,6 +293,65 @@ export default function ErpCockpitPanel({ mcpApp, storeId, storeName, isDark, on
         </Col>
       </Row>
 
+      {/* 全息遥测可视化仪表盘 */}
+      {(() => {
+        const mods = workspaceData?.modules || [];
+        const readyMods = mods.filter((m: any) => m.status === 'ready').length;
+        const readyPct = mods.length > 0 ? Math.round((readyMods / mods.length) * 100) : 0;
+        const totalRev = Number(profit?.totalRevenue ?? 0);
+        const netProfit = Number(profit?.estimatedNetProfit ?? 0);
+        const marginPct = totalRev > 0 ? Math.max(0, Math.min(100, Math.round((netProfit / totalRev) * 100))) : 0;
+        const throttleCnt = Number(linkage?.throttleCount ?? 0);
+        const boostCnt = Number(linkage?.boostCount ?? 0);
+        const totalAlerts = Math.max(1, throttleCnt + boostCnt);
+        const healthPct = throttleCnt === 0 && boostCnt === 0 ? 100 : Math.round(((totalAlerts - throttleCnt) / totalAlerts) * 100);
+        return (
+          <Row gutter={[12, 12]} style={{ marginBottom: 14 }}>
+            <Col xs={12} sm={8} xl={4}>
+              <CyberRadarRing
+                label="模块就绪度"
+                valueText={`${readyPct}%`}
+                subText={`${readyMods}/${mods.length} 就绪`}
+                percent={readyPct}
+                color="#00d4ff"
+                accentColor="#6366f1"
+              />
+            </Col>
+            <Col xs={12} sm={8} xl={4}>
+              <CyberRadarRing
+                label="库存风控健康"
+                valueText={`${healthPct}%`}
+                subText={`${throttleCnt} 冲突`}
+                percent={healthPct}
+                color={throttleCnt > 0 ? '#ffb020' : '#10f5a0'}
+                accentColor={throttleCnt > 0 ? '#ff4d6d' : '#00d4ff'}
+              />
+            </Col>
+            <Col xs={12} sm={8} xl={4}>
+              <CyberRadarRing
+                label="30天净利率"
+                valueText={`${marginPct}%`}
+                subText={netProfit >= 0 ? '盈利运行' : '需控费'}
+                percent={marginPct}
+                color={netProfit >= 0 ? '#10f5a0' : '#ff4d6d'}
+                accentColor="#00d4ff"
+              />
+            </Col>
+            <Col xs={24} xl={12}>
+              <CyberBarChart
+                title="COMMAND TELEMETRY · 核心经营与风控对比"
+                items={[
+                  { label: '30天总销售额 (USD)', value: totalRev, display: `$${totalRev.toLocaleString(undefined, { maximumFractionDigits: 0 })}`, color: '#00d4ff' },
+                  { label: '30天预估净利 (USD)', value: Math.max(0, netProfit), display: `$${netProfit.toLocaleString(undefined, { maximumFractionDigits: 0 })}`, color: netProfit >= 0 ? '#10f5a0' : '#ff4d6d' },
+                  { label: '断货烧钱活动 (需降速)', value: throttleCnt, display: `${throttleCnt} 个`, color: '#ff4d6d' },
+                  { label: '高库龄积压机会 (待推)', value: boostCnt, display: `${boostCnt} 个`, color: '#818cf8' },
+                ]}
+              />
+            </Col>
+          </Row>
+        );
+      })()}
+
       <Card size="small" style={{ borderRadius: 10, ...(kpiCardStyle || {}) }}>
         <Tabs
           defaultActiveKey="workspace"
@@ -312,15 +372,17 @@ export default function ErpCockpitPanel({ mcpApp, storeId, storeName, isDark, on
                         size="small"
                         hoverable
                         style={{
-                          borderColor: mod.status === 'ready' ? '#bfdbfe' : '#e2e8f0',
-                          background: mod.status === 'ready' ? '#f8fbff' : '#ffffff',
+                          borderColor: mod.status === 'ready' ? 'rgba(0, 212, 255, 0.36)' : 'rgba(56, 189, 248, 0.14)',
+                          background: mod.status === 'ready'
+                            ? 'linear-gradient(155deg, rgba(12, 28, 56, 0.86) 0%, rgba(8, 17, 36, 0.9) 100%)'
+                            : 'rgba(8, 15, 30, 0.65)',
                           height: '100%',
                         }}
                       >
                         <Space direction="vertical" size={4} style={{ width: '100%' }}>
                           <Row justify="space-between" align="middle">
-                            <Text strong style={{ color: '#1e3a8a' }}>{mod.title}</Text>
-                            <Tag color={mod.status === 'ready' ? 'blue' : 'default'}>
+                            <Text strong style={{ color: '#e6f1ff' }}>{mod.title}</Text>
+                            <Tag color={mod.status === 'ready' ? 'cyan' : 'default'}>
                               {mod.status === 'ready' ? '已就绪' : '暂无数据'}
                             </Tag>
                           </Row>

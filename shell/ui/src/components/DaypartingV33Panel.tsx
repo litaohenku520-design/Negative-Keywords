@@ -10,6 +10,7 @@ import {
   UP_14D_HOURLY,
   UP_14D_WEEKDAYS,
 } from './DaypartingPerfData';
+import { CyberHourlyWave } from './CyberHudCharts';
 
 const { Text } = Typography;
 
@@ -480,6 +481,17 @@ export const DaypartingV33Panel: React.FC = () => {
           />
         }
       >
+        <CyberHourlyWave
+          title={`V38 分时调价全息波形 · ${tierObj.name} (${Math.round(discount * 100)}%)`}
+          subtitle="电光青波形随档位/折扣实时联动，紫色热力柱叠加历史每小时订单分布（悬停节点查看详情）"
+          points={builtinHourlyRows.map((r) => ({
+            hour: r.key,
+            mult: r.mult,
+            orders: r.ord,
+            roas: r.roas,
+            color: r.dimColor,
+          }))}
+        />
         <Table
           size="small"
           pagination={false}
