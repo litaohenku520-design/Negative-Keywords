@@ -805,6 +805,15 @@ def _check_model_match(
             if re.search(r"\bPixel\s+10\s*Pro\b|\bPixel\s+10\b", text, re.I):
                 return ("Pixel 10 / 10 Pro", True, False)
             return (extracted, False, False)
+        # 用户确认规则：Pixel 11 与 Pixel 11 Pro 通用（排除 Pro XL 和 11A）
+        if target_norm in ("PIXEL11", "GOOGLEPIXEL11", "PIXEL11PRO", "GOOGLEPIXEL11PRO", "PIXEL1111PRO", "GOOGLEPIXEL1111PRO"):
+            if re.search(r"\bPixel\s+11\s*Pro\s*XL\b", text, re.I):
+                return ("Pixel 11 Pro XL", False, False)
+            if re.search(r"\bPixel\s+11A\b", text, re.I):
+                return ("Pixel 11A", False, False)
+            if re.search(r"\b(?:Google\s+)?Pixel\s+11\s*Pro\b|\b(?:Google\s+)?Pixel\s+11\b", text, re.I):
+                return ("Pixel 11 / 11 Pro", True, False)
+            return (extracted, False, False)
         pm = re.match(r"^(?:GOOGLE)?PIXEL(\d{1,2})(PROXL|PRO|XL|A)?$", target_norm)
         if pm:
             t_num, t_var = pm.group(1), (pm.group(2) or "")
