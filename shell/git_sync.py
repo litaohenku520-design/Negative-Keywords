@@ -22,11 +22,35 @@ def get_last_sync_status() -> dict:
 
 
 def _run_git(args: list[str], timeout: int = 25) -> tuple[int, str, str]:
-    proc = subprocess.run(
-        ["git", *args], cwd=PLUGIN_ROOT, capture_output=True, text=True,
-        encoding="utf-8", errors="replace", timeout=timeout,
-    )
-    return proc.returncode, (proc.stdout or "").strip(), (proc.stderr or "").strip()
+    try:
+        proc = subprocess.run(
+            ["git", *args], cwd=PLUGIN_ROOT, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=timeout,
+        )
+        return proc.returncode, (proc.stdout or "").strip(), (proc.stderr or "").strip()
+    except Exception as e:
+        return 1, "", str(e)
+
+
+def _read_head_short() -> str:
+    """Read current short commit hash directly from .git without spawning git.exe."""
+    try:
+        git_dir = os.path.join(PLUGIN_ROOT, ".git")
+        head_path = os.path.join(git_dir, "HEAD")
+        if not os.path.isfile(head_path):
+            return ""
+        with open(head_path, "r", encoding="utf-8") as f:
+            head = f.read().strip()
+        if head.startswith("ref:"):
+            ref = head.split(":", 1)[1].strip()
+            ref_path = os.path.join(git_dir, *ref.split("/"))
+            if os.path.isfile(ref_path):
+                with open(ref_path, "r", encoding="utf-8") as rf:
+                    return rf.read().strip()[:7]
+            return ""
+        return head[:7]
+    except Exception:
+        return ""
 
 
 def pull_from_github(timeout: int = 10) -> dict:
@@ -37,7 +61,7 @@ def pull_from_github(timeout: int = 10) -> dict:
 def sync_to_github(reason: str = "update app data", timeout: int = 25) -> dict:
     """No-op compatibility endpoint: never stage business data into a public repository."""
     ts = time.strftime("%Y-%m-%d %H:%M:%S")
-    _, commit, _ = _run_git(["rev-parse", "--short", "HEAD"], timeout=5)
+    commit = _read_head_short()
     _LAST_SYNC_STATUS.update(
         ok=True, changed=False, commit=commit,
         message="GitHub 仅管理代码版本；店铺配置和业务数据由云端存储同步",
@@ -108,7 +132,7 @@ def _create_full_backup_zip() -> tuple[str, float]:
 def backup_all_to_github_and_gdrive(reason: str = "full plugin backup", timeout: int = 60) -> dict:
     """Build a secret-filtered Drive archive without staging any runtime data in Git."""
     ts = time.strftime("%Y-%m-%d %H:%M:%S")
-    _, commit, _ = _run_git(["rev-parse", "--short", "HEAD"], timeout=5)
+    commit = _read_head_short()
     github = {"ok": True, "changed": False, "commit": commit, "message": "GitHub 只保存应用代码；本次没有提交店铺数据"}
 
     zip_path, size_mb = _create_full_backup_zip()
