@@ -48,9 +48,14 @@ import {
   loadActiveFilterIds,
   saveActiveFilterIds,
   buildCustomFilterSheets,
+  DEFAULT_WPS_PREFILTER,
+  WPS_FILTER_OP_OPTIONS,
+  filterReportRowsByWps,
   type CustomFilterSheetTemplate,
   type FilterSheetCondition,
   type FilterSheetOp,
+  type WpsFilterOp,
+  type WpsPreFilterConfig,
 } from './customFilterSheets';
 
 const { Title, Text, Paragraph } = Typography;
@@ -743,6 +748,36 @@ const RoasMerge: React.FC = () => {
   const [autoBuildRuleSheets, setAutoBuildRuleSheets] = useState<boolean>(true);
   const [ruleClassifiedSheets, setRuleClassifiedSheets] = useState<RuleClassifiedSheet[]>([]);
   const [activeRuleSheetTab, setActiveRuleSheetTab] = useState<string>('');
+
+  // WPS 风格合并前自定义列筛选（如：广告活动名称 包含 SUAN 与 包含 auto）
+  const [wpsPreFilter, setWpsPreFilter] = useState<WpsPreFilterConfig>(() => {
+    try {
+      const raw = localStorage.getItem(`roas_wps_prefilter:${String(activeShopKey || 'default')}`);
+      return raw ? { ...DEFAULT_WPS_PREFILTER, ...JSON.parse(raw) } : { ...DEFAULT_WPS_PREFILTER };
+    } catch {
+      return { ...DEFAULT_WPS_PREFILTER };
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(`roas_wps_prefilter:${String(activeShopKey || 'default')}`, JSON.stringify(wpsPreFilter));
+    } catch {
+      // ignore storage errors
+    }
+  }, [wpsPreFilter, activeShopKey]);
+
+  const wpsMainHeaders = useMemo(() => {
+    const hdr = reports[mainIdx]?.data?.[0] || reports[0]?.data?.[0] || [];
+    return hdr
+      .map((h: any) => String(h ?? '').trim())
+      .filter((h: string, idx: number, arr: string[]) => Boolean(h) && arr.indexOf(h) === idx);
+  }, [reports, mainIdx]);
+
+  const wpsPreviewStats = useMemo(() => {
+    const mainRows = reports[mainIdx]?.data;
+    if (!mainRows || mainRows.length < 2) return null;
+    return filterReportRowsByWps(mainRows, wpsPreFilter);
+  }, [reports, mainIdx, wpsPreFilter]);
 
   // 自定义筛选 Sheet 模板（合并前勾选，合并后自动生成独立 Sheet）
   const [customFilterTemplates, setCustomFilterTemplates] = useState<CustomFilterSheetTemplate[]>([]);
@@ -1540,9 +1575,19 @@ const RoasMerge: React.FC = () => {
       log(`🔃 主报告: ${main.name} (${main.dayLabel}天)`);
       log(`📊 主报告: ${main.data.length} 行 x ${main.data[0]?.length || 0} 列`);
 
+      const mainFiltered = filterReportRowsByWps(main.data, wpsPreFilter);
+      if (wpsPreFilter.enabled) {
+        if (!mainFiltered.columnFound) {
+          log(`⚠️ WPS 预筛选未找到列「${wpsPreFilter.column}」，已保留全部 ${mainFiltered.beforeCount} 行`);
+        } else {
+          log(`🔍 WPS 预筛选 [${wpsPreFilter.column}]（${wpsPreFilter.logic === 'OR' ? '或' : '与'}）：保留 ${mainFiltered.afterCount} / ${mainFiltered.beforeCount} 行`);
+        }
+      }
+      const effectiveMainData = mainFiltered.rows;
+
       // 调用纯函数核心完成匹配与合并（逻辑在 mergeCore.ts，已单测覆盖）
       const res = mergeReports({
-        main: { data: main.data, dayLabel: main.dayLabel, name: main.name },
+        main: { data: effectiveMainData, dayLabel: main.dayLabel, name: main.name },
         extras: extras.map((e) => ({ data: e.data, dayLabel: e.dayLabel, name: e.name })),
         keyCols,
         matchMode,
@@ -1564,7 +1609,7 @@ const RoasMerge: React.FC = () => {
       // 全域自检：追加列数据真实性（未匹配/非数值/负值/异常大值）
       setSelfCheck(computeSelfCheck(res.resultRows, extras.length, appendCols));
       // 每个追加列的匹配率反馈
-      const total = main.data.length - 1;
+      const total = Math.max(0, effectiveMainData.length - 1);
       setMatchReport(
         res.extraHeaders.map((col, i) => {
           const ei = Math.floor(i / Math.max(1, appendCols.length));
@@ -1581,7 +1626,12 @@ const RoasMerge: React.FC = () => {
         attackDefend: [],
         videoBroad: [],
       };
-      reports.forEach((r) => { groups[r.campaignType || 'auto'].push(r); });
+      reports.forEach((r) => {
+        const filtered = wpsPreFilter.enabled ? filterReportRowsByWps(r.data, wpsPreFilter) : null;
+        groups[r.campaignType || 'auto'].push(
+          filtered && filtered.columnFound ? { ...r, data: filtered.rows } : r,
+        );
+      });
 
       // 判定规则模板：选中模板则按模板规则（需 campaignType 匹配），否则按品牌 + 广告模式规则
       const activeTpl = activeJudgeTemplateId
@@ -1678,7 +1728,7 @@ const RoasMerge: React.FC = () => {
     } finally {
       setMerging(false);
     }
-  }, [reports, mainIdx, keyCols, matchMode, minMatchN, requiredCols, appendCols, abaRankMap, abaShowInReport, effectiveAbaKeywordCol]);
+  }, [reports, mainIdx, keyCols, matchMode, minMatchN, requiredCols, appendCols, abaRankMap, abaShowInReport, effectiveAbaKeywordCol, wpsPreFilter, brandRuleProfile, adModeRuleOverride, autoBuildRuleSheets]);
 
   // 手动重新执行全域自检（合并后会自动跑一次）
   const runSelfCheck = useCallback(() => {
@@ -2821,6 +2871,94 @@ const RoasMerge: React.FC = () => {
             合并时按规则自动新建分类 Sheet（极差 / 差 / 较差）
           </Checkbox>
         </Space>
+        {/* WPS 风格合并前自定义自动筛选 */}
+        <div
+          style={{
+            marginTop: 10,
+            padding: '10px 12px',
+            background: wpsPreFilter.enabled ? '#eff6ff' : '#f8fafc',
+            border: `1px solid ${wpsPreFilter.enabled ? '#93c5fd' : '#e2e8f0'}`,
+            borderRadius: 8,
+          }}
+        >
+          <Space wrap size={[10, 8]} align="center" style={{ width: '100%' }}>
+            <Checkbox
+              checked={wpsPreFilter.enabled}
+              onChange={(e) => setWpsPreFilter((prev) => ({ ...prev, enabled: e.target.checked }))}
+            >
+              <Text strong>合并前自定义筛选（类似 WPS 自动筛选）</Text>
+            </Checkbox>
+            <Space size={4}>
+              <Text type="secondary" style={{ fontSize: 12 }}>筛选列：</Text>
+              <Select
+                size="small"
+                showSearch
+                style={{ width: 170 }}
+                value={wpsPreFilter.column}
+                onChange={(col: string) => setWpsPreFilter((prev) => ({ ...prev, column: col }))}
+                options={(wpsMainHeaders.length ? wpsMainHeaders : ['广告活动名称', '广告组合名称', '广告组名称']).map((h: string) => ({
+                  value: h,
+                  label: h,
+                }))}
+                placeholder="选择列"
+              />
+            </Space>
+            {wpsPreFilter.enabled && wpsPreviewStats && (
+              <Tag color={wpsPreviewStats.columnFound ? 'blue' : 'orange'}>
+                {wpsPreviewStats.columnFound
+                  ? `命中 ${wpsPreviewStats.afterCount} / ${wpsPreviewStats.beforeCount} 行`
+                  : `未找到列「${wpsPreFilter.column}」`}
+              </Tag>
+            )}
+          </Space>
+          {wpsPreFilter.enabled && (
+            <div style={{ marginTop: 8 }}>
+              <Space wrap size={[8, 8]} align="center">
+                <Select
+                  size="small"
+                  style={{ width: 92 }}
+                  value={wpsPreFilter.rule1.op}
+                  onChange={(op: WpsFilterOp) => setWpsPreFilter((prev) => ({ ...prev, rule1: { ...prev.rule1, op } }))}
+                  options={WPS_FILTER_OP_OPTIONS}
+                />
+                <Input
+                  size="small"
+                  allowClear
+                  style={{ width: 160 }}
+                  placeholder="条件1（如 SUAN）"
+                  value={wpsPreFilter.rule1.value}
+                  onChange={(e) => setWpsPreFilter((prev) => ({ ...prev, rule1: { ...prev.rule1, value: e.target.value } }))}
+                />
+                <Radio.Group
+                  size="small"
+                  value={wpsPreFilter.logic}
+                  onChange={(e) => setWpsPreFilter((prev) => ({ ...prev, logic: e.target.value as 'AND' | 'OR' }))}
+                >
+                  <Radio value="AND">与(A)</Radio>
+                  <Radio value="OR">或(O)</Radio>
+                </Radio.Group>
+                <Select
+                  size="small"
+                  style={{ width: 92 }}
+                  value={wpsPreFilter.rule2.op}
+                  onChange={(op: WpsFilterOp) => setWpsPreFilter((prev) => ({ ...prev, rule2: { ...prev.rule2, op } }))}
+                  options={WPS_FILTER_OP_OPTIONS}
+                />
+                <Input
+                  size="small"
+                  allowClear
+                  style={{ width: 160 }}
+                  placeholder="条件2（如 auto）"
+                  value={wpsPreFilter.rule2.value}
+                  onChange={(e) => setWpsPreFilter((prev) => ({ ...prev, rule2: { ...prev.rule2, value: e.target.value } }))}
+                />
+              </Space>
+              <div style={{ marginTop: 4, fontSize: 11.5, color: '#64748b' }}>
+                可用 ? 代表单个字符，用 * 代表任意多个字符（不区分大小写）；开启后合并、判定及新建分类 Sheet 仅针对命中的广告活动/行执行。
+              </div>
+            </div>
+          )}
+        </div>
         <Divider style={{ margin: '10px 0' }} />
         <Space>
           <Button

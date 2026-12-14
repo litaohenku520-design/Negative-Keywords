@@ -205,3 +205,133 @@ export function buildCustomFilterSheets(
   }
   return out;
 }
+
+export type WpsFilterOp = 'contains' | 'notContains' | 'eq' | 'neq' | 'startsWith' | 'endsWith';
+
+export interface WpsPreFilterRule {
+  op: WpsFilterOp;
+  value: string;
+}
+
+export interface WpsPreFilterConfig {
+  enabled: boolean;
+  column: string;
+  logic: 'AND' | 'OR';
+  rule1: WpsPreFilterRule;
+  rule2: WpsPreFilterRule;
+}
+
+export const WPS_FILTER_OP_OPTIONS: { value: WpsFilterOp; label: string }[] = [
+  { value: 'contains', label: '包含' },
+  { value: 'notContains', label: '不包含' },
+  { value: 'eq', label: '等于' },
+  { value: 'neq', label: '不等于' },
+  { value: 'startsWith', label: '开头是' },
+  { value: 'endsWith', label: '结尾是' },
+];
+
+export const DEFAULT_WPS_PREFILTER: WpsPreFilterConfig = {
+  enabled: false,
+  column: '广告活动名称',
+  logic: 'AND',
+  rule1: { op: 'contains', value: '' },
+  rule2: { op: 'contains', value: '' },
+};
+
+function wildcardToRegExp(pattern: string, anchor: 'full' | 'start' | 'end' | 'none'): RegExp {
+  const escaped = pattern
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*/g, '.*')
+    .replace(/\?/g, '.');
+  if (anchor === 'full') return new RegExp(`^${escaped}$`, 'i');
+  if (anchor === 'start') return new RegExp(`^${escaped}`, 'i');
+  if (anchor === 'end') return new RegExp(`${escaped}$`, 'i');
+  return new RegExp(escaped, 'i');
+}
+
+export function matchWpsRule(cellVal: unknown, rule: WpsPreFilterRule): boolean {
+  const val = String(rule?.value ?? '').trim();
+  if (!val) return true;
+  const text = String(cellVal ?? '').trim();
+  const hasWildcard = val.includes('*') || val.includes('?');
+
+  switch (rule.op) {
+    case 'contains':
+      return hasWildcard
+        ? wildcardToRegExp(val, 'none').test(text)
+        : text.toLowerCase().includes(val.toLowerCase());
+    case 'notContains':
+      return hasWildcard
+        ? !wildcardToRegExp(val, 'none').test(text)
+        : !text.toLowerCase().includes(val.toLowerCase());
+    case 'eq':
+      return hasWildcard
+        ? wildcardToRegExp(val, 'full').test(text)
+        : text.toLowerCase() === val.toLowerCase();
+    case 'neq':
+      return hasWildcard
+        ? !wildcardToRegExp(val, 'full').test(text)
+        : text.toLowerCase() !== val.toLowerCase();
+    case 'startsWith':
+      return hasWildcard
+        ? wildcardToRegExp(val, 'start').test(text)
+        : text.toLowerCase().startsWith(val.toLowerCase());
+    case 'endsWith':
+      return hasWildcard
+        ? wildcardToRegExp(val, 'end').test(text)
+        : text.toLowerCase().endsWith(val.toLowerCase());
+    default:
+      return true;
+  }
+}
+
+export function resolveWpsColumnIndex(header: any[], targetColumn: string): number {
+  const col = String(targetColumn || '').trim().toLowerCase();
+  if (!col || !Array.isArray(header)) return -1;
+  let idx = header.findIndex((h) => String(h ?? '').trim().toLowerCase() === col);
+  if (idx >= 0) return idx;
+  idx = header.findIndex((h) => String(h ?? '').trim().toLowerCase().includes(col));
+  return idx;
+}
+
+export function filterReportRowsByWps(rows: any[][], cfg: WpsPreFilterConfig): {
+  rows: any[][];
+  beforeCount: number;
+  afterCount: number;
+  columnFound: boolean;
+} {
+  if (!Array.isArray(rows) || rows.length < 2) {
+    return { rows: rows || [], beforeCount: 0, afterCount: 0, columnFound: false };
+  }
+  const hasRule1 = Boolean(String(cfg?.rule1?.value ?? '').trim());
+  const hasRule2 = Boolean(String(cfg?.rule2?.value ?? '').trim());
+  if (!cfg?.enabled || (!hasRule1 && !hasRule2)) {
+    return { rows, beforeCount: rows.length - 1, afterCount: rows.length - 1, columnFound: true };
+  }
+  const header = rows[0];
+  const colIdx = resolveWpsColumnIndex(header, cfg.column);
+  if (colIdx < 0) {
+    return { rows, beforeCount: rows.length - 1, afterCount: rows.length - 1, columnFound: false };
+  }
+  const kept: any[][] = [];
+  for (const r of rows.slice(1)) {
+    const cell = r[colIdx];
+    let hit = true;
+    if (hasRule1 && hasRule2) {
+      const m1 = matchWpsRule(cell, cfg.rule1);
+      const m2 = matchWpsRule(cell, cfg.rule2);
+      hit = cfg.logic === 'OR' ? (m1 || m2) : (m1 && m2);
+    } else if (hasRule1) {
+      hit = matchWpsRule(cell, cfg.rule1);
+    } else {
+      hit = matchWpsRule(cell, cfg.rule2);
+    }
+    if (hit) kept.push(r);
+  }
+  return {
+    rows: [header, ...kept],
+    beforeCount: rows.length - 1,
+    afterCount: kept.length,
+    columnFound: true,
+  };
+}
