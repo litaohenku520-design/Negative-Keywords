@@ -13,7 +13,6 @@ export const AMAZON_NEGATIVE_ASIN_UPLOAD_HEADERS = [
   'Campaign ID',
   'Ad Group ID',
   'Product Targeting Expression',
-  'Product Targeting Expression Type',
   'State',
 ] as const;
 
@@ -155,7 +154,6 @@ export function buildAmazonNegativeAsinTemplateRows(
       'Campaign ID': campaignId,
       'Ad Group ID': scope === 'adGroup' ? adGroupId : '',
       'Product Targeting Expression': `asin="${asin}"`,
-      'Product Targeting Expression Type': 'Negative Targeting Expression',
       State: 'enabled',
     });
   }
