@@ -138,6 +138,7 @@ def _restart_embedded_services() -> dict:
             "neg_audit_engine",
             "config",
             "cloud_sync",
+            "scifi_theme",
             "sub_mcp_bridge",
             "serve",
         ):
