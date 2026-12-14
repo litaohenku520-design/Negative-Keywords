@@ -87,7 +87,7 @@ const SHIPMENT_FIELDS = {
   name: [/^货件名称$/, /^shipment name$/], id: [/^货件编号$/, /^shipment id$/],
   status: [/^货件状态$/, /^shipment status$/],
   create: [/^货件创建时间$/, /^货件创建日期$/, /^创建时间$/, /^创建日期$/, /^发货日期$/, /^ship date$/, /^created at$/],
-  eta: [/^预计到货日期$/, /^预计到货$/, /^预计送达时段$/, /^estimated arrival.*$/, /^eta$/],
+  eta: [/^预计到货时间$/, /^预计到货日期$/, /^预计到货$/, /^预计到达时间$/, /^预计到达日期$/, /^预计送达时段$/, /^预计送达时间$/, /^预计送达日期$/, /^预计签收时间$/, /^预计签收日期$/, /^预计入库时间$/, /^estimated arrival.*$/, /^eta$/],
   method: [/^货运方式$/, /^运输方式$/, /^shipping method$/, /^shipment method$/],
   transitDays: [/^在途天数$/, /^运输天数$/, /^transit days$/],
   country: [/^国家$/, /^country$/], shipCount: [/^发货量.*$/, /^发货数量$/, /^货件数量$/, /^已发货数量$/, /^quantity shipped$/, /^units shipped$/],
