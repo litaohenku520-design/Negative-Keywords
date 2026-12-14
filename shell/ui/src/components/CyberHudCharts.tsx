@@ -15,18 +15,20 @@ export function CyberRadarRing({
   valueText,
   subText,
   percent,
-  color = '#00d4ff',
-  accentColor = '#6366f1',
-  size = 118,
+  color = '#2563eb',
+  accentColor = '#3b82f6',
+  size = 114,
 }: CyberRadarRingProps) {
   const clamped = Math.max(0, Math.min(100, Number.isFinite(percent) ? percent : 0));
-  const strokeWidth = 8;
-  const radius = (size - 22) / 2;
+  const strokeWidth = 9;
+  const radius = (size - 20) / 2;
   const cx = size / 2;
   const cy = size / 2;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference * (1 - clamped / 100);
-  const gradId = `da-ring-${label.replace(/[^a-zA-Z0-9]/g, '')}-${size}`;
+  const gradId = `bw-ring-${label.replace(/[^a-zA-Z0-9]/g, '')}-${size}`;
+  const safeColor = color === '#00d4ff' || color === '#00f0ff' ? '#2563eb' : color === '#10f5a0' ? '#10b981' : color === '#ff4d6d' ? '#ef4444' : color === '#ffb020' ? '#f59e0b' : color;
+  const safeAccent = accentColor === '#00d4ff' || accentColor === '#00f0ff' ? '#3b82f6' : accentColor === '#6366f1' ? '#6366f1' : accentColor === '#ff4d6d' ? '#f97316' : accentColor;
 
   return (
     <div
@@ -36,50 +38,21 @@ export function CyberRadarRing({
         alignItems: 'center',
         justifyContent: 'center',
         padding: '12px 10px',
-        clipPath: 'polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px)',
-        background:
-          'linear-gradient(#00f0ff, #00f0ff) top left / 12px 2px no-repeat,' +
-          'linear-gradient(#00f0ff, #00f0ff) top left / 2px 12px no-repeat,' +
-          'linear-gradient(#7c3aed, #7c3aed) bottom right / 12px 2px no-repeat,' +
-          'linear-gradient(#7c3aed, #7c3aed) bottom right / 2px 12px no-repeat,' +
-          'linear-gradient(155deg, rgba(10, 20, 42, 0.9) 0%, rgba(7, 13, 28, 0.94) 100%)',
-        border: '1px solid rgba(56, 189, 248, 0.24)',
-        boxShadow: '0 8px 24px -10px rgba(0, 240, 255, 0.24), inset 0 1px 0 rgba(125, 211, 252, 0.12)',
-        position: 'relative',
-        overflow: 'hidden',
+        borderRadius: 12,
+        background: '#ffffff',
+        border: '1px solid #dbeafe',
+        boxShadow: '0 2px 8px rgba(37, 99, 235, 0.06)',
+        height: '100%',
       }}
     >
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ display: 'block', overflow: 'visible' }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ display: 'block' }}>
         <defs>
           <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor={color} />
-            <stop offset="100%" stopColor={accentColor} />
+            <stop offset="0%" stopColor={safeColor} />
+            <stop offset="100%" stopColor={safeAccent} />
           </linearGradient>
-          <filter id={`${gradId}-glow`} x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation="2.6" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
         </defs>
-        <circle
-          cx={cx}
-          cy={cy}
-          r={radius + 6}
-          fill="none"
-          stroke="rgba(56, 189, 248, 0.18)"
-          strokeWidth="1"
-          strokeDasharray="4 6"
-        />
-        <circle
-          cx={cx}
-          cy={cy}
-          r={radius}
-          fill="none"
-          stroke="rgba(56, 189, 248, 0.12)"
-          strokeWidth={strokeWidth}
-        />
+        <circle cx={cx} cy={cy} r={radius} fill="none" stroke="#eff6ff" strokeWidth={strokeWidth} />
         <circle
           cx={cx}
           cy={cy}
@@ -91,17 +64,16 @@ export function CyberRadarRing({
           strokeDasharray={circumference}
           strokeDashoffset={offset}
           transform={`rotate(-90 ${cx} ${cy})`}
-          filter={`url(#${gradId}-glow)`}
-          style={{ transition: 'stroke-dashoffset 0.6s cubic-bezier(0.22, 1, 0.36, 1)' }}
+          style={{ transition: 'stroke-dashoffset 0.5s ease' }}
         />
         <text
           x={cx}
-          y={cy - 2}
+          y={cy - 3}
           textAnchor="middle"
           dominantBaseline="middle"
-          fill="#e6f1ff"
-          fontSize={size >= 110 ? 18 : 15}
-          fontWeight={800}
+          fill="#0f172a"
+          fontSize={18}
+          fontWeight={700}
           style={{ fontVariantNumeric: 'tabular-nums' }}
         >
           {valueText}
@@ -109,28 +81,18 @@ export function CyberRadarRing({
         {subText && (
           <text
             x={cx}
-            y={cy + 16}
+            y={cy + 15}
             textAnchor="middle"
             dominantBaseline="middle"
-            fill="#7dd3fc"
+            fill="#64748b"
             fontSize={10}
-            fontWeight={600}
+            fontWeight={500}
           >
             {subText}
           </text>
         )}
       </svg>
-      <div
-        style={{
-          marginTop: 6,
-          fontSize: 11,
-          fontWeight: 700,
-          letterSpacing: '0.06em',
-          color: '#9bb2d4',
-          textTransform: 'uppercase',
-          textAlign: 'center',
-        }}
-      >
+      <div style={{ marginTop: 6, fontSize: 12, fontWeight: 600, color: '#1e3a8a', textAlign: 'center' }}>
         {label}
       </div>
     </div>
@@ -154,53 +116,47 @@ export function CyberBarChart({
   maxOverride?: number;
 }) {
   const maxVal = maxOverride ?? Math.max(1, ...items.map((i) => Math.abs(i.value)));
+  const normalizeColor = (c?: string) => {
+    if (!c || c === '#00d4ff' || c === '#00f0ff') return '#2563eb';
+    if (c === '#10f5a0') return '#10b981';
+    if (c === '#ff4d6d') return '#ef4444';
+    if (c === '#ffb020') return '#f59e0b';
+    if (c === '#818cf8') return '#6366f1';
+    return c;
+  };
 
   return (
     <div
       style={{
         padding: '14px 16px',
-        clipPath: 'polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px)',
-        background:
-          'linear-gradient(#00f0ff, #00f0ff) top left / 14px 2px no-repeat,' +
-          'linear-gradient(#00f0ff, #00f0ff) top left / 2px 14px no-repeat,' +
-          'linear-gradient(#7c3aed, #7c3aed) bottom right / 14px 2px no-repeat,' +
-          'linear-gradient(#7c3aed, #7c3aed) bottom right / 2px 14px no-repeat,' +
-          'linear-gradient(155deg, rgba(10, 20, 42, 0.9) 0%, rgba(7, 13, 28, 0.94) 100%)',
-        border: '1px solid rgba(56, 189, 248, 0.24)',
-        boxShadow: '0 8px 24px -10px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(125, 211, 252, 0.1)',
+        borderRadius: 12,
+        background: '#ffffff',
+        border: '1px solid #dbeafe',
+        boxShadow: '0 2px 8px rgba(37, 99, 235, 0.06)',
         height: '100%',
       }}
     >
-      <div className="da-hud-label" style={{ marginBottom: 12 }}>
+      <div style={{ fontSize: 12.5, fontWeight: 700, color: '#1e3a8a', marginBottom: 12 }}>
         {title}
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
         {items.map((item) => {
           const pct = Math.max(2, Math.min(100, (Math.abs(item.value) / maxVal) * 100));
-          const barColor = item.color || '#00d4ff';
+          const barColor = normalizeColor(item.color);
           return (
             <div key={item.label}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, fontSize: 12 }}>
-                <span style={{ color: '#cbd5e1', fontWeight: 500 }}>{item.label}</span>
+                <span style={{ color: '#334155', fontWeight: 500 }}>{item.label}</span>
                 <span style={{ color: barColor, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{item.display}</span>
               </div>
-              <div
-                style={{
-                  height: 8,
-                  borderRadius: 999,
-                  background: 'rgba(56, 189, 248, 0.1)',
-                  border: '1px solid rgba(56, 189, 248, 0.16)',
-                  overflow: 'hidden',
-                }}
-              >
+              <div style={{ height: 8, borderRadius: 999, background: '#eff6ff', overflow: 'hidden' }}>
                 <div
                   style={{
                     width: `${pct}%`,
                     height: '100%',
                     borderRadius: 999,
-                    background: `linear-gradient(90deg, ${barColor}99 0%, ${barColor} 100%)`,
-                    boxShadow: `0 0 12px ${barColor}88`,
-                    transition: 'width 0.5s cubic-bezier(0.22, 1, 0.36, 1)',
+                    background: barColor,
+                    transition: 'width 0.45s ease',
                   }}
                 />
               </div>
@@ -255,123 +211,87 @@ export function CyberHourlyWave({
     <div
       style={{
         padding: '14px 16px 10px',
-        clipPath: 'polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px)',
-        background:
-          'linear-gradient(#00f0ff, #00f0ff) top left / 16px 2px no-repeat,' +
-          'linear-gradient(#00f0ff, #00f0ff) top left / 2px 16px no-repeat,' +
-          'linear-gradient(#7c3aed, #7c3aed) bottom right / 16px 2px no-repeat,' +
-          'linear-gradient(#7c3aed, #7c3aed) bottom right / 2px 16px no-repeat,' +
-          'linear-gradient(155deg, rgba(8, 17, 36, 0.94) 0%, rgba(5, 11, 24, 0.96) 100%)',
-        border: '1px solid rgba(0, 240, 255, 0.28)',
-        boxShadow: '0 10px 30px -12px rgba(0, 240, 255, 0.24), inset 0 1px 0 rgba(125, 211, 252, 0.14)',
+        borderRadius: 12,
+        background: '#ffffff',
+        border: '1px solid #dbeafe',
+        boxShadow: '0 2px 8px rgba(37, 99, 235, 0.06)',
         marginBottom: 14,
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
         <div>
-          <div className="da-hud-label">{title}</div>
-          {subtitle && <div style={{ fontSize: 11.5, color: '#8ba3c7', marginTop: 2 }}>{subtitle}</div>}
+          <div style={{ fontSize: 13, fontWeight: 700, color: '#1e3a8a' }}>{title}</div>
+          {subtitle && <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 2 }}>{subtitle}</div>}
         </div>
-        <div style={{ display: 'flex', gap: 14, fontSize: 11, color: '#9bb2d4' }}>
+        <div style={{ display: 'flex', gap: 14, fontSize: 11.5, color: '#475569' }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <span style={{ width: 10, height: 3, borderRadius: 2, background: '#00d4ff', boxShadow: '0 0 8px #00d4ff', display: 'inline-block' }} />
-            分时倍率波形
+            <span style={{ width: 10, height: 3, borderRadius: 2, background: '#2563eb', display: 'inline-block' }} />
+            分时倍率曲线
           </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <span style={{ width: 8, height: 8, borderRadius: 2, background: 'rgba(99, 102, 241, 0.55)', display: 'inline-block' }} />
-            历史订单热力柱
+            <span style={{ width: 8, height: 8, borderRadius: 2, background: '#bfdbfe', display: 'inline-block' }} />
+            历史订单分布
           </span>
         </div>
       </div>
       <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 210, display: 'block' }}>
         <defs>
-          <linearGradient id="daWaveLine" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#38bdf8" />
-            <stop offset="45%" stopColor="#00d4ff" />
-            <stop offset="80%" stopColor="#818cf8" />
-            <stop offset="100%" stopColor="#10f5a0" />
+          <linearGradient id="bwWaveArea" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="rgba(37, 99, 235, 0.22)" />
+            <stop offset="100%" stopColor="rgba(37, 99, 235, 0.01)" />
           </linearGradient>
-          <linearGradient id="daWaveArea" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="rgba(0, 212, 255, 0.3)" />
-            <stop offset="100%" stopColor="rgba(0, 212, 255, 0.0)" />
-          </linearGradient>
-          <filter id="daWaveGlow" x="-10%" y="-25%" width="120%" height="150%">
-            <feGaussianBlur stdDeviation="2.5" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
         </defs>
 
-        {/* Horizontal scan grid */}
         {[0, 0.25, 0.5, 0.75, 1].map((t) => {
           const val = maxM - (maxM - minM) * t;
           const y = padT + plotH * t;
           return (
             <g key={t}>
-              <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="rgba(56, 189, 248, 0.1)" strokeWidth="1" />
-              <text x={padL - 8} y={y + 3} textAnchor="end" fill="#6b87ae" fontSize="10" style={{ fontVariantNumeric: 'tabular-nums' }}>
+              <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#e2e8f0" strokeWidth="1" />
+              <text x={padL - 8} y={y + 3} textAnchor="end" fill="#64748b" fontSize="10" style={{ fontVariantNumeric: 'tabular-nums' }}>
                 {val.toFixed(2)}
               </text>
             </g>
           );
         })}
 
-        {/* Baseline 1.00 */}
         {baselineY >= padT && baselineY <= padT + plotH && (
-          <line
-            x1={padL}
-            y1={baselineY}
-            x2={width - padR}
-            y2={baselineY}
-            stroke="rgba(16, 245, 160, 0.45)"
-            strokeWidth="1"
-            strokeDasharray="5 5"
-          />
+          <line x1={padL} y1={baselineY} x2={width - padR} y2={baselineY} stroke="#10b981" strokeWidth="1" strokeDasharray="5 5" />
         )}
 
-        {/* Order telemetry bars */}
         {points.map((p, i) => {
           const ord = p.orders || 0;
           if (ord <= 0) return null;
           const barH = (ord / maxOrd) * (plotH * 0.48);
-          const bx = xOf(i) - 6;
-          const by = padT + plotH - barH;
           return (
             <rect
               key={`bar-${p.hour}`}
-              x={bx}
-              y={by}
+              x={xOf(i) - 6}
+              y={padT + plotH - barH}
               width={12}
               height={barH}
               rx={3}
-              fill="rgba(99, 102, 241, 0.34)"
-              stroke="rgba(129, 140, 248, 0.45)"
-              strokeWidth="0.6"
+              fill="#bfdbfe"
             />
           );
         })}
 
-        {/* Area & Glowing Line */}
-        <path d={areaPath} fill="url(#daWaveArea)" />
-        <path d={linePath} fill="none" stroke="url(#daWaveLine)" strokeWidth="2.8" strokeLinejoin="round" strokeLinecap="round" filter="url(#daWaveGlow)" />
+        <path d={areaPath} fill="url(#bwWaveArea)" />
+        <path d={linePath} fill="none" stroke="#2563eb" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
 
-        {/* Data nodes & labels */}
         {points.map((p, i) => {
           const cx = xOf(i);
           const cy = yOf(p.mult);
-          const nodeColor = p.color || '#00d4ff';
           return (
             <g key={`pt-${p.hour}`}>
               <title>{`${String(p.hour).padStart(2, '0')}:00 · 倍率 ${p.mult.toFixed(2)} · 订单 ${p.orders ?? 0} · ROAS ${(p.roas ?? 0).toFixed(2)}`}</title>
-              <circle cx={cx} cy={cy} r={3.6} fill="#050914" stroke={nodeColor} strokeWidth="2" />
+              <circle cx={cx} cy={cy} r={3.5} fill="#ffffff" stroke="#2563eb" strokeWidth="2" />
               {i % 2 === 0 && (
-                <text x={cx} y={cy - 9} textAnchor="middle" fill="#b8eaff" fontSize="9.5" fontWeight={700} style={{ fontVariantNumeric: 'tabular-nums' }}>
+                <text x={cx} y={cy - 9} textAnchor="middle" fill="#1e3a8a" fontSize="9.5" fontWeight={700} style={{ fontVariantNumeric: 'tabular-nums' }}>
                   {p.mult.toFixed(2)}
                 </text>
               )}
-              <text x={cx} y={height - 10} textAnchor="middle" fill="#6b87ae" fontSize="10" style={{ fontVariantNumeric: 'tabular-nums' }}>
+              <text x={cx} y={height - 10} textAnchor="middle" fill="#64748b" fontSize="10" style={{ fontVariantNumeric: 'tabular-nums' }}>
                 {String(p.hour).padStart(2, '0')}
               </text>
             </g>

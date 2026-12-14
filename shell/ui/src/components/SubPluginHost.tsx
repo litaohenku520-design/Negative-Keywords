@@ -96,7 +96,7 @@ function SubPluginHost({ pluginId, storeId, title, mcpApp, isDark, active }: Sub
             },
             hostContext: {
               ...hostCtx,
-              theme: 'dark',
+              theme: 'light',
               displayMode: 'inline',
             },
           },

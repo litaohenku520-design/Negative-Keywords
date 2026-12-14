@@ -5947,12 +5947,12 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
       </Modal>
 
       <style>{`
-        .row-deny > td { background: var(--neg-row-deny, rgba(255, 77, 109, 0.13)) !important; }
-        .row-keep > td { background: var(--neg-row-keep, rgba(16, 245, 160, 0.08)) !important; }
-        .row-review > td { background: var(--neg-row-review, rgba(255, 176, 32, 0.12)) !important; }
-        .row-deny:hover > td { background: var(--neg-row-deny-hover, rgba(255, 77, 109, 0.23)) !important; }
-        .row-keep:hover > td { background: var(--neg-row-keep-hover, rgba(16, 245, 160, 0.16)) !important; }
-        .row-review:hover > td { background: var(--neg-row-review-hover, rgba(255, 176, 32, 0.22)) !important; }
+        .row-deny > td { background: var(--neg-row-deny, #fff1f2) !important; }
+        .row-keep > td { background: var(--neg-row-keep, #f0fdf4) !important; }
+        .row-review > td { background: var(--neg-row-review, #fffbeb) !important; }
+        .row-deny:hover > td { background: var(--neg-row-deny-hover, #ffe4e6) !important; }
+        .row-keep:hover > td { background: var(--neg-row-keep-hover, #dcfce7) !important; }
+        .row-review:hover > td { background: var(--neg-row-review-hover, #fef3c7) !important; }
       `}</style>
     </div>
   );};

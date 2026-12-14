@@ -381,17 +381,15 @@ export default function ErpCockpitPanel({ mcpApp, storeId, storeName, isDark, on
                         size="small"
                         hoverable
                         style={{
-                          borderColor: mod.status === 'ready' ? 'rgba(0, 212, 255, 0.36)' : 'rgba(56, 189, 248, 0.14)',
-                          background: mod.status === 'ready'
-                            ? 'linear-gradient(155deg, rgba(12, 28, 56, 0.86) 0%, rgba(8, 17, 36, 0.9) 100%)'
-                            : 'rgba(8, 15, 30, 0.65)',
+                          borderColor: mod.status === 'ready' ? '#bfdbfe' : '#e2e8f0',
+                          background: mod.status === 'ready' ? '#f8fbff' : '#ffffff',
                           height: '100%',
                         }}
                       >
                         <Space direction="vertical" size={4} style={{ width: '100%' }}>
                           <Row justify="space-between" align="middle">
-                            <Text strong style={{ color: '#e6f1ff' }}>{mod.title}</Text>
-                            <Tag color={mod.status === 'ready' ? 'cyan' : 'default'}>
+                            <Text strong style={{ color: '#1e3a8a' }}>{mod.title}</Text>
+                            <Tag color={mod.status === 'ready' ? 'blue' : 'default'}>
                               {mod.status === 'ready' ? '已就绪' : '暂无数据'}
                             </Tag>
                           </Row>
