@@ -2048,6 +2048,21 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
   const [asinCompatGroups, setAsinCompatGroups] = useState<string[][]>([['IP16e', 'IP17e'], ['IP17 Pro Max', 'IP18 Pro Max']]);
   const [asinCompatModalOpen, setAsinCompatModalOpen] = useState(false);
   const [asinCompatDraft, setAsinCompatDraft] = useState<string[]>([]);
+  const [missingCampaignModal, setMissingCampaignModal] = useState<{
+    open: boolean;
+    mode: 'keyword_template' | 'asin_template' | 'asin_folder';
+    exportScope: string;
+    exportScopeLabel: string;
+    items: { campaignName: string; count: number; draftId: string }[];
+    saving: boolean;
+  }>({
+    open: false,
+    mode: 'asin_template',
+    exportScope: '',
+    exportScopeLabel: '',
+    items: [],
+    saving: false,
+  });
 
   useEffect(() => {
     apiFetch('/api/asin/compatible-groups')
@@ -3146,14 +3161,54 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
     }
   }, [autoAsinPendingFile, autoAsinMapping, campaignIdMappings, activeShopKey, activeMarketplace, asinCompatGroups]);
 
-  const handleExportAsinFolder = useCallback(async () => {
+  const handleExportAsinFolder = useCallback(async (opts?: { skipMissingCheck?: boolean; overrideIds?: Record<string, string> }) => {
     if (asinRows.length === 0) {
       message.warning('当前没有可导出的判定记录');
       return;
     }
+    const skipMissingCheck = opts?.skipMissingCheck === true;
+    const overrideIds = opts?.overrideIds || {};
+    const exportScope = normalizeCampaignScope(asinExportScope || defaultCampaignIdExportScope);
+    const selectedExportScope = campaignIdScopeOptions.find(option => option.scope === exportScope)
+      || campaignIdScopeOptions.find(option => option.scope === defaultCampaignIdExportScope);
+    const exportScopeAliases = campaignIdScopeAliases(selectedExportScope, campaignIdScopeOptions);
+    const sameScope = (row: AsinRow) => normalizeCampaignScope(row.scope) === exportScope;
+
+    const resolvedRows = asinRows.map((r) => {
+      const normName = normalizeCampaignName(r.campaignName || '');
+      const resolved = resolveCampaignId(campaignIdMappings, r.campaignName, exportScope, exportScopeAliases);
+      const cid = overrideIds[normName] || resolved.campaignId || (sameScope(r) ? r.campaignId : '') || r.campaignId || '';
+      return { ...r, campaignId: cid };
+    });
+
+    if (!skipMissingCheck) {
+      const missingMap = new Map<string, { campaignName: string; count: number }>();
+      for (const r of resolvedRows) {
+        if (r.decision !== 'deny') continue;
+        if (String(r.campaignId || '').trim()) continue;
+        const name = String(r.campaignName || '').trim();
+        if (!name) continue;
+        const key = normalizeCampaignName(name);
+        const cur = missingMap.get(key);
+        if (cur) cur.count += 1;
+        else missingMap.set(key, { campaignName: name, count: 1 });
+      }
+      if (missingMap.size > 0) {
+        setMissingCampaignModal({
+          open: true,
+          mode: 'asin_folder',
+          exportScope,
+          exportScopeLabel: campaignIdScopeLabel(selectedExportScope),
+          items: Array.from(missingMap.values()).map(v => ({ ...v, draftId: '' })),
+          saving: false,
+        });
+        return;
+      }
+    }
+
     setAsinFolderExporting(true);
     try {
-      const rawItems = asinRows.map(r => ({
+      const rawItems = resolvedRows.map(r => ({
         ...(r.rawRow || {}),
         '判定': r.decisionLabel || (r.decision === 'deny' ? '否定' : r.decision === 'keep' ? '保留' : '待复核'),
         '商品详情标题': r.title || '',
@@ -3216,7 +3271,7 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
     } finally {
       setAsinFolderExporting(false);
     }
-  }, [asinRows, asinNegativeScope, asinExportScope, activeMarketplace]);
+  }, [asinRows, asinNegativeScope, asinExportScope, activeMarketplace, campaignIdMappings, campaignIdScopeOptions, defaultCampaignIdExportScope]);
 
   const handleExportAsinFullExcel = useCallback(() => {
     if (asinRows.length === 0) {
@@ -3833,7 +3888,9 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
    * 导入时，才允许使用报告自身携带的 ID。绝不使用其它站点的同名活动 ID。
    * 活动级否词永远清空 Ad Group ID。
    */
-  const handleExportAmazonTemplate = useCallback(async () => {
+  const handleExportAmazonTemplate = useCallback(async (opts?: { skipMissingCheck?: boolean; overrideIds?: Record<string, string> }) => {
+    const skipMissingCheck = opts?.skipMissingCheck === true;
+    const overrideIds = opts?.overrideIds || {};
     let mappedCampaignIdCount = 0;
     let ambiguousCampaignIdCount = 0;
     // 导出前重新读取后端拓词，确保刚在“机型词组”页保存的关键词立即生效，
@@ -3891,7 +3948,8 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
         || (rowStoreScope === selectedExportScope?.storeId
           && selectedExportScope?.marketplace === normalizeCampaignScope(activeMarketplaceRef.current));
       const resolved = resolveCampaignId(campaignIdMappings, matchName, exportStoreScope, exportScopeAliases);
-      const campaignId = resolved.campaignId || (rowBelongsToExportStore ? row.campaignId || '' : '');
+      const overrideId = overrideIds[normalizeCampaignName(matchName)] || '';
+      const campaignId = overrideId || resolved.campaignId || (rowBelongsToExportStore ? row.campaignId || '' : '');
       const campaignIdAmbiguous = resolved.ambiguous || (!campaignId && rowBelongsToExportStore && row.campaignIdAmbiguous);
       if (resolved.campaignId) mappedCampaignIdCount += 1;
       if (campaignIdAmbiguous) ambiguousCampaignIdCount += 1;
@@ -3910,6 +3968,30 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
         tag: row.tag,
       };
     });
+    if (!skipMissingCheck) {
+      const missingMap = new Map<string, { campaignName: string; count: number }>();
+      for (const r of enrichedRows) {
+        if (r.decision !== 'deny') continue;
+        if (String(r.campaignId || '').trim()) continue;
+        const name = String(r.campaignIdMatchName || r.campaign || '').trim();
+        if (!name) continue;
+        const key = normalizeCampaignName(name);
+        const cur = missingMap.get(key);
+        if (cur) cur.count += 1;
+        else missingMap.set(key, { campaignName: name, count: 1 });
+      }
+      if (missingMap.size > 0) {
+        setMissingCampaignModal({
+          open: true,
+          mode: 'keyword_template',
+          exportScope: exportStoreScope,
+          exportScopeLabel: campaignIdScopeLabel(selectedExportScope),
+          items: Array.from(missingMap.values()).map(v => ({ ...v, draftId: '' })),
+          saving: false,
+        });
+        return;
+      }
+    }
     const result = buildAmazonNegativeTemplateRows(enrichedRows.map(row => ({
       key: row.key,
       index: row.index,
@@ -4081,11 +4163,45 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
   }, [activeMarketplaceRef, activeStoreScopeRef, amazonNegativeMatchMode, amazonNegativeScope, campaignIdExportStore, campaignIdMappings, campaignIdScopeOptions, data, defaultCampaignIdExportScope]);
 
   /** 导出 ASIN 判定结果为 Amazon Negative Product Targeting 模板。 */
-  const handleExportNegativeAsinTemplate = useCallback(async () => {
+  const handleExportNegativeAsinTemplate = useCallback(async (opts?: { skipMissingCheck?: boolean; overrideIds?: Record<string, string> }) => {
+    const skipMissingCheck = opts?.skipMissingCheck === true;
+    const overrideIds = opts?.overrideIds || {};
     const deniedRows = asinRows.filter(row => row.decision === 'deny');
     if (deniedRows.length === 0) {
       message.warning('当前没有明确判定为“否定”的 ASIN');
       return;
+    }
+
+    const preExportScope = normalizeCampaignScope(asinExportScope || defaultCampaignIdExportScope);
+    const preSelectedScope = campaignIdScopeOptions.find(option => option.scope === preExportScope)
+      || campaignIdScopeOptions.find(option => option.scope === defaultCampaignIdExportScope);
+    const preScopeAliases = campaignIdScopeAliases(preSelectedScope, campaignIdScopeOptions);
+    const preSameScope = (row: AsinRow) => normalizeCampaignScope(row.scope) === preExportScope;
+    if (!skipMissingCheck) {
+      const missingMap = new Map<string, { campaignName: string; count: number }>();
+      for (const row of deniedRows) {
+        const resolved = resolveCampaignId(campaignIdMappings, row.campaignName, preExportScope, preScopeAliases);
+        const overrideId = overrideIds[normalizeCampaignName(row.campaignName)] || '';
+        const cid = overrideId || resolved.campaignId || (preSameScope(row) ? row.campaignId : '');
+        if (String(cid || '').trim()) continue;
+        const name = String(row.campaignName || '').trim();
+        if (!name) continue;
+        const key = normalizeCampaignName(name);
+        const cur = missingMap.get(key);
+        if (cur) cur.count += 1;
+        else missingMap.set(key, { campaignName: name, count: 1 });
+      }
+      if (missingMap.size > 0) {
+        setMissingCampaignModal({
+          open: true,
+          mode: 'asin_template',
+          exportScope: preExportScope,
+          exportScopeLabel: campaignIdScopeLabel(preSelectedScope),
+          items: Array.from(missingMap.values()).map(v => ({ ...v, draftId: '' })),
+          saving: false,
+        });
+        return;
+      }
     }
 
     setAsinTemplateExporting(true);
@@ -4143,7 +4259,8 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
           exportScope,
           exportScopeAliases,
         );
-        const campaignId = resolvedCampaign.campaignId || (sameScope(row) ? row.campaignId : '');
+        const overrideId = overrideIds[normalizeCampaignName(row.campaignName)] || '';
+        const campaignId = overrideId || resolvedCampaign.campaignId || (sameScope(row) ? row.campaignId : '');
         return {
           asin: row.asin,
           decision: row.decision,
@@ -5880,6 +5997,126 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
           </>
         )}
       </Drawer>
+
+      <Modal
+        title="补全缺失的广告活动 Campaign ID"
+        open={missingCampaignModal.open}
+        width={680}
+        maskClosable={false}
+        onCancel={() => setMissingCampaignModal(prev => ({ ...prev, open: false }))}
+        footer={[
+          <Button
+            key="cancel"
+            onClick={() => setMissingCampaignModal(prev => ({ ...prev, open: false }))}
+            disabled={missingCampaignModal.saving}
+          >
+            取消
+          </Button>,
+          <Button
+            key="skip"
+            disabled={missingCampaignModal.saving}
+            onClick={() => {
+              const mode = missingCampaignModal.mode;
+              setMissingCampaignModal(prev => ({ ...prev, open: false }));
+              if (mode === 'keyword_template') void handleExportAmazonTemplate({ skipMissingCheck: true });
+              else if (mode === 'asin_folder') void handleExportAsinFolder({ skipMissingCheck: true });
+              else void handleExportNegativeAsinTemplate({ skipMissingCheck: true });
+            }}
+          >
+            暂不填写，跳过并导出
+          </Button>,
+          <Button
+            key="save"
+            type="primary"
+            loading={missingCampaignModal.saving}
+            onClick={async () => {
+              const filled = missingCampaignModal.items
+                .map(it => ({ ...it, draftId: String(it.draftId || '').trim() }))
+                .filter(it => it.draftId);
+              if (filled.length === 0) {
+                message.warning('请至少填写 1 个广告活动的 Campaign ID，或点击「暂不填写，跳过并导出」');
+                return;
+              }
+              setMissingCampaignModal(prev => ({ ...prev, saving: true }));
+              try {
+                const nowIso = new Date().toISOString();
+                const scope = missingCampaignModal.exportScope || defaultCampaignIdExportScope;
+                const overrideIds: Record<string, string> = {};
+                const nextRecords: CampaignIdMappingRecord[] = [];
+                const filledKeySet = new Set<string>();
+                for (const item of filled) {
+                  const norm = normalizeCampaignName(item.campaignName);
+                  overrideIds[norm] = item.draftId;
+                  filledKeySet.add(`${scope}\u0000${norm}`);
+                  nextRecords.push({
+                    campaignName: item.campaignName,
+                    campaignId: item.draftId,
+                    storeMarketplace: scope,
+                    sourceFile: '导出前手动补全',
+                    updatedAt: nowIso,
+                  });
+                }
+                const mergedMappings = [
+                  ...campaignIdMappings.filter(m => !filledKeySet.has(`${normalizeCampaignScope(m.storeMarketplace)}\u0000${normalizeCampaignName(m.campaignName)}`)),
+                  ...nextRecords,
+                ];
+                await saveCampaignIdMappings(mergedMappings);
+                setAsinRows(prev => prev.map(r => {
+                  const norm = normalizeCampaignName(r.campaignName || '');
+                  return overrideIds[norm] ? { ...r, campaignId: overrideIds[norm] } : r;
+                }));
+                setData(prev => prev.map(r => {
+                  const norm = normalizeCampaignName(r.campaignIdMatchName || r.campaign || '');
+                  return overrideIds[norm] ? { ...r, campaignId: overrideIds[norm], campaignIdScope: scope } : r;
+                }));
+                message.success(`已保存 ${filled.length} 条 Campaign ID 映射到后端，正在继续导出...`);
+                const mode = missingCampaignModal.mode;
+                setMissingCampaignModal(prev => ({ ...prev, open: false, saving: false }));
+                if (mode === 'keyword_template') await handleExportAmazonTemplate({ skipMissingCheck: true, overrideIds });
+                else if (mode === 'asin_folder') await handleExportAsinFolder({ skipMissingCheck: true, overrideIds });
+                else await handleExportNegativeAsinTemplate({ skipMissingCheck: true, overrideIds });
+              } catch (err: any) {
+                message.error(`保存映射失败: ${err?.message || err}`);
+                setMissingCampaignModal(prev => ({ ...prev, saving: false }));
+              }
+            }}
+          >
+            保存至后端并继续导出
+          </Button>,
+        ]}
+      >
+        <Space direction="vertical" style={{ width: '100%' }} size={10}>
+          <Alert
+            type="warning"
+            showIcon
+            message={`检测到 ${missingCampaignModal.items.length} 个待否定广告活动尚未匹配 Campaign ID（当前作用域：${missingCampaignModal.exportScopeLabel || missingCampaignModal.exportScope}）`}
+            description="请填写对应广告活动的 Campaign ID；点击「保存至后端并继续导出」后，将自动保存到后端映射库并立即写入本次导出文件。"
+          />
+          <div style={{ maxHeight: 360, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {missingCampaignModal.items.map((item, idx) => (
+              <Flex key={item.campaignName} align="center" gap={10} style={{ padding: '6px 10px', background: '#f8fafc', borderRadius: 6, border: '1px solid #e2e8f0' }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <Text code copyable style={{ fontSize: 12.5 }}>{item.campaignName}</Text>
+                  <Tag color="red" style={{ marginLeft: 8 }}>{item.count} 条待否定</Tag>
+                </div>
+                <Input
+                  size="small"
+                  style={{ width: 220 }}
+                  placeholder="输入或粘贴 Campaign ID"
+                  value={item.draftId}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setMissingCampaignModal(prev => ({
+                      ...prev,
+                      items: prev.items.map((it, i) => (i === idx ? { ...it, draftId: val } : it)),
+                    }));
+                  }}
+                />
+              </Flex>
+            ))}
+          </div>
+        </Space>
+      </Modal>
 
       <Modal
         title="ASIN 否定 · 通用机型设置（互通用机型将自动保留不否定）"
