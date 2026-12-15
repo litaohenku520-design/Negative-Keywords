@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button, ConfigProvider, Drawer, Flex, Input, Modal, Select, Space, Tag, Tooltip, Typography, message, theme as antdTheme } from 'antd';
 import {
-  AppstoreOutlined,
   BarChartOutlined,
   CalendarOutlined,
   ClearOutlined,
@@ -10,20 +9,15 @@ import {
   CloudUploadOutlined,
   CompassOutlined,
   DatabaseOutlined,
-  LineChartOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   MessageOutlined,
   PlusOutlined,
-  RadarChartOutlined,
   ReloadOutlined,
   RobotOutlined,
-  ScheduleOutlined,
   SendOutlined,
   ShopOutlined,
-  StarOutlined,
   StopOutlined,
-  TrophyOutlined,
 } from '@ant-design/icons';
 import {
   App as McpApp,
@@ -34,12 +28,7 @@ import NegKeywordTool from './index';
 import RoasMerge from './roas/index';
 import SubPluginHost from './components/SubPluginHost';
 import { callServerToolQueued } from './mcpCallQueue';
-import AbaRankPanel from './components/AbaRankPanel';
 import DaypartingV33Panel from './components/DaypartingV33Panel';
-import ReviewAuditPanel from './components/ReviewAuditPanel';
-import ErpCockpitPanel from './components/ErpCockpitPanel';
-import BsrMonitorPanel from './components/BsrMonitorPanel';
-import CompetitorMonitorPanel from './components/CompetitorMonitorPanel';
 import { setGlobalStoreState } from './shims/erpShims';
 
 const { Text } = Typography;
@@ -76,21 +65,11 @@ class ErrorBoundary extends React.Component<
 
 type ModuleKey =
   | 'planner'
-  | 'erp-cockpit'
   | 'neg'
   | 'dayparting'
   | 'roas'
-  | 'ad-scout'
-  | 'sales-hub'
-  | 'weekly-planner'
   | 'erp-workbench'
-  | 'product-hub'
-  | 'xydc'
-  | 'aba-rank'
-  | 'bsr-monitor'
-  | 'competitor-monitor'
-  | 'review-audit'
-  | 'monthly-report';
+  | 'xydc';
 
 interface SidebarModule {
   key: ModuleKey;
@@ -129,21 +108,11 @@ interface CloudSyncState {
 
 const MODULES: SidebarModule[] = [
   { key: 'planner', label: '运营计划', group: '工作台主页', icon: <CalendarOutlined />, subPluginId: 'amz-ops-planner', badge: '主' },
-  { key: 'erp-cockpit', label: 'ERP 经营驾驶舱', group: '工作台主页', icon: <RadarChartOutlined />, badge: 'ERP' },
   { key: 'neg', label: '否词助手', group: '广告工具', icon: <StopOutlined /> },
   { key: 'dayparting', label: '分时调价优化', group: '广告工具', icon: <ClockCircleOutlined /> },
   { key: 'roas', label: '搜索词劣词优化', group: '广告工具', icon: <BarChartOutlined /> },
-  { key: 'ad-scout', label: '广告数据汇总', group: '广告工具', icon: <RadarChartOutlined />, subPluginId: 'upbestks-ad-scout' },
-  { key: 'weekly-planner', label: '周广告复盘优化', group: '广告工具', icon: <ScheduleOutlined />, subPluginId: 'upbestks-weekly-planner' },
-  { key: 'sales-hub', label: '销售采购与补货', group: '经营与选品', icon: <LineChartOutlined />, subPluginId: 'upbestks-sales-hub' },
   { key: 'erp-workbench', label: '库存销售分析', group: '经营与选品', icon: <DatabaseOutlined />, subPluginId: 'upbestks-erp-workbench' },
-  { key: 'product-hub', label: '产品库', group: '经营与选品', icon: <AppstoreOutlined />, subPluginId: 'upbestks-product-hub' },
   { key: 'xydc', label: '西柚竞品分析', group: '经营与选品', icon: <CompassOutlined />, subPluginId: 'xydc-asin-analyzer' },
-  { key: 'aba-rank', label: '搜索词排名统计', group: '经营与选品', icon: <LineChartOutlined />, badge: '新' },
-  { key: 'bsr-monitor', label: '机型 BSR 监控', group: '经营与选品', icon: <TrophyOutlined />, badge: '新' },
-  { key: 'competitor-monitor', label: '竞品监控', group: '经营与选品', icon: <RadarChartOutlined />, badge: '新' },
-  { key: 'review-audit', label: '评价与差评统计', group: '经营与选品', icon: <StarOutlined />, badge: '新' },
-  { key: 'monthly-report', label: '月报汇总', group: '经营与选品', icon: <BarChartOutlined />, subPluginId: 'upbestks-monthly-report', badge: '新' },
 ];
 
 function RootApp() {
@@ -1327,54 +1296,6 @@ function RootApp() {
                 return (
                   <div key={`${mod.key}-${storeVersion}`} style={{ display: visible ? 'block' : 'none' }}>
                     <RoasMerge />
-                  </div>
-                );
-              }
-              if (mod.key === 'aba-rank') {
-                return (
-                  <div key={mod.key} style={{ display: visible ? 'block' : 'none' }}>
-                    <AbaRankPanel />
-                  </div>
-                );
-              }
-              if (mod.key === 'bsr-monitor') {
-                return (
-                  <div key={mod.key} style={{ display: visible ? 'block' : 'none' }}>
-                    <BsrMonitorPanel />
-                  </div>
-                );
-              }
-              if (mod.key === 'competitor-monitor') {
-                return (
-                  <div key={`${mod.key}-${storeVersion}`} style={{ display: visible ? 'block' : 'none' }}>
-                    <CompetitorMonitorPanel />
-                  </div>
-                );
-              }
-              if (mod.key === 'erp-cockpit') {
-                return (
-                  <div key={`${mod.key}-${storeVersion}`} style={{ display: visible ? 'block' : 'none' }}>
-                    <ErpCockpitPanel
-                      mcpApp={mcpAppRef.current}
-                      storeId={activeStoreId}
-                      storeName={currentStoreObj?.name || activeStoreId}
-                      isDark={isDark}
-                      onNavigateModule={(key) => {
-                        const target = key as ModuleKey;
-                        setActiveKey(target);
-                        setMountedKeys((prev) => (prev.includes(target) ? prev : [...prev, target]));
-                      }}
-                    />
-                  </div>
-                );
-              }
-              if (mod.key === 'review-audit') {
-                return (
-                  <div key={`${mod.key}-${storeVersion}`} style={{ display: visible ? 'block' : 'none' }}>
-                    <ReviewAuditPanel
-                      storeId={activeStoreId}
-                      storeName={currentStoreObj?.name || activeStoreId}
-                    />
                   </div>
                 );
               }
