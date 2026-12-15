@@ -1987,6 +1987,8 @@ const RoasMerge: React.FC = () => {
           }
           const header = rowsToWrite[0];
           const levelColIdx = header.length - 3;
+          const actionColIdx = header.length - 1;
+          const abaStageColIdx = header.findIndex((h: any) => String(h ?? '') === ABA_STAGE_HEADER);
           for (let c = 0; c < header.length; c++) {
             const hRef = XLSX.utils.encode_cell({ r: 1, c });
             if (ws[hRef]) ws[hRef].s = { ...(ws[hRef].s || {}), font: { ...(ws[hRef].s?.font || {}), bold: true } };
@@ -1999,6 +2001,20 @@ const RoasMerge: React.FC = () => {
                 if (ws[ref]) ws[ref].s = { ...(ws[ref].s || {}), fill: { fgColor: { rgb: bg.replace('#', '').toUpperCase() } } };
               }
             }
+            if (abaStageColIdx >= 0) {
+              const stageLabel = String(sheetRows[r][abaStageColIdx] ?? '');
+              const stageColor = ABA_LEVELS.find((lv) => lv.label === stageLabel)?.color
+                || (stageLabel === '未上榜' ? ABA_NO_RANK_COLOR : '#E2F0D9');
+              const stageRef = XLSX.utils.encode_cell({ r, c: abaStageColIdx });
+              if (ws[stageRef]) {
+                ws[stageRef].s = {
+                  ...(ws[stageRef].s || {}),
+                  fill: { fgColor: { rgb: stageColor.replace('#', '').toUpperCase() } },
+                  font: { ...(ws[stageRef].s?.font || {}), color: { rgb: '000000' } },
+                  alignment: { horizontal: 'center' },
+                };
+              }
+            }
             const lv = sheetRows[r][levelColIdx] as JudgeLevel;
             const rgb = (LEVEL_COLOR[lv] || '#BFBFBF').replace('#', '').toUpperCase();
             const lRef = XLSX.utils.encode_cell({ r, c: levelColIdx });
@@ -2008,6 +2024,10 @@ const RoasMerge: React.FC = () => {
                 font: { bold: true, color: { rgb: lv === '较差' ? '000000' : 'FFFFFF' } },
                 alignment: { horizontal: 'center' },
               };
+            }
+            const aRef = XLSX.utils.encode_cell({ r, c: actionColIdx });
+            if (ws[aRef]) {
+              ws[aRef].s = { ...(ws[aRef].s || {}), alignment: { horizontal: 'center' } };
             }
           }
           ws['!cols'] = header.map((_: any, ci: number) => ({ wch: ci >= levelColIdx ? 18 : 16 }));
@@ -3769,12 +3789,37 @@ const RoasMerge: React.FC = () => {
                       dataSource={previewRows}
                       pagination={{ pageSize: 15 }}
                       scroll={{ x: Math.max(800, header.length * 120) }}
-                      columns={header.map((h: any, ci: number) => ({
-                        title: String(h ?? ''),
-                        dataIndex: `c${ci}`,
-                        width: 130,
-                        ellipsis: true,
-                      }))}
+                      columns={header.map((h: any, ci: number) => {
+                        const hStr = String(h ?? '');
+                        const isAbaStage = hStr === ABA_STAGE_HEADER;
+                        const isLevel = ci === header.length - 3;
+                        const customBg = rc.columnColors?.[ci];
+                        return {
+                          title: hStr,
+                          dataIndex: `c${ci}`,
+                          width: isAbaStage || isLevel ? 140 : 130,
+                          ellipsis: !isAbaStage && !isLevel,
+                          align: isAbaStage || isLevel ? ('center' as const) : undefined,
+                          onCell: () => (customBg && !isAbaStage && !isLevel ? { style: { background: customBg } } : {}),
+                          render: isAbaStage
+                            ? (val: any) => {
+                                const stageLabel = String(val ?? '');
+                                const stageColor = ABA_LEVELS.find((lv) => lv.label === stageLabel)?.color
+                                  || (stageLabel === '未上榜' ? ABA_NO_RANK_COLOR : '#E2F0D9');
+                                return (
+                                  <Tag style={{ marginRight: 0, background: stageColor, color: '#000', border: 'none', fontWeight: 500 }}>
+                                    {stageLabel || '未上榜'}
+                                  </Tag>
+                                );
+                              }
+                            : isLevel
+                              ? (val: any) => {
+                                  const lv = val as JudgeLevel;
+                                  return <Tag color={levelToAntdColor(lv)} style={{ marginRight: 0 }}>{lv}</Tag>;
+                                }
+                              : undefined,
+                        };
+                      })}
                     />
                   </div>
                 ),

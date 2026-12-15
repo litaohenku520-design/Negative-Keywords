@@ -595,6 +595,92 @@ export interface JudgedSheet {
   columnColors?: (string | undefined)[]; // 每列背景色（主报告/追加列自定义色），供预览/导出着色
 }
 
+// 把主报告（或 30天）的核心 4 指标列 [ACOS, 花费, ROAS, 订单数] 统一排在 7天 列之前
+function reorderCoreMetricsBefore7d(
+  rows: any[][],
+  columnColors: (string | undefined)[],
+  baseDayLabel: string,
+): { rows: any[][]; columnColors: (string | undefined)[] } {
+  if (!rows.length || !rows[0]?.length) return { rows, columnColors };
+  const header = rows[0];
+  const totalCols = header.length;
+  const judgeStart = Math.max(0, totalCols - 3); // 末尾 3 列固定为 判定等级/命中规则/建议操作
+
+  const dayOf = (h: any): { day: string; prefixed: boolean; inner: string } => {
+    const s = String(h ?? '').trim();
+    const m = s.match(/^\((\d+)天\)(.+)$/);
+    if (m) return { day: m[1], prefixed: true, inner: m[2].trim() };
+    return { day: baseDayLabel, prefixed: false, inner: s };
+  };
+  const familyOf = (inner: string): 'acos' | 'spend' | 'roas' | 'orders' | null => {
+    if (/acos/i.test(inner)) return 'acos';
+    if (spendP(inner)) return 'spend';
+    if (roasP(inner)) return 'roas';
+    if (ordersP(inner)) return 'orders';
+    return null;
+  };
+
+  // 找到第一个 (7天) 列的索引作为锚点
+  let anchor7Idx = -1;
+  for (let ci = 0; ci < judgeStart; ci++) {
+    const info = dayOf(header[ci]);
+    if (info.prefixed && info.day === '7') {
+      anchor7Idx = ci;
+      break;
+    }
+  }
+  if (anchor7Idx < 0) return { rows, columnColors };
+
+  // 优先目标天数：主报告天数（若主报告非 7 天）；若主报告是 7 天，则找 30 天
+  const targetDay = baseDayLabel && baseDayLabel !== '7'
+    ? baseDayLabel
+    : (() => {
+        for (let ci = 0; ci < judgeStart; ci++) {
+          const info = dayOf(header[ci]);
+          if (info.prefixed && info.day === '30') return '30';
+        }
+        return '';
+      })();
+  if (!targetDay || targetDay === '7') return { rows, columnColors };
+
+  const order: ('acos' | 'spend' | 'roas' | 'orders')[] = ['acos', 'spend', 'roas', 'orders'];
+  const picked: Partial<Record<'acos' | 'spend' | 'roas' | 'orders', number>> = {};
+  for (let ci = 0; ci < judgeStart; ci++) {
+    const info = dayOf(header[ci]);
+    if (info.day !== targetDay) continue;
+    const fam = familyOf(info.inner);
+    if (fam && picked[fam] === undefined) {
+      picked[fam] = ci;
+    }
+  }
+
+  const coreIndices = order.map((f) => picked[f]).filter((idx): idx is number => idx !== undefined);
+  if (coreIndices.length === 0) return { rows, columnColors };
+
+  const coreSet = new Set(coreIndices);
+  const newOrder: number[] = [];
+  for (let ci = 0; ci < totalCols; ci++) {
+    if (ci === anchor7Idx) {
+      newOrder.push(...coreIndices);
+    }
+    if (!coreSet.has(ci)) {
+      newOrder.push(ci);
+    }
+  }
+
+  const newRows = rows.map((row, ri) =>
+    newOrder.map((origCi) => {
+      if (ri === 0 && coreSet.has(origCi)) {
+        const s = String(row[origCi] ?? '').trim();
+        return /^\(\d+天\)/.test(s) ? s : `(${targetDay}天)${s}`;
+      }
+      return row[origCi];
+    }),
+  );
+  const newColors = newOrder.map((origCi) => columnColors[origCi]);
+  return { rows: newRows, columnColors: newColors };
+}
+
 // 对一个推广类型分组：宽表合并（自动追加 花费/订单/ROAS/CTR）+ 套判定规则
 export function buildJudgedSheet(
   group: GroupReport[],
@@ -684,16 +770,18 @@ export function buildJudgedSheet(
     columnColors[ci] = mainColor || undefined;
   }
 
+  const reordered = reorderCoreMetricsBefore7d(out, columnColors, main.dayLabel);
+
   return {
     type,
-    rows: out,
+    rows: reordered.rows,
     counts,
     baseDayLabel: main.dayLabel,
     appendCols: finalAppend,
     extraHeaders: res.extraHeaders,
     matchedCounts: res.matchedCounts,
     nExtra: extras.length,
-    columnColors,
+    columnColors: reordered.columnColors,
     logs: res.logs,
   };
 }
