@@ -224,6 +224,19 @@ function matchesModelSeries(phrase: string, hints: string | string[]): boolean {
   return values.some(value => extractModelSeriesKey(value) === phraseSeries);
 }
 
+/** IP17Pro / IP17ProMax 活动不允许把 iPhone 18 相关词生成 negativePhrase（回退为整句 Exact）。 */
+function isProtectedIp18ForIp17Pro(phrase: string, hints: string | string[]): boolean {
+  const normPhrase = normalizeModelText(phrase);
+  if (!/(?:^|\s)(?:(?:iphone|ip)\s*18(?:\s|$)|18\s*(?:pro|max|plus|air)\b)/i.test(normPhrase)) {
+    return false;
+  }
+  const values = Array.isArray(hints) ? hints : [hints];
+  return values.some((v) => {
+    const compact = compactModelText(v);
+    return compact.includes('ip17pro') || compact.includes('iphone17pro');
+  });
+}
+
 /**
  * 找到“当前活动对应”的机型组。
  * 优先使用分类结果返回的完整组名；历史数据没有组名时，再用活动/机型中的
@@ -341,7 +354,7 @@ export function extractNegativePhraseTerm(searchTerm: string): string {
     // fold/flip 是手机壳功能或品类词，不能附着到前面的机型代码上：
     //   samsung galaxy a04s flip case → a04s
     // “e”后缀必须是独立尾缀；不能把下一单词 echtleder 的首字母并到型号里。
-    /\b(?:a|s|m|f|n|z)\s*[-/]?\s*\d{1,3}(?:\+|(?:\s*(?:ultra|active|lite|mini|plus|edge|pro|max|fe|5g|4g|e(?![a-z])|s(?![a-z]))))?(?:\s+(?:plus|ultra|pro|max|fe|edge|active|lite|mini))?/giu,
+    /\b(?:a|s|m|f|n|z)\s*[-/]?\s*\d{1,3}(?:\+|(?:\s*(?:ultra|active|lite|mini|plus|edge|pro|max|fe|5g|4g|e(?![a-z])|l(?![a-z])|s(?![a-z]))))?(?:\s+(?:plus|ultra|pro|max|fe|edge|active|lite|mini))?/giu,
     /\b(?:iphone|ip)\s*\d{1,2}(?:\s*(?:pro\s*max|pro|max|plus|mini|se|e|air))?\b/giu,
     /\bpixel\s*\d{1,2}(?:\s*(?:pro\s*xl|pro|xl|a))?\b/giu,
     /\b(?:galaxy\s+)?note\s*\d{1,2}(?:\s*(?:pro|plus|ultra))?\b/giu,
@@ -547,9 +560,10 @@ export function resolveNegativeKeyword(
       // 同系列机型不能扩大成 phrase negative：例如 iPhone Air 活动中的
       // "case for iphone 17"，以及 S21+ 活动中的 "s21 plus ..."。这些词
       // 仍按整句 Exact 否定，避免误伤同系列其它搜索词。
-      if (matchesModelSeries(phrase, context.modelGroupHints?.length
+      const hints = context.modelGroupHints?.length
         ? context.modelGroupHints
-        : clean(context.modelGroupName))) {
+        : clean(context.modelGroupName);
+      if (matchesModelSeries(phrase, hints) || isProtectedIp18ForIp17Pro(phrase, hints)) {
         return {
           keywordText: term,
           matchType: 'negativeExact',
