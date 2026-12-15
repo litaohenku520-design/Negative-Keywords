@@ -32,6 +32,7 @@ import { exportWorkbook } from '../shims/exportUtils';
 import { colIndexToLetter, mergeReports, computeSelfCheck, validateReportData, type AppendColConfig, type MatchMode } from './mergeCore';
 import {
   CAMPAIGN_LABELS, CAMPAIGN_TYPE_OPTIONS, detectCampaignTypeFromName,
+  getCampaignLabel, getCampaignTypeOptions,
   BRAND_RULES, BRAND_RULE_OPTIONS, buildRuleClassifiedSheets,
   buildAutoAppendCols, buildJudgedSheet, LEVEL_COLOR, LEVEL_DISPLAY, RULES, templateToRules, parseDayLabel,
   type BrandRuleProfile, type CampaignType, type JudgeLevel, type JudgedSheet, type RuleClassifiedSheet,
@@ -1654,7 +1655,7 @@ const RoasMerge: React.FC = () => {
         return resolved;
       };
       const brandLabel = brandRuleProfile === 'suanduck' ? 'SUANDUCK' : 'SUANPOT';
-      const modeLabel = adModeRuleOverride === 'byReport' ? '按报告各自广告模式' : CAMPAIGN_LABELS[adModeRuleOverride];
+      const modeLabel = adModeRuleOverride === 'byReport' ? '按报告各自广告模式' : getCampaignLabel(brandRuleProfile, adModeRuleOverride);
       if (activeTpl) log(`📐 判定规则模板生效：${activeTpl.name}（品牌：${brandLabel}，模式：${modeLabel}）`);
       else log(`📐 判定规则生效：${brandLabel} 否词规则（广告模式：${modeLabel}）`);
 
@@ -2857,10 +2858,10 @@ const RoasMerge: React.FC = () => {
             <Select
               value={adModeRuleOverride}
               onChange={(v: 'byReport' | CampaignType) => setAdModeRuleOverride(v)}
-              style={{ width: 185 }}
+              style={{ width: 210 }}
               options={[
                 { value: 'byReport', label: '按报告各自广告模式' },
-                ...CAMPAIGN_TYPE_OPTIONS,
+                ...getCampaignTypeOptions(brandRuleProfile),
               ]}
             />
           </Space>
@@ -3272,7 +3273,7 @@ const RoasMerge: React.FC = () => {
               ]}
             />
             <Text type="secondary">
-              当前 Sheet：{CAMPAIGN_LABELS[activeSheetData.type]}（{activeSheetData.rows.length - 1} 行，筛选后 {sheetDataSource.length} 行）
+              当前 Sheet：{getCampaignLabel(brandRuleProfile, activeSheetData.type)}（{activeSheetData.rows.length - 1} 行，筛选后 {sheetDataSource.length} 行）
             </Text>
           </Space>
 
@@ -3353,7 +3354,7 @@ const RoasMerge: React.FC = () => {
             destroyInactiveTabPane
             items={sheets.map((sh, i) => ({
               key: String(i),
-              label: `${CAMPAIGN_LABELS[sh.type]} (${sh.rows.length - 1})`,
+              label: `${getCampaignLabel(brandRuleProfile, sh.type)} (${sh.rows.length - 1})`,
             }))}
           />
 

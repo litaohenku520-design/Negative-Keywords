@@ -23,13 +23,41 @@ export const CAMPAIGN_LABELS: Record<CampaignType, string> = {
   exact: '精确推广',
   brand: '品牌推广',
   attackDefend: 'Attack & Defend',
-  videoBroad: '视频推广 / SBV & 广泛推广',
+  videoBroad: '视频推广 & 广泛推广',
 };
 
-export const CAMPAIGN_TYPE_OPTIONS = (Object.keys(CAMPAIGN_LABELS) as CampaignType[]).map((k) => ({
-  value: k,
-  label: CAMPAIGN_LABELS[k],
-}));
+export const BRAND_CAMPAIGN_LABELS: Record<BrandRuleProfile, Record<CampaignType, string>> = {
+  suanpot: {
+    auto: '自动推广',
+    exact: '精确推广',
+    brand: '品牌推广',
+    attackDefend: 'Attack & Defend',
+    videoBroad: '视频推广 & 广泛推广',
+  },
+  suanduck: {
+    auto: '自动&广泛推广',
+    exact: '精确推广',
+    brand: '品牌推广',
+    videoBroad: 'SBV',
+    attackDefend: 'Attack & Defend',
+  },
+};
+
+export const BRAND_CAMPAIGN_ORDER: Record<BrandRuleProfile, CampaignType[]> = {
+  suanpot: ['auto', 'exact', 'brand', 'attackDefend', 'videoBroad'],
+  suanduck: ['auto', 'exact', 'brand', 'videoBroad', 'attackDefend'],
+};
+
+export function getCampaignLabel(brand: BrandRuleProfile, type: CampaignType): string {
+  return BRAND_CAMPAIGN_LABELS[brand]?.[type] ?? CAMPAIGN_LABELS[type];
+}
+
+export function getCampaignTypeOptions(brand: BrandRuleProfile = 'suanpot'): { value: CampaignType; label: string }[] {
+  const order = BRAND_CAMPAIGN_ORDER[brand] ?? (Object.keys(CAMPAIGN_LABELS) as CampaignType[]);
+  return order.map((k) => ({ value: k, label: getCampaignLabel(brand, k) }));
+}
+
+export const CAMPAIGN_TYPE_OPTIONS = getCampaignTypeOptions('suanpot');
 
 // —— 文件名 → 推广类型 自动识别（上传时兜底，用户可在列表里手动改）——
 export function detectCampaignTypeFromName(name: string): CampaignType {
@@ -337,68 +365,68 @@ export function templateToRules(t: JudgeTemplate): Rule[] {
 const SUANPOT_RULES: Record<CampaignType, Rule[]> = {
   auto: [
     { level: '极差', sheetTag: '极差（立即否定）', criterionText: '30天花费≥30美金，且30天订单=0', desc: '30天花费≥30 且 30天订单=0', test: (c) => nn(c.spend30) >= 30 && (c.orders30 ?? -1) === 0 },
-    { level: '极差', sheetTag: '极差（立即否定）B', criterionText: '30天花费≥30美金，且最近7天、30天、65天ROAS均＜1.8，最近7天订单＜5', desc: '30天花费≥30 且 7/30/65天ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 30 && lt(c.roas7, 1.8) && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) && nn(c.orders7) < 5 },
+    { level: '极差', sheetTag: '极差（立即否定）B', criterionText: '30天花费≥30美金，且最近7天、30天、65天ROAS均＜1.8，最近7天订单＜5', desc: '30天花费≥30 且 7/30/65天ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 30 && lt(c.roas7, 1.8) && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) && lt(c.orders7, 5) },
     { level: '极差', sheetTag: '极差（立即否定）C', criterionText: '7天订单=0，7天花费＞20，且30天、65天ROAS均＜1.8', desc: '7天订单=0 且 7天花费>20 且 30/65天ROAS<1.8', test: (c) => (c.orders7 ?? -1) === 0 && nn(c.spend7) > 20 && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) },
     { level: '较差', sheetTag: '较差（待观察）', criterionText: '30天花费≥30美金，且最近7天、30天、65天ROAS均＜1.8，30天CTR＞2%', desc: '30天花费≥30 且 7/30/65天ROAS<1.8 且 30天CTR>2%', test: (c) => nn(c.spend30) >= 30 && lt(c.roas7, 1.8) && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) && nn(c.ctr30) > 2 },
     { level: '较差', sheetTag: '较差（待观察）B', criterionText: '30天花费≥30美金，且最近15天、30天、65天ROAS均＜1.8，但7天ROAS＞2且7天订单＞3', desc: '30天花费≥30 且 15/30/65天ROAS<1.8 但 7天ROAS>2 且 7天订单>3', test: (c) => nn(c.spend30) >= 30 && lt(c.roas15, 1.8) && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) && gt(c.roas7, 2) && nn(c.orders7) > 3 },
   ],
   exact: [
     { level: '极差', sheetTag: '极差（立即否定）A', criterionText: '15天花费≥20美金，且15天订单=0', desc: '15天花费≥20 且 15天订单=0', test: (c) => nn(c.spend15) >= 20 && (c.orders15 ?? -1) === 0 },
-    { level: '极差', sheetTag: '极差（立即否定）B', criterionText: '15天花费≥15美金，且最近7天、30天、65天ROAS均＜1.5，最近7天订单＜5 且 7天CTR＜2%', desc: '15天花费≥15 且 7/30/65天ROAS<1.5 且 7天订单<5 且 7天CTR<2%', test: (c) => nn(c.spend15) >= 15 && lt(c.roas7, 1.5) && lt(c.roas30, 1.5) && lt(c.roas65, 1.5) && nn(c.orders7) < 5 && lt(c.ctr7, 2) },
-    { level: '差', sheetTag: '差（降bid）', criterionText: '30天花费≥30美金，且最近7天、30天、65天ROAS均＜1.8，最近7天订单＜5', desc: '30天花费≥30 且 7/30/65天ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 30 && lt(c.roas7, 1.8) && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) && nn(c.orders7) < 5 },
+    { level: '极差', sheetTag: '极差（立即否定）B', criterionText: '15天花费≥15美金，且最近7天、30天、65天ROAS均＜1.5，最近7天订单＜5 且 7天CTR＜2%', desc: '15天花费≥15 且 7/30/65天ROAS<1.5 且 7天订单<5 且 7天CTR<2%', test: (c) => nn(c.spend15) >= 15 && lt(c.roas7, 1.5) && lt(c.roas30, 1.5) && lt(c.roas65, 1.5) && lt(c.orders7, 5) && lt(c.ctr7, 2) },
+    { level: '差', sheetTag: '差（降bid）', criterionText: '30天花费≥30美金，且最近7天、30天、65天ROAS均＜1.8，最近7天订单＜5', desc: '30天花费≥30 且 7/30/65天ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 30 && lt(c.roas7, 1.8) && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) && lt(c.orders7, 5) },
     { level: '较差', sheetTag: '较差（待观察）', criterionText: '30天花费≥30美金，且15天、30天、65天ROAS＜2，但最近7天ROAS＞2且7天订单＞3', desc: '30天花费≥30 且 15/30/65天ROAS<2 但 7天ROAS>2 且 7天订单>3', test: (c) => nn(c.spend30) >= 30 && lt(c.roas15, 2) && lt(c.roas30, 2) && lt(c.roas65, 2) && gt(c.roas7, 2) && nn(c.orders7) > 3 },
   ],
   brand: [
-    { level: '极差', sheetTag: '极差（立即否定）A', criterionText: '30天花费≥30美金，且最近7天、30天、65天ROAS均＜1.5，最近7天订单＜5', desc: '30天花费≥30 且 7/30/65天ROAS<1.5 且 7天订单<5', test: (c) => nn(c.spend30) >= 30 && lt(c.roas7, 1.5) && lt(c.roas30, 1.5) && lt(c.roas65, 1.5) && nn(c.orders7) < 5 },
+    { level: '极差', sheetTag: '极差（立即否定）A', criterionText: '30天花费≥30美金，且最近7天、30天、65天ROAS均＜1.5，最近7天订单＜5', desc: '30天花费≥30 且 7/30/65天ROAS<1.5 且 7天订单<5', test: (c) => nn(c.spend30) >= 30 && lt(c.roas7, 1.5) && lt(c.roas30, 1.5) && lt(c.roas65, 1.5) && lt(c.orders7, 5) },
     { level: '极差', sheetTag: '极差（立即否定）B', criterionText: '7天订单=0，7天花费＞15，且30天、65天ROAS均＜1.5', desc: '7天订单=0 且 7天花费>15 且 30/65天ROAS<1.5', test: (c) => (c.orders7 ?? -1) === 0 && nn(c.spend7) > 15 && lt(c.roas30, 1.5) && lt(c.roas65, 1.5) },
-    { level: '差', sheetTag: '差（降bid）', criterionText: '30天花费≥30美金，且最近7天、30天、65天1.5≤ROAS＜1.8，最近7天订单＜5', desc: '30天花费≥30 且 7/30/65天1.5≤ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 30 && range(c.roas7, 1.5, 1.8) && range(c.roas30, 1.5, 1.8) && range(c.roas65, 1.5, 1.8) && nn(c.orders7) < 5 },
+    { level: '差', sheetTag: '差（降bid）', criterionText: '30天花费≥30美金，且最近7天、30天、65天1.5≤ROAS＜1.8，最近7天订单＜5', desc: '30天花费≥30 且 7/30/65天1.5≤ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 30 && range(c.roas7, 1.5, 1.8) && range(c.roas30, 1.5, 1.8) && range(c.roas65, 1.5, 1.8) && lt(c.orders7, 5) },
     { level: '较差', sheetTag: '较差（待观察）', criterionText: '30天花费≥30美金，且15天、30天、65天ROAS＜2，但最近7天ROAS＞2且7天订单＞3', desc: '30天花费≥30 且 15/30/65天ROAS<2 但 7天ROAS>2 且 7天订单>3', test: (c) => nn(c.spend30) >= 30 && lt(c.roas15, 2) && lt(c.roas30, 2) && lt(c.roas65, 2) && gt(c.roas7, 2) && nn(c.orders7) > 3 },
   ],
   attackDefend: [
     { level: '极差', sheetTag: '极差（立即否定）A', criterionText: '30天花费≥20美金，且30天订单=0', desc: '30天花费≥20 且 30天订单=0', test: (c) => nn(c.spend30) >= 20 && (c.orders30 ?? -1) === 0 },
-    { level: '极差', sheetTag: '极差（立即否定）B', criterionText: '30天花费≥20美金，且最近7天、30天、65天ROAS均＜1.5，最近7天订单＜5', desc: '30天花费≥20 且 7/30/65天ROAS<1.5 且 7天订单<5', test: (c) => nn(c.spend30) >= 20 && lt(c.roas7, 1.5) && lt(c.roas30, 1.5) && lt(c.roas65, 1.5) && nn(c.orders7) < 5 },
+    { level: '极差', sheetTag: '极差（立即否定）B', criterionText: '30天花费≥20美金，且最近7天、30天、65天ROAS均＜1.5，最近7天订单＜5', desc: '30天花费≥20 且 7/30/65天ROAS<1.5 且 7天订单<5', test: (c) => nn(c.spend30) >= 20 && lt(c.roas7, 1.5) && lt(c.roas30, 1.5) && lt(c.roas65, 1.5) && lt(c.orders7, 5) },
     { level: '极差', sheetTag: '极差（立即否定）C', criterionText: '7天订单=0，7天花费＞15，且30天、65天ROAS均＜1.8', desc: '7天订单=0 且 7天花费>15 且 30/65天ROAS<1.8', test: (c) => (c.orders7 ?? -1) === 0 && nn(c.spend7) > 15 && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) },
-    { level: '差', sheetTag: '差（降bid）', criterionText: '30天花费≥20美金，且最近7天、30天、65天1.5≤ROAS＜1.8，最近7天订单＜5', desc: '30天花费≥20 且 7/30/65天1.5≤ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 20 && range(c.roas7, 1.5, 1.8) && range(c.roas30, 1.5, 1.8) && range(c.roas65, 1.5, 1.8) && nn(c.orders7) < 5 },
+    { level: '差', sheetTag: '差（降bid）', criterionText: '30天花费≥20美金，且最近7天、30天、65天1.5≤ROAS＜1.8，最近7天订单＜5', desc: '30天花费≥20 且 7/30/65天1.5≤ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 20 && range(c.roas7, 1.5, 1.8) && range(c.roas30, 1.5, 1.8) && range(c.roas65, 1.5, 1.8) && lt(c.orders7, 5) },
   ],
   videoBroad: [
     { level: '极差', sheetTag: '极差（立即否定）A', criterionText: '30天花费≥30美金，且30天订单=0', desc: '30天花费≥30 且 30天订单=0', test: (c) => nn(c.spend30) >= 30 && (c.orders30 ?? -1) === 0 },
-    { level: '极差', sheetTag: '极差（立即否定）B', criterionText: '30天花费≥30美金，且最近7天、30天、65天ROAS均＜1.8，最近7天订单＜5', desc: '30天花费≥30 且 7/30/65天ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 30 && lt(c.roas7, 1.8) && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) && nn(c.orders7) < 5 },
+    { level: '极差', sheetTag: '极差（立即否定）B', criterionText: '30天花费≥30美金，且最近7天、30天、65天ROAS均＜1.8，最近7天订单＜5', desc: '30天花费≥30 且 7/30/65天ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 30 && lt(c.roas7, 1.8) && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) && lt(c.orders7, 5) },
     { level: '极差', sheetTag: '极差（立即否定）C', criterionText: '7天订单=0，7天花费＞25，且30天、65天ROAS均＜1.8', desc: '7天订单=0 且 7天花费>25 且 30/65天ROAS<1.8', test: (c) => (c.orders7 ?? -1) === 0 && nn(c.spend7) > 25 && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) },
-    { level: '差', sheetTag: '差（降bid）', criterionText: '30天花费≥30美金，最近7天、30天、65天1.5≤ROAS＜1.8，最近7天订单＜5', desc: '30天花费≥30 且 7/30/65天1.5≤ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 30 && range(c.roas7, 1.5, 1.8) && range(c.roas30, 1.5, 1.8) && range(c.roas65, 1.5, 1.8) && nn(c.orders7) < 5 },
+    { level: '差', sheetTag: '差（降bid）', criterionText: '30天花费≥30美金，最近7天、30天、65天1.5≤ROAS＜1.8，最近7天订单＜5', desc: '30天花费≥30 且 7/30/65天1.5≤ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 30 && range(c.roas7, 1.5, 1.8) && range(c.roas30, 1.5, 1.8) && range(c.roas65, 1.5, 1.8) && lt(c.orders7, 5) },
   ],
 };
 
 const SUANDUCK_RULES: Record<CampaignType, Rule[]> = {
   auto: [
     { level: '极差', sheetTag: '极差（立即否定）', criterionText: '30天花费≥35美金，且30天订单=0', desc: '30天花费≥35 且 30天订单=0', test: (c) => nn(c.spend30) >= 35 && (c.orders30 ?? -1) === 0 },
-    { level: '极差', sheetTag: '极差（立即否定）B', criterionText: '30天花费≥35美金，且最近7天、30天、65天ROAS均＜1.8，最近7天订单＜5', desc: '30天花费≥35 且 7/30/65天ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 35 && lt(c.roas7, 1.8) && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) && nn(c.orders7) < 5 },
+    { level: '极差', sheetTag: '极差（立即否定）B', criterionText: '30天花费≥35美金，且最近7天、30天、65天ROAS均＜1.8，最近7天订单＜5', desc: '30天花费≥35 且 7/30/65天ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 35 && lt(c.roas7, 1.8) && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) && lt(c.orders7, 5) },
     { level: '极差', sheetTag: '极差（立即否定）C', criterionText: '7天订单=0，7天花费＞20，且30天、65天ROAS均＜1.8', desc: '7天订单=0 且 7天花费>20 且 30/65天ROAS<1.8', test: (c) => (c.orders7 ?? -1) === 0 && nn(c.spend7) > 20 && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) },
     { level: '较差', sheetTag: '较差（待观察）', criterionText: '30天花费≥35美金，且最近7天、30天、65天ROAS均＜1.8，30天CTR＞2%', desc: '30天花费≥35 且 7/30/65天ROAS<1.8 且 30天CTR>2%', test: (c) => nn(c.spend30) >= 35 && lt(c.roas7, 1.8) && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) && nn(c.ctr30) > 2 },
     { level: '较差', sheetTag: '较差（待观察）B', criterionText: '30天花费≥35美金，且最近15天、30天、65天ROAS均＜1.8，但7天ROAS＞2且7天订单＞3', desc: '30天花费≥35 且 15/30/65天ROAS<1.8 但 7天ROAS>2 且 7天订单>3', test: (c) => nn(c.spend30) >= 35 && lt(c.roas15, 1.8) && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) && gt(c.roas7, 2) && nn(c.orders7) > 3 },
   ],
   exact: [
     { level: '极差', sheetTag: '极差（立即否定）A', criterionText: '15天花费≥30美金，且15天订单=0', desc: '15天花费≥30 且 15天订单=0', test: (c) => nn(c.spend15) >= 30 && (c.orders15 ?? -1) === 0 },
-    { level: '极差', sheetTag: '极差（立即否定）B', criterionText: '15天花费≥20美金，且最近7天、30天、65天ROAS均＜1.5，7天订单＜5 且 15天CTR＜2%', desc: '15天花费≥20 且 7/30/65天ROAS<1.5 且 7天订单<5 且 15天CTR<2%', test: (c) => nn(c.spend15) >= 20 && lt(c.roas7, 1.5) && lt(c.roas30, 1.5) && lt(c.roas65, 1.5) && nn(c.orders7) < 5 && lt(c.ctr15, 2) },
-    { level: '差', sheetTag: '差（降bid）', criterionText: '30天花费≥35美金，且最近7天、30天、65天ROAS均＜1.8，7天订单＜5', desc: '30天花费≥35 且 7/30/65天ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 35 && lt(c.roas7, 1.8) && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) && nn(c.orders7) < 5 },
+    { level: '极差', sheetTag: '极差（立即否定）B', criterionText: '15天花费≥20美金，且最近7天、30天、65天ROAS均＜1.5，7天订单＜5 且 15天CTR＜2%', desc: '15天花费≥20 且 7/30/65天ROAS<1.5 且 7天订单<5 且 15天CTR<2%', test: (c) => nn(c.spend15) >= 20 && lt(c.roas7, 1.5) && lt(c.roas30, 1.5) && lt(c.roas65, 1.5) && lt(c.orders7, 5) && lt(c.ctr15, 2) },
+    { level: '差', sheetTag: '差（降bid）', criterionText: '30天花费≥35美金，且最近7天、30天、65天ROAS均＜1.8，7天订单＜5', desc: '30天花费≥35 且 7/30/65天ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 35 && lt(c.roas7, 1.8) && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) && lt(c.orders7, 5) },
     { level: '较差', sheetTag: '较差（待观察）', criterionText: '30天花费≥35美金，且15天、30天、65天ROAS＜2，但7天ROAS＞2且7天订单＞3', desc: '30天花费≥35 且 15/30/65天ROAS<2 但 7天ROAS>2 且 7天订单>3', test: (c) => nn(c.spend30) >= 35 && lt(c.roas15, 2) && lt(c.roas30, 2) && lt(c.roas65, 2) && gt(c.roas7, 2) && nn(c.orders7) > 3 },
   ],
   brand: [
-    { level: '极差', sheetTag: '极差（立即否定）A', criterionText: '30天花费≥35美金，且最近7天、30天、65天ROAS均＜1.5，最近7天订单＜5', desc: '30天花费≥35 且 7/30/65天ROAS<1.5 且 7天订单<5', test: (c) => nn(c.spend30) >= 35 && lt(c.roas7, 1.5) && lt(c.roas30, 1.5) && lt(c.roas65, 1.5) && nn(c.orders7) < 5 },
+    { level: '极差', sheetTag: '极差（立即否定）A', criterionText: '30天花费≥35美金，且最近7天、30天、65天ROAS均＜1.5，最近7天订单＜5', desc: '30天花费≥35 且 7/30/65天ROAS<1.5 且 7天订单<5', test: (c) => nn(c.spend30) >= 35 && lt(c.roas7, 1.5) && lt(c.roas30, 1.5) && lt(c.roas65, 1.5) && lt(c.orders7, 5) },
     { level: '极差', sheetTag: '极差（立即否定）B', criterionText: '7天订单=0，7天花费＞15，且30天、65天ROAS均＜1.5', desc: '7天订单=0 且 7天花费>15 且 30/65天ROAS<1.5', test: (c) => (c.orders7 ?? -1) === 0 && nn(c.spend7) > 15 && lt(c.roas30, 1.5) && lt(c.roas65, 1.5) },
-    { level: '差', sheetTag: '差（降bid）', criterionText: '30天花费≥35美金，且7天、30天、65天1.5≤ROAS＜1.8，7天订单＜5', desc: '30天花费≥35 且 7/30/65天1.5≤ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 35 && range(c.roas7, 1.5, 1.8) && range(c.roas30, 1.5, 1.8) && range(c.roas65, 1.5, 1.8) && nn(c.orders7) < 5 },
+    { level: '差', sheetTag: '差（降bid）', criterionText: '30天花费≥35美金，且7天、30天、65天1.5≤ROAS＜1.8，7天订单＜5', desc: '30天花费≥35 且 7/30/65天1.5≤ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 35 && range(c.roas7, 1.5, 1.8) && range(c.roas30, 1.5, 1.8) && range(c.roas65, 1.5, 1.8) && lt(c.orders7, 5) },
     { level: '较差', sheetTag: '较差（待观察）', criterionText: '30天花费≥35美金，且15天、30天、65天ROAS＜2，7天ROAS＞2且7天订单＞3', desc: '30天花费≥35 且 15/30/65天ROAS<2 但 7天ROAS>2 且 7天订单>3', test: (c) => nn(c.spend30) >= 35 && lt(c.roas15, 2) && lt(c.roas30, 2) && lt(c.roas65, 2) && gt(c.roas7, 2) && nn(c.orders7) > 3 },
   ],
   attackDefend: [
     { level: '极差', sheetTag: '极差（立即否定）A', criterionText: '30天花费≥20美金，且30天订单=0', desc: '30天花费≥20 且 30天订单=0', test: (c) => nn(c.spend30) >= 20 && (c.orders30 ?? -1) === 0 },
-    { level: '极差', sheetTag: '极差（立即否定）B', criterionText: '30天花费≥20美金，且最近7天、30天、65天ROAS均＜1.5，最近7天订单＜5', desc: '30天花费≥20 且 7/30/65天ROAS<1.5 且 7天订单<5', test: (c) => nn(c.spend30) >= 20 && lt(c.roas7, 1.5) && lt(c.roas30, 1.5) && lt(c.roas65, 1.5) && nn(c.orders7) < 5 },
+    { level: '极差', sheetTag: '极差（立即否定）B', criterionText: '30天花费≥20美金，且最近7天、30天、65天ROAS均＜1.5，最近7天订单＜5', desc: '30天花费≥20 且 7/30/65天ROAS<1.5 且 7天订单<5', test: (c) => nn(c.spend30) >= 20 && lt(c.roas7, 1.5) && lt(c.roas30, 1.5) && lt(c.roas65, 1.5) && lt(c.orders7, 5) },
     { level: '极差', sheetTag: '极差（立即否定）C', criterionText: '7天订单=0，7天花费＞15，且30天、65天ROAS均＜1.8', desc: '7天订单=0 且 7天花费>15 且 30/65天ROAS<1.8', test: (c) => (c.orders7 ?? -1) === 0 && nn(c.spend7) > 15 && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) },
-    { level: '差', sheetTag: '差（降bid）', criterionText: '30天花费≥20美金，且最近7天、30天、65天1.5≤ROAS＜1.8，最近7天订单＜5', desc: '30天花费≥20 且 7/30/65天1.5≤ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 20 && range(c.roas7, 1.5, 1.8) && range(c.roas30, 1.5, 1.8) && range(c.roas65, 1.5, 1.8) && nn(c.orders7) < 5 },
+    { level: '差', sheetTag: '差（降bid）', criterionText: '30天花费≥20美金，且最近7天、30天、65天1.5≤ROAS＜1.8，最近7天订单＜5', desc: '30天花费≥20 且 7/30/65天1.5≤ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 20 && range(c.roas7, 1.5, 1.8) && range(c.roas30, 1.5, 1.8) && range(c.roas65, 1.5, 1.8) && lt(c.orders7, 5) },
   ],
   videoBroad: [
     { level: '极差', sheetTag: '极差（立即否定）A', criterionText: '30天花费≥30美金，且30天订单=0', desc: '30天花费≥30 且 30天订单=0', test: (c) => nn(c.spend30) >= 30 && (c.orders30 ?? -1) === 0 },
-    { level: '极差', sheetTag: '极差（立即否定）B', criterionText: '30天花费≥30美金，且最近7天、30天、65天ROAS均＜1.8，最近7天订单＜5', desc: '30天花费≥30 且 7/30/65天ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 30 && lt(c.roas7, 1.8) && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) && nn(c.orders7) < 5 },
+    { level: '极差', sheetTag: '极差（立即否定）B', criterionText: '30天花费≥30美金，且最近7天、30天、65天ROAS均＜1.8，最近7天订单＜5', desc: '30天花费≥30 且 7/30/65天ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 30 && lt(c.roas7, 1.8) && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) && lt(c.orders7, 5) },
     { level: '极差', sheetTag: '极差（立即否定）C', criterionText: '7天订单=0，7天花费＞25，且30天、65天ROAS均＜1.8', desc: '7天订单=0 且 7天花费>25 且 30/65天ROAS<1.8', test: (c) => (c.orders7 ?? -1) === 0 && nn(c.spend7) > 25 && lt(c.roas30, 1.8) && lt(c.roas65, 1.8) },
-    { level: '差', sheetTag: '差（降bid）', criterionText: '30天花费≥30美金，最近7天、30天、65天1.5≤ROAS＜1.8，最近7天订单＜5', desc: '30天花费≥30 且 7/30/65天1.5≤ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 30 && range(c.roas7, 1.5, 1.8) && range(c.roas30, 1.5, 1.8) && range(c.roas65, 1.5, 1.8) && nn(c.orders7) < 5 },
+    { level: '差', sheetTag: '差（降bid）', criterionText: '30天花费≥30美金，最近7天、30天、65天1.5≤ROAS＜1.8，最近7天订单＜5', desc: '30天花费≥30 且 7/30/65天1.5≤ROAS<1.8 且 7天订单<5', test: (c) => nn(c.spend30) >= 30 && range(c.roas7, 1.5, 1.8) && range(c.roas30, 1.5, 1.8) && range(c.roas65, 1.5, 1.8) && lt(c.orders7, 5) },
   ],
 };
 
