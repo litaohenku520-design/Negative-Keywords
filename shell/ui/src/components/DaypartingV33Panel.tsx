@@ -36,7 +36,7 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     t6Base: 1.13,
     color: '#15803d',
     bgColor: '#dcfce7',
-    note: 'v38：11/26–12/09 实测 128单 / CVR 11.17% / ROAS 2.08，维持 1.13 放量',
+    note: 'v39：12/12–12/14 实测 ROAS 2.50，当前线上提至 90折(0.90) → T3 1.02 放量',
   },
   {
     key: 'aft_early',
@@ -47,7 +47,7 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     t6Base: 1.00,
     color: '#0284c7',
     bgColor: '#e0f2fe',
-    note: 'v38 平滑回调至 1.00（80折 0.80），与白昼仅差 0.10 不伤 16点(1.70) 蓄水',
+    note: 'v39：保持 85折(0.85) → T3 0.85，平滑衔接白昼 1.02 与 17点 0.92',
   },
   {
     key: 'aft_peak',
@@ -58,7 +58,7 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     t6Base: 1.08,
     color: '#0d9488',
     bgColor: '#ccfbf1',
-    note: 'v38 加码至 1.08（80折 0.86）：跨周期稳居全天最高曝光与 ROAS 2.47 峰位',
+    note: 'v39：保持 85折(0.85) → T3 0.92，继续观察 17:00 归因与 CPC 表现',
   },
   {
     key: 'evening',
@@ -69,7 +69,7 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     t6Base: 0.90,
     color: '#b45309',
     bgColor: '#fef3c7',
-    note: '锁死 0.90：11/26–12/09 实测 31单 / ROAS 1.96，表现稳定',
+    note: 'v39：12/12–12/14 实测 ROAS 2.50，提至 90折(0.90) → T3 0.81（17→18 落差收窄至 -12%）',
   },
   {
     key: 'night',
@@ -80,7 +80,7 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     t6Base: 0.75,
     color: '#475569',
     bgColor: '#e2e8f0',
-    note: 'v38 并入 03–04点(ROAS 0.32)止血；21–02点 ROAS 2.55 保底不失温',
+    note: 'v39：保持 85折(0.85) → T3 0.64（03–04 夜间止血，21–02 保底不失温）',
   },
 ];
 
@@ -93,7 +93,10 @@ const V33_TIERS = [
   { idx: 6, name: '第6档｜新品观察 (已对齐 1.8–1.6 第3档)', prop: 1.000, tagColor: 'purple' },
 ];
 
-const DISCOUNT_OPTIONS = [
+type DiscountMode = number | 'v39_hybrid';
+
+const DISCOUNT_OPTIONS: Array<{ value: DiscountMode; label: string }> = [
+  { value: 'v39_hybrid', label: 'v39 90-85 混搭 (当前线上)' },
   { value: 1.0, label: '100% 常规日基准' },
   { value: 0.95, label: '95折 (95%)' },
   { value: 0.9, label: '90折 (90%)' },
@@ -115,6 +118,17 @@ function round2(n: number): number {
 
 function getDimForHour(h: number): V33DimensionDef {
   return V33_DIMENSIONS.find((d) => d.hours.includes(h)) ?? V33_DIMENSIONS[3];
+}
+
+function getDiscountForDim(dimKey: string, mode: DiscountMode): number {
+  if (mode === 'v39_hybrid') {
+    return dimKey === 'day_core' || dimKey === 'evening' ? 0.9 : 0.85;
+  }
+  return mode;
+}
+
+function formatDiscountLabel(mode: DiscountMode): string {
+  return mode === 'v39_hybrid' ? 'v39 90-85混搭' : `${Math.round(mode * 100)}%`;
 }
 
 function parseCsvLine(line: string): string[] {
@@ -151,7 +165,7 @@ interface HourlyPerf {
 
 export const DaypartingV33Panel: React.FC = () => {
   const [selectedTier, setSelectedTier] = useState<number>(3);
-  const [discount, setDiscount] = useState<number>(1.0);
+  const [discount, setDiscount] = useState<DiscountMode>('v39_hybrid');
   const [sundayEnabled, setSundayEnabled] = useState<boolean>(true);
   const [onlyUpPrefix, setOnlyUpPrefix] = useState<boolean>(true);
   const [perfDataset, setPerfDataset] = useState<'up1127' | 'all1127' | 'up14d'>('up1127');
@@ -174,7 +188,7 @@ export const DaypartingV33Panel: React.FC = () => {
       for (let h = 0; h < 24; h++) {
         const dim = getDimForHour(h);
         const base = selectedTier === 6 ? dim.t6Base : dim.t3Base * tierObj.prop;
-        row[`h${h}`] = round2(base * sunMult * discount);
+        row[`h${h}`] = round2(base * sunMult * getDiscountForDim(dim.key, discount));
       }
       return row;
     });
@@ -186,7 +200,7 @@ export const DaypartingV33Panel: React.FC = () => {
       .join('\n');
     try {
       await navigator.clipboard.writeText(tsv);
-      message.success(`已复制 ${tierObj.name} (${Math.round(discount * 100)}%) 7×24 矩阵，可直接粘贴至 SparkX`);
+      message.success(`已复制 ${tierObj.name} (${formatDiscountLabel(discount)}) 7×24 矩阵，可直接粘贴至 SparkX`);
     } catch {
       message.error('剪贴板写入失败，请检查浏览器权限');
     }
@@ -275,10 +289,10 @@ export const DaypartingV33Panel: React.FC = () => {
     const currentDimensions = V33_DIMENSIONS.map((d) => ({
       name: d.label,
       hours: d.hours,
-      baseMultiplier: round2((selectedTier === 6 ? d.t6Base : d.t3Base * tierObj.prop) * discount),
+      baseMultiplier: round2((selectedTier === 6 ? d.t6Base : d.t3Base * tierObj.prop) * getDiscountForDim(d.key, discount)),
     }));
     const context = {
-      source: csvName ? '本地解析的 Amazon Sponsored Products 分时 CSV 汇总' : 'v34 黑五实测优化版内置倍率参数，尚无 CSV 实测数据',
+      source: csvName ? '本地解析的 Amazon Sponsored Products 分时 CSV 汇总' : 'v39 90-85 混搭冲量版内置倍率参数，尚无 CSV 实测数据',
       dateRange: '未从 CSV 汇总中提取日期，不能据此判断覆盖天数',
       timezone: '未确认；hour 按源 CSV 的小时字段处理，不推断为美西或北京时区',
       metricDefinitions: { cpc: 'spend / clicks', cvrPct: 'orders / clicks × 100', roas: 'sales / spend' },
@@ -313,7 +327,7 @@ export const DaypartingV33Panel: React.FC = () => {
       detail: {
         moduleKey: 'dayparting',
         context: JSON.stringify(context),
-        sourceLabel: csvName ? `${csvName} · ${csvMatchedRows} 条` : 'v34 倍率参数',
+        sourceLabel: csvName ? `${csvName} · ${csvMatchedRows} 条` : 'v39 90-85 混搭倍率参数',
         hasUploadedData: Boolean(csvName),
       },
     }));
@@ -356,7 +370,7 @@ export const DaypartingV33Panel: React.FC = () => {
     const totalSpd = src.reduce((a, b) => a + b.spd, 0);
     return src.map((r) => {
       const dim = getDimForHour(r.h);
-      const mult = round2((selectedTier === 6 ? dim.t6Base : dim.t3Base * tierObj.prop) * discount);
+      const mult = round2((selectedTier === 6 ? dim.t6Base : dim.t3Base * tierObj.prop) * getDiscountForDim(dim.key, discount));
       return {
         key: r.h,
         hourStr: `${String(r.h).padStart(2, '0')}:00`,
@@ -401,8 +415,8 @@ export const DaypartingV33Panel: React.FC = () => {
       <Alert
         type="info"
         showIcon
-        message="v38 五维度精调版分时调价系统（21–04夜保0.75 / 05–14主力1.13 / 15–16平滑1.00 / 17点1.08 / 18–20控0.90）"
-        description="基于 11/26–12/09 实测（ROAS 1.96 / TACOS 38.8%）：① 将 03–04点(ROAS 0.32)并入夜间保护(0.75)；② 15–16点平滑回调至 1.00；③ 17点加码至 1.08(ROAS 2.47)；④ 1–5 档比例系数不变，第 6 档对齐第 3 档，周日统一 ×0.95。"
+        message="v39 90-85 混搭冲量版（05–14 & 18–20 提至 90折｜其余保持 85折｜T3实测 1.02 / 0.85 / 0.92 / 0.81 / 0.64）"
+        description="基于 12/12–12/14 三天爆发实测（UPBestKS 95单 / CVR 13.10% / ROAS 2.28 / TACOS 35.8%）：05–14 与 18–20 ROAS 均达 2.50，已于 12/15 后台调至 0.90 冲量；15–16、17、21–04 保持 0.85，继续观察 17:00 归因与 CPC。"
       />
 
       <Row gutter={[12, 12]}>
@@ -413,7 +427,7 @@ export const DaypartingV33Panel: React.FC = () => {
                 <Text strong style={{ color: d.color }}>{d.label}</Text>
                 <Text type="secondary" style={{ fontSize: 12 }}>{d.hoursLabel}</Text>
                 <Statistic
-                  value={round2((selectedTier === 6 ? d.t6Base : d.t3Base * tierObj.prop) * discount)}
+                  value={round2((selectedTier === 6 ? d.t6Base : d.t3Base * tierObj.prop) * getDiscountForDim(d.key, discount))}
                   precision={2}
                   suffix={<Text type="secondary" style={{ fontSize: 12 }}>倍 (T{selectedTier})</Text>}
                 />
@@ -446,7 +460,7 @@ export const DaypartingV33Panel: React.FC = () => {
             value={discount}
             onChange={setDiscount}
             options={DISCOUNT_OPTIONS}
-            style={{ width: 160 }}
+            style={{ width: 210 }}
           />
           <Tooltip title="周日全时段乘以 0.95">
             <Space>
@@ -482,7 +496,7 @@ export const DaypartingV33Panel: React.FC = () => {
         }
       >
         <CyberHourlyWave
-          title={`V38 分时调价全息波形 · ${tierObj.name} (${Math.round(discount * 100)}%)`}
+          title={`V39 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
           subtitle="电光青波形随档位/折扣实时联动，紫色热力柱叠加历史每小时订单分布（悬停节点查看详情）"
           points={builtinHourlyRows.map((r) => ({
             hour: r.key,
@@ -506,7 +520,7 @@ export const DaypartingV33Panel: React.FC = () => {
               width: 120,
               render: (v: string, r: { dimColor: string }) => <Tag color={r.dimColor}>{v}</Tag>,
             },
-            { title: `v34倍率(T${selectedTier})`, dataIndex: 'mult', key: 'mult', width: 90, render: (v: number) => v.toFixed(2) },
+            { title: `v39倍率(T${selectedTier})`, dataIndex: 'mult', key: 'mult', width: 90, render: (v: number) => v.toFixed(2) },
             { title: '展示量', dataIndex: 'impr', key: 'impr', width: 80, render: (v: number) => v.toLocaleString() },
             { title: '点击', dataIndex: 'clk', key: 'clk', width: 65 },
             { title: '花费($)', dataIndex: 'spd', key: 'spd', width: 85, render: (v: number) => `$${v.toFixed(2)}` },
@@ -583,7 +597,7 @@ export const DaypartingV33Panel: React.FC = () => {
       >
         {!hourlyPerf ? (
           <Text type="secondary">
-            上传亚马逊「商品推广_广告活动_报告」分时段 CSV，即可按 v34 四大维度自动汇总展示点击、花费、CPC、订单、CVR 与 ROAS。
+            上传亚马逊「商品推广_广告活动_报告」分时段 CSV，即可按 v39 五大维度自动汇总展示点击、花费、CPC、订单、CVR 与 ROAS。
           </Text>
         ) : (
           <Space direction="vertical" size={8} style={{ width: '100%' }}>
@@ -595,8 +609,8 @@ export const DaypartingV33Panel: React.FC = () => {
               pagination={false}
               dataSource={dimPerfRows}
               columns={[
-                { title: 'v34 维度时段', dataIndex: 'label', key: 'label' },
-                { title: 'v34基准', dataIndex: 'mult', key: 'mult', render: (v: number) => v.toFixed(2) },
+                { title: 'v39 维度时段', dataIndex: 'label', key: 'label' },
+                { title: 'v39基准', dataIndex: 'mult', key: 'mult', render: (v: number) => v.toFixed(2) },
                 { title: '点击', dataIndex: 'clk', key: 'clk' },
                 { title: '花费($)', dataIndex: 'spd', key: 'spd', render: (v: number) => `$${v.toFixed(2)}` },
                 { title: '花费占比', dataIndex: 'spdShare', key: 'spdShare', render: (v: number) => `${v.toFixed(1)}%` },
