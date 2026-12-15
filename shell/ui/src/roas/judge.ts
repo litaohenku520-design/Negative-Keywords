@@ -264,6 +264,7 @@ export const LEVEL_COLOR: Record<JudgeLevel, string> = {
 // —— 规则辅助（null 视为缺失，比较必定失败；有值才参与）——
 const nn = (v?: number | null): number => (v == null ? -Infinity : v);
 const lt = (v: number | null, t: number): boolean => v != null && v < t;
+const ltOrEmpty = (v: number | null, t: number): boolean => v == null || v < t;
 const gt = (v: number | null, t: number): boolean => v != null && v > t;
 const gte = (v: number | null, t: number): boolean => v != null && v >= t;
 const range = (v: number | null, lo: number, hi: number): boolean => v != null && v >= lo && v < hi;
@@ -510,12 +511,12 @@ const UPBESTKS_RULES: Record<CampaignType, Rule[]> = {
   auto: [
     { level: '极差', sheetTag: 'N1-大额0单止损', criterionText: '65d花费≥$30 且 65d订单=0（精准否定）', desc: 'N1: 65d花费≥$30 且 65d订单=0（精准否定）', test: (c) => nn(c.spend65) >= 30 && (c.orders65 ?? -1) === 0 },
     { level: '极差', sheetTag: 'N2-非核心泛词低效', criterionText: '65d花费≥$30 且 非机型泛词/大促词 且 65d ROAS<1.5（精准否定）', desc: 'N2: 65d花费≥$30 且 非机型泛词/大促词 且 65d ROAS<1.5（精准否定）', test: (c) => nn(c.spend65) >= 30 && isGenericOrPromoTerm(c.term) && lt(c.roas65, 1.5) },
-    { level: '极差', sheetTag: 'N3-低于1.5红线(有接盘)', criterionText: '65d花费≥$30 且 65d ROAS<1.5 且 近30/14/7d均<1.8 且 同款有盈利组(≥1.8,≥2单)（精准否定）', desc: 'N3: 65d花费≥$30 且 65d ROAS<1.5 且 近30/14/7d均<1.8 且 有盈利姊妹组', test: (c) => nn(c.spend65) >= 30 && lt(c.roas65, 1.5) && lt(c.roas30, 1.8) && lt(rMid(c), 1.8) && lt(c.roas7, 1.8) && c.hasProfitableSibling === true },
-    { level: '极差', sheetTag: 'N4-低于1.5红线(无接盘)', criterionText: '65d花费≥$30 且 65d ROAS<1.5 且 近30/14/7d均<1.8 且 无盈利姊妹组（精准否定）', desc: 'N4: 65d花费≥$30 且 65d ROAS<1.5 且 近30/14/7d均<1.8 且 无盈利姊妹组', test: (c) => nn(c.spend65) >= 30 && lt(c.roas65, 1.5) && lt(c.roas30, 1.8) && lt(rMid(c), 1.8) && lt(c.roas7, 1.8) && c.hasProfitableSibling === false },
+    { level: '极差', sheetTag: 'N3-低于1.5红线(有接盘)', criterionText: '65d花费≥$30 且 (65d订单=0或65d ROAS<1.5) 且 近30/14(15)/7d均为空或<1.8 且 同款有盈利组(≥1.8,≥2单)（精准否定）', desc: 'N3: 65d花费≥$30 且 (65d订单=0或ROAS<1.5) 且 近30/14(15)/7d均为空或<1.8 且 有盈利姊妹组', test: (c) => nn(c.spend65) >= 30 && (c.orders65 === 0 || lt(c.roas65, 1.5)) && ltOrEmpty(c.roas30, 1.8) && ltOrEmpty(rMid(c), 1.8) && ltOrEmpty(c.roas7, 1.8) && c.hasProfitableSibling === true },
+    { level: '极差', sheetTag: 'N4-低于1.5红线(无接盘)', criterionText: '65d花费≥$30 且 (65d订单=0或65d ROAS<1.5) 且 近30/14(15)/7d均为空或<1.8 且 无盈利姊妹组（精准否定）', desc: 'N4: 65d花费≥$30 且 (65d订单=0或ROAS<1.5) 且 近30/14(15)/7d均为空或<1.8 且 无盈利姊妹组', test: (c) => nn(c.spend65) >= 30 && (c.orders65 === 0 || lt(c.roas65, 1.5)) && ltOrEmpty(c.roas30, 1.8) && ltOrEmpty(rMid(c), 1.8) && ltOrEmpty(c.roas7, 1.8) && c.hasProfitableSibling === false },
     { level: '较差', sheetTag: 'K1-回暖词(严禁否)', criterionText: '65d花费≥$30 且 1.5≤65d ROAS<1.8 且 30d/14d/7d任一ROAS≥1.8（严禁否定/保留）', desc: 'K1: 65d花费≥$30 且 1.5≤65d ROAS<1.8 且 近30/14/7d任一≥1.8（严禁否定/保留）', test: (c) => nn(c.spend65) >= 30 && range(c.roas65, 1.5, 1.8) && (gte(c.roas30, 1.8) || gte(rMid(c), 1.8) || gte(c.roas7, 1.8)) },
     { level: '较差', sheetTag: 'K2-微亏抢排名(不否)', criterionText: '65d花费≥$30 且 1.5≤65d ROAS<1.8（未触发回暖线）（不否/留组抢排名）', desc: 'K2: 65d花费≥$30 且 1.5≤65d ROAS<1.8 未触发回暖（不否/留组抢排名）', test: (c) => nn(c.spend65) >= 30 && range(c.roas65, 1.5, 1.8) && !(gte(c.roas30, 1.8) || gte(rMid(c), 1.8) || gte(c.roas7, 1.8)) },
-    { level: '较差', sheetTag: 'W-达标老词滑坡', criterionText: '65d花费≥$30 且 65d ROAS≥1.8，但近30d花费≥$15 且 30d/14d<1.5（不否词/观察活动预算）', desc: 'W: 65d达标但近30d花费≥$15且30d/14d ROAS<1.5（不否词/观察预算）', test: (c) => nn(c.spend65) >= 30 && gte(c.roas65, 1.8) && nn(c.spend30) >= 15 && lt(c.roas30, 1.5) && lt(rMid(c), 1.5) },
-    { level: '正常', sheetTag: 'OK-核心盈利词(严禁否)', criterionText: '65d花费≥$30 且 65d ROAS≥1.8 稳定（严禁否定）', desc: 'OK: 65d花费≥$30 且 65d ROAS≥1.8 稳定（严禁否定）', test: (c) => nn(c.spend65) >= 30 && gte(c.roas65, 1.8) && !(nn(c.spend30) >= 15 && lt(c.roas30, 1.5) && lt(rMid(c), 1.5)) },
+    { level: '较差', sheetTag: 'W-达标老词滑坡', criterionText: '65d花费≥$30 且 65d ROAS≥1.8，但近30d花费≥$15 且 30d/14(15)d均为空或<1.5（不否词/观察活动预算）', desc: 'W: 65d达标但近30d花费≥$15且30d/14(15)d ROAS为空或<1.5（不否词/观察预算）', test: (c) => nn(c.spend65) >= 30 && gte(c.roas65, 1.8) && nn(c.spend30) >= 15 && ltOrEmpty(c.roas30, 1.5) && ltOrEmpty(rMid(c), 1.5) },
+    { level: '正常', sheetTag: 'OK-核心盈利词(严禁否)', criterionText: '65d花费≥$30 且 65d ROAS≥1.8 稳定（严禁否定）', desc: 'OK: 65d花费≥$30 且 65d ROAS≥1.8 稳定（严禁否定）', test: (c) => nn(c.spend65) >= 30 && gte(c.roas65, 1.8) && !(nn(c.spend30) >= 15 && ltOrEmpty(c.roas30, 1.5) && ltOrEmpty(rMid(c), 1.5)) },
   ],
   exact: SUANPOT_RULES.exact,
   brand: SUANPOT_RULES.brand,
