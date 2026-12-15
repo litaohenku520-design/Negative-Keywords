@@ -121,7 +121,7 @@ function detectMetricFamily(headerOrLabel: string): string | null {
   if (/acos/i.test(s)) return 'acos';
   if (/点击率|click.?thru|click.?through|\bctr\b/i.test(s)) return 'ctr';
   if (/转化率|\bcvr\b/i.test(s)) return 'cvr';
-  if (/花费|spend|cost/i.test(s) && !/click|cpc/i.test(s)) return 'spend';
+  if (/花费|spend|cost/i.test(s) && !/click|cpc|acos|roas|cost of sales|return on advertising spend/i.test(s)) return 'spend';
   if (/订单|order/i.test(s)) return 'orders';
   return null;
 }

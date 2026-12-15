@@ -129,10 +129,20 @@ export function parseDayLabel(raw: string): string {
   return '7';
 }
 
-// —— 列头 → 指标列识别 ——（严格区分 花费/点击数/点击率，避免 Clicks、CPC 误匹配）
+// —— 列头 → 指标列识别 ——（严格区分 花费/点击数/点击率/ACOS/ROAS，避免 Clicks、CPC、ACOS、ROAS 误匹配为 Spend）
 function spendP(s: string): boolean {
   const l = s.toLowerCase();
-  if (l.includes('click') || l.includes('cpc')) return false; // 排除 Clicks / CPC
+  if (
+    l.includes('click') ||
+    l.includes('cpc') ||
+    l.includes('acos') ||
+    l.includes('roas') ||
+    l.includes('cost of sales') ||
+    l.includes('return on advertising spend') ||
+    l.includes('广告销售成本')
+  ) {
+    return false;
+  }
   return /花费|总花费|spend|cost/i.test(s);
 }
 function ordersP(s: string): boolean {
@@ -164,15 +174,15 @@ export function resolveMetricColumns(header: any[], baseDayLabel: string): Metri
     if (dm) {
       const day = dm[1];
       const inner = dm[2];
-      if (spendP(inner)) map[`spend${day}` as MetricKey] = ci;
-      else if (ordersP(inner)) map[`orders${day}` as MetricKey] = ci;
-      else if (roasP(inner)) map[`roas${day}` as MetricKey] = ci;
+      if (roasP(inner)) map[`roas${day}` as MetricKey] = ci;
       else if (ctrP(inner)) map[`ctr${day}` as MetricKey] = ci;
+      else if (ordersP(inner)) map[`orders${day}` as MetricKey] = ci;
+      else if (spendP(inner)) map[`spend${day}` as MetricKey] = ci;
     } else {
       // 主报告原生列（天数 = 主报告 dayLabel）。主报告 ROAS 已被 mergeReports 改名为 "(baseDay天)ROAS" → 走上面分支
-      if (spendP(s)) map[`spend${baseDayLabel}` as MetricKey] = ci;
+      if (ctrP(s)) map[`ctr${baseDayLabel}` as MetricKey] = ci;
       else if (ordersP(s)) map[`orders${baseDayLabel}` as MetricKey] = ci;
-      else if (ctrP(s)) map[`ctr${baseDayLabel}` as MetricKey] = ci;
+      else if (spendP(s)) map[`spend${baseDayLabel}` as MetricKey] = ci;
     }
   });
   return map;
@@ -183,10 +193,10 @@ export function detectReportMetricCols(header: any[]): { spend?: number; orders?
   const res: { spend?: number; orders?: number; roas?: number; ctr?: number } = {};
   header.forEach((h, ci) => {
     const s = String(h ?? '');
-    if (spendP(s) && res.spend === undefined) res.spend = ci;
-    else if (ordersP(s) && res.orders === undefined) res.orders = ci;
-    else if (roasP(s) && res.roas === undefined) res.roas = ci;
+    if (roasP(s) && res.roas === undefined) res.roas = ci;
     else if (ctrP(s) && res.ctr === undefined) res.ctr = ci;
+    else if (ordersP(s) && res.orders === undefined) res.orders = ci;
+    else if (spendP(s) && res.spend === undefined) res.spend = ci;
   });
   return res;
 }
