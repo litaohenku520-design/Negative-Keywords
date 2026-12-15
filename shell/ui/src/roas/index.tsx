@@ -741,10 +741,13 @@ const RoasMerge: React.FC = () => {
   const [judgeTplModalOpen, setJudgeTplModalOpen] = useState(false);
   const [editingTpl, setEditingTpl] = useState<JudgeTemplate | null>(null); // null = 新建
 
-  // 品牌否词规则 & 广告模式否词规则（SUANPOT / SUANDUCK + 自动/精确/品牌/Attack&Defend/视频&广泛）
-  const [brandRuleProfile, setBrandRuleProfile] = useState<BrandRuleProfile>(() =>
-    /suanduck/i.test(String(activeShopKey || '')) ? 'suanduck' : 'suanpot',
-  );
+  // 品牌否词规则 & 广告模式否词规则（SUANPOT / SUANDUCK / UPBestKS + 自动/精确/品牌/Attack&Defend/视频&广泛）
+  const [brandRuleProfile, setBrandRuleProfile] = useState<BrandRuleProfile>(() => {
+    const sk = String(activeShopKey || '');
+    if (/suanduck/i.test(sk)) return 'suanduck';
+    if (/upbestks/i.test(sk)) return 'upbestks';
+    return 'suanpot';
+  });
   const [adModeRuleOverride, setAdModeRuleOverride] = useState<'byReport' | CampaignType>('byReport');
   const [autoBuildRuleSheets, setAutoBuildRuleSheets] = useState<boolean>(true);
   const [ruleClassifiedSheets, setRuleClassifiedSheets] = useState<RuleClassifiedSheet[]>([]);
@@ -966,7 +969,7 @@ const RoasMerge: React.FC = () => {
     if (!stores.length || !activeShopKey) return;
     _shopKey = activeShopKey || '';
     hydratedShopKeyRef.current = '';
-    setBrandRuleProfile(/suanduck/i.test(_shopKey) ? 'suanduck' : 'suanpot');
+    setBrandRuleProfile(/suanduck/i.test(_shopKey) ? 'suanduck' : /upbestks/i.test(_shopKey) ? 'upbestks' : 'suanpot');
     // 等待下面的后端恢复完成，避免用初始状态覆盖该店铺已经保存的配置。
     setHydrated(false);
     // 重新加载预设列表
@@ -1654,7 +1657,7 @@ const RoasMerge: React.FC = () => {
         effectiveRulesByType[tp] = resolved;
         return resolved;
       };
-      const brandLabel = brandRuleProfile === 'suanduck' ? 'SUANDUCK' : 'SUANPOT';
+      const brandLabel = brandRuleProfile === 'suanduck' ? 'SUANDUCK' : brandRuleProfile === 'upbestks' ? 'UPBestKS' : 'SUANPOT';
       const modeLabel = adModeRuleOverride === 'byReport' ? '按报告各自广告模式' : getCampaignLabel(brandRuleProfile, adModeRuleOverride);
       if (activeTpl) log(`📐 判定规则模板生效：${activeTpl.name}（品牌：${brandLabel}，模式：${modeLabel}）`);
       else log(`📐 判定规则生效：${brandLabel} 否词规则（广告模式：${modeLabel}）`);
@@ -3754,7 +3757,7 @@ const RoasMerge: React.FC = () => {
       {ruleClassifiedSheets.length > 0 && (
         <Card
           size="small"
-          title={<Space><FileExcelOutlined />按「{brandRuleProfile === 'suanduck' ? 'SUANDUCK' : 'SUANPOT'}」否词规则自动分类 Sheet（导出时同步生成，第1行带筛选标准）</Space>}
+          title={<Space><FileExcelOutlined />按「{brandRuleProfile === 'suanduck' ? 'SUANDUCK' : brandRuleProfile === 'upbestks' ? 'UPBestKS' : 'SUANPOT'}」否词规则自动分类 Sheet（导出时同步生成，第1行带筛选标准）</Space>}
           style={{ marginBottom: 16 }}
         >
           <Tabs

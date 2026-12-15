@@ -11,11 +11,12 @@ import { mergeReports, type AppendColConfig, type MatchMode } from './mergeCore'
 
 export type CampaignType = 'auto' | 'exact' | 'brand' | 'attackDefend' | 'videoBroad';
 
-export type BrandRuleProfile = 'suanpot' | 'suanduck';
+export type BrandRuleProfile = 'suanpot' | 'suanduck' | 'upbestks';
 
 export const BRAND_RULE_OPTIONS: { value: BrandRuleProfile; label: string }[] = [
   { value: 'suanpot', label: 'SUANPOT 规则' },
   { value: 'suanduck', label: 'SUANDUCK 规则' },
+  { value: 'upbestks', label: 'UPBestKS 规则' },
 ];
 
 export const CAMPAIGN_LABELS: Record<CampaignType, string> = {
@@ -41,11 +42,19 @@ export const BRAND_CAMPAIGN_LABELS: Record<BrandRuleProfile, Record<CampaignType
     videoBroad: 'SBV',
     attackDefend: 'Attack & Defend',
   },
+  upbestks: {
+    auto: '自动广告（$30/1.5红线）',
+    exact: '精确推广',
+    brand: '品牌推广',
+    attackDefend: 'Attack & Defend',
+    videoBroad: '视频推广 & 广泛推广',
+  },
 };
 
 export const BRAND_CAMPAIGN_ORDER: Record<BrandRuleProfile, CampaignType[]> = {
   suanpot: ['auto', 'exact', 'brand', 'attackDefend', 'videoBroad'],
   suanduck: ['auto', 'exact', 'brand', 'videoBroad', 'attackDefend'],
+  upbestks: ['auto', 'exact', 'brand', 'attackDefend', 'videoBroad'],
 };
 
 export function getCampaignLabel(brand: BrandRuleProfile, type: CampaignType): string {
@@ -139,9 +148,10 @@ function ctrP(s: string): boolean {
 
 export type MetricKey =
   | 'spend7' | 'orders7' | 'roas7' | 'ctr7'
+  | 'spend14' | 'orders14' | 'roas14' | 'ctr14'
   | 'spend15' | 'orders15' | 'roas15' | 'ctr15'
   | 'spend30' | 'orders30' | 'roas30' | 'ctr30'
-  | 'roas65';
+  | 'spend65' | 'orders65' | 'roas65' | 'ctr65';
 
 export type MetricResolver = Partial<Record<MetricKey, number>>;
 
@@ -245,13 +255,54 @@ export const LEVEL_COLOR: Record<JudgeLevel, string> = {
 const nn = (v?: number | null): number => (v == null ? -Infinity : v);
 const lt = (v: number | null, t: number): boolean => v != null && v < t;
 const gt = (v: number | null, t: number): boolean => v != null && v > t;
+const gte = (v: number | null, t: number): boolean => v != null && v >= t;
 const range = (v: number | null, lo: number, hi: number): boolean => v != null && v >= lo && v < hi;
+const rMid = (c: Ctx): number | null => c.roas14 ?? c.roas15;
+
+// 识别非核心泛词 / 大促词（不含具体机型编号的宽泛词或大促词）
+function isGenericOrPromoTerm(term?: string): boolean {
+  const s = String(term ?? '').trim().toLowerCase();
+  if (!s) return false;
+  if (/(black\s*friday|prime\s*day|cyber\s*monday|christmas|holiday|gift|sale|deal|promo|clearance|valentine|mother'?s?\s*day|father'?s?\s*day)/.test(s)) {
+    return true;
+  }
+  const hasSpecificModel = /(\bip\s*\d{1,2}\b|\biphone\s*\d{1,2}\b|\bs\s*2[0-9]\b|\bs\s*1[0-9]\b|\ba\s*[0-9]{2}\b|\bnote\s*\d{1,2}\b|\bpixel\s*\d{1,2}\b|\bmoto\b|\bredmi\b|\bxiaomi\b|\boneplus\b|\bse\b|\bmini\b|\bpro\s*max\b|\bplus\b|\bultra\b|\b\d{2}\s*(pro|max|plus|ultra|fe|a)\b)/.test(s);
+  const isBroadCaseTerm = /(phone\s*case|cell\s*phone\s*case|iphone\s*case|samsung\s*case|wallet\s*case|flip\s*case|leather\s*case|case\s*with\s*card|mobile\s*case|protective\s*case|magnetic\s*case)/.test(s);
+  return isBroadCaseTerm && !hasSpecificModel;
+}
+
+function detectSearchTermCol(header: any[]): number {
+  if (!Array.isArray(header)) return -1;
+  const idx = header.findIndex((h: any) => /客户搜索词|搜索词|customer\s*search\s*term|search\s*term/i.test(String(h ?? '')));
+  return idx;
+}
+
+function buildProfitableSiblingStats(rows: any[][], header: any[], resolver: MetricResolver, startRow = 1): Map<string, number> {
+  const termCol = detectSearchTermCol(header);
+  const counts = new Map<string, number>();
+  if (termCol < 0) return counts;
+  for (let r = startRow; r < rows.length; r++) {
+    const row = rows[r];
+    if (!row) continue;
+    const term = String(row[termCol] ?? '').trim().toLowerCase();
+    if (!term) continue;
+    const r65 = getNum(row, resolver.roas65);
+    const o65 = getNum(row, resolver.orders65);
+    if (gte(r65, 1.8) && gte(o65, 2)) {
+      counts.set(term, (counts.get(term) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
 
 interface Ctx {
   spend7: number | null; orders7: number | null; roas7: number | null; ctr7: number | null;
+  spend14: number | null; orders14: number | null; roas14: number | null; ctr14: number | null;
   spend15: number | null; orders15: number | null; roas15: number | null; ctr15: number | null;
   spend30: number | null; orders30: number | null; roas30: number | null; ctr30: number | null;
-  roas65: number | null;
+  spend65: number | null; orders65: number | null; roas65: number | null; ctr65: number | null;
+  term?: string;
+  hasProfitableSibling?: boolean;
 }
 export interface Rule {
   level: JudgeLevel;
@@ -445,9 +496,27 @@ const SUANDUCK_RULES: Record<CampaignType, Rule[]> = {
   ],
 };
 
+const UPBESTKS_RULES: Record<CampaignType, Rule[]> = {
+  auto: [
+    { level: '极差', sheetTag: 'N1-大额0单止损', criterionText: '65d花费≥$30 且 65d订单=0（精准否定）', desc: 'N1: 65d花费≥$30 且 65d订单=0（精准否定）', test: (c) => nn(c.spend65) >= 30 && (c.orders65 ?? -1) === 0 },
+    { level: '极差', sheetTag: 'N2-非核心泛词低效', criterionText: '65d花费≥$30 且 非机型泛词/大促词 且 65d ROAS<1.5（精准否定）', desc: 'N2: 65d花费≥$30 且 非机型泛词/大促词 且 65d ROAS<1.5（精准否定）', test: (c) => nn(c.spend65) >= 30 && isGenericOrPromoTerm(c.term) && lt(c.roas65, 1.5) },
+    { level: '极差', sheetTag: 'N3-低于1.5红线(有接盘)', criterionText: '65d花费≥$30 且 65d ROAS<1.5 且 近30/14/7d均<1.8 且 同款有盈利组(≥1.8,≥2单)（精准否定）', desc: 'N3: 65d花费≥$30 且 65d ROAS<1.5 且 近30/14/7d均<1.8 且 有盈利姊妹组', test: (c) => nn(c.spend65) >= 30 && lt(c.roas65, 1.5) && lt(c.roas30, 1.8) && lt(rMid(c), 1.8) && lt(c.roas7, 1.8) && c.hasProfitableSibling === true },
+    { level: '极差', sheetTag: 'N4-低于1.5红线(无接盘)', criterionText: '65d花费≥$30 且 65d ROAS<1.5 且 近30/14/7d均<1.8 且 无盈利姊妹组（精准否定）', desc: 'N4: 65d花费≥$30 且 65d ROAS<1.5 且 近30/14/7d均<1.8 且 无盈利姊妹组', test: (c) => nn(c.spend65) >= 30 && lt(c.roas65, 1.5) && lt(c.roas30, 1.8) && lt(rMid(c), 1.8) && lt(c.roas7, 1.8) && c.hasProfitableSibling === false },
+    { level: '较差', sheetTag: 'K1-回暖词(严禁否)', criterionText: '65d花费≥$30 且 1.5≤65d ROAS<1.8 且 30d/14d/7d任一ROAS≥1.8（严禁否定/保留）', desc: 'K1: 65d花费≥$30 且 1.5≤65d ROAS<1.8 且 近30/14/7d任一≥1.8（严禁否定/保留）', test: (c) => nn(c.spend65) >= 30 && range(c.roas65, 1.5, 1.8) && (gte(c.roas30, 1.8) || gte(rMid(c), 1.8) || gte(c.roas7, 1.8)) },
+    { level: '较差', sheetTag: 'K2-微亏抢排名(不否)', criterionText: '65d花费≥$30 且 1.5≤65d ROAS<1.8（未触发回暖线）（不否/留组抢排名）', desc: 'K2: 65d花费≥$30 且 1.5≤65d ROAS<1.8 未触发回暖（不否/留组抢排名）', test: (c) => nn(c.spend65) >= 30 && range(c.roas65, 1.5, 1.8) && !(gte(c.roas30, 1.8) || gte(rMid(c), 1.8) || gte(c.roas7, 1.8)) },
+    { level: '较差', sheetTag: 'W-达标老词滑坡', criterionText: '65d花费≥$30 且 65d ROAS≥1.8，但近30d花费≥$15 且 30d/14d<1.5（不否词/观察活动预算）', desc: 'W: 65d达标但近30d花费≥$15且30d/14d ROAS<1.5（不否词/观察预算）', test: (c) => nn(c.spend65) >= 30 && gte(c.roas65, 1.8) && nn(c.spend30) >= 15 && lt(c.roas30, 1.5) && lt(rMid(c), 1.5) },
+    { level: '正常', sheetTag: 'OK-核心盈利词(严禁否)', criterionText: '65d花费≥$30 且 65d ROAS≥1.8 稳定（严禁否定）', desc: 'OK: 65d花费≥$30 且 65d ROAS≥1.8 稳定（严禁否定）', test: (c) => nn(c.spend65) >= 30 && gte(c.roas65, 1.8) && !(nn(c.spend30) >= 15 && lt(c.roas30, 1.5) && lt(rMid(c), 1.5)) },
+  ],
+  exact: SUANPOT_RULES.exact,
+  brand: SUANPOT_RULES.brand,
+  attackDefend: SUANPOT_RULES.attackDefend,
+  videoBroad: SUANPOT_RULES.videoBroad,
+};
+
 export const BRAND_RULES: Record<BrandRuleProfile, Record<CampaignType, Rule[]>> = {
   suanpot: SUANPOT_RULES,
   suanduck: SUANDUCK_RULES,
+  upbestks: UPBESTKS_RULES,
 };
 
 export const RULES: Record<CampaignType, Rule[]> = SUANPOT_RULES;
@@ -473,12 +542,22 @@ const LEVEL_SEVERITY: Record<JudgeLevel, number> = {
   数据不足: 0,
 };
 
-export function evaluateRow(resolver: MetricResolver, row: any[], rules: Rule[], header?: any[]): JudgeResult {
+export function evaluateRow(
+  resolver: MetricResolver,
+  row: any[],
+  rules: Rule[],
+  header?: any[],
+  extra?: { term?: string; hasProfitableSibling?: boolean },
+): JudgeResult {
   const c: Ctx = {
     spend7: getNum(row, resolver.spend7),
     orders7: getNum(row, resolver.orders7),
     roas7: getNum(row, resolver.roas7),
     ctr7: getCtrNum(row, resolver.ctr7),
+    spend14: getNum(row, resolver.spend14),
+    orders14: getNum(row, resolver.orders14),
+    roas14: getNum(row, resolver.roas14),
+    ctr14: getCtrNum(row, resolver.ctr14),
     spend15: getNum(row, resolver.spend15),
     orders15: getNum(row, resolver.orders15),
     roas15: getNum(row, resolver.roas15),
@@ -487,7 +566,12 @@ export function evaluateRow(resolver: MetricResolver, row: any[], rules: Rule[],
     orders30: getNum(row, resolver.orders30),
     roas30: getNum(row, resolver.roas30),
     ctr30: getCtrNum(row, resolver.ctr30),
+    spend65: getNum(row, resolver.spend65),
+    orders65: getNum(row, resolver.orders65),
     roas65: getNum(row, resolver.roas65),
+    ctr65: getCtrNum(row, resolver.ctr65),
+    term: extra?.term,
+    hasProfitableSibling: extra?.hasProfitableSibling,
   };
   const env = { row, header: header ?? [] };
   // 收集「全部」命中的规则（不再命中即停，便于在判定等级与命中规则内完整说明）
@@ -496,7 +580,7 @@ export function evaluateRow(resolver: MetricResolver, row: any[], rules: Rule[],
     if (rule.test(c, env)) matched.push({ level: rule.level, desc: rule.desc });
   }
 
-  const anyMetric = [c.spend7, c.orders7, c.roas7, c.spend15, c.roas15, c.spend30, c.orders30, c.roas30, c.roas65].some((v) => v != null);
+  const anyMetric = [c.spend7, c.orders7, c.roas7, c.spend14, c.roas14, c.spend15, c.roas15, c.spend30, c.orders30, c.roas30, c.spend65, c.orders65, c.roas65].some((v) => v != null);
   if (matched.length === 0) {
     return anyMetric
       ? { level: '正常', ruleDesc: '未命中任何否定/观察规则', matched: [], multi: false }
@@ -542,15 +626,25 @@ export function buildRuleClassifiedSheets(
     const rules = rulesByType[sh.type] || [];
     if (rules.length === 0) continue;
     const resolver = resolveMetricColumns(header, sh.baseDayLabel);
+    const termCol = detectSearchTermCol(header);
+    const siblingProfitableCounts = buildProfitableSiblingStats(sh.rows, header, resolver, 1);
     rules.forEach((rule, idx) => {
       const matchedRows: any[][] = [];
       for (let r = 1; r < sh.rows.length; r++) {
         const row = sh.rows[r];
+        const term = termCol >= 0 ? String(row[termCol] ?? '').trim() : '';
+        const termKey = term.toLowerCase();
+        const selfProfitable = gte(getNum(row, resolver.roas65), 1.8) && gte(getNum(row, resolver.orders65), 2) ? 1 : 0;
+        const hasProfitableSibling = termKey ? (siblingProfitableCounts.get(termKey) ?? 0) - selfProfitable > 0 : false;
         const c: Ctx = {
           spend7: getNum(row, resolver.spend7),
           orders7: getNum(row, resolver.orders7),
           roas7: getNum(row, resolver.roas7),
           ctr7: getCtrNum(row, resolver.ctr7),
+          spend14: getNum(row, resolver.spend14),
+          orders14: getNum(row, resolver.orders14),
+          roas14: getNum(row, resolver.roas14),
+          ctr14: getCtrNum(row, resolver.ctr14),
           spend15: getNum(row, resolver.spend15),
           orders15: getNum(row, resolver.orders15),
           roas15: getNum(row, resolver.roas15),
@@ -559,7 +653,12 @@ export function buildRuleClassifiedSheets(
           orders30: getNum(row, resolver.orders30),
           roas30: getNum(row, resolver.roas30),
           ctr30: getCtrNum(row, resolver.ctr30),
+          spend65: getNum(row, resolver.spend65),
+          orders65: getNum(row, resolver.orders65),
           roas65: getNum(row, resolver.roas65),
+          ctr65: getCtrNum(row, resolver.ctr65),
+          term,
+          hasProfitableSibling,
         };
         if (rule.test(c, { row, header })) {
           matchedRows.push(row);
@@ -737,9 +836,15 @@ export function buildJudgedSheet(
     return JUDGE_RENAME[s] || s;
   });
   const out: any[][] = [[...renamedHeader, '判定等级', '命中规则', '建议操作']];
+  const termCol = detectSearchTermCol(resultRows[0]);
+  const siblingProfitableCounts = buildProfitableSiblingStats(resultRows, resultRows[0], resolver, 1);
   for (let i = 1; i < resultRows.length; i++) {
     const row = resultRows[i];
-    const jr = evaluateRow(resolver, row, rules, resultRows[0]);
+    const term = termCol >= 0 ? String(row[termCol] ?? '').trim() : '';
+    const termKey = term.toLowerCase();
+    const selfProfitable = gte(getNum(row, resolver.roas65), 1.8) && gte(getNum(row, resolver.orders65), 2) ? 1 : 0;
+    const hasProfitableSibling = termKey ? (siblingProfitableCounts.get(termKey) ?? 0) - selfProfitable > 0 : false;
+    const jr = evaluateRow(resolver, row, rules, resultRows[0], { term, hasProfitableSibling });
     counts[jr.level] = (counts[jr.level] || 0) + 1;
     out.push([...row, jr.level, jr.ruleDesc, LEVEL_ACTION[jr.level]]);
   }
