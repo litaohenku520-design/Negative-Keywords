@@ -96,14 +96,14 @@ const V33_TIERS = [
 type DiscountMode = number | 'v39_hybrid';
 
 const DISCOUNT_OPTIONS: Array<{ value: DiscountMode; label: string }> = [
-  { value: 'v39_hybrid', label: 'v39 90-85 混搭 (当前线上)' },
+  { value: 0.8, label: '80折 (80% · v40推荐主力)' },
+  { value: 0.7, label: '70折 (70% · 第5档控费)' },
   { value: 1.0, label: '100% 常规日基准' },
   { value: 0.95, label: '95折 (95%)' },
   { value: 0.9, label: '90折 (90%)' },
   { value: 0.85, label: '85折 (85%)' },
-  { value: 0.8, label: '80折 (80%)' },
+  { value: 'v39_hybrid', label: 'v39 90-85 混搭 (历史)' },
   { value: 0.75, label: '75折 (75%)' },
-  { value: 0.7, label: '70折 (70%)' },
   { value: 0.65, label: '65折 (65%)' },
   { value: 0.6, label: '60折 (60%)' },
   { value: 0.55, label: '55折 (55%)' },
@@ -165,7 +165,7 @@ interface HourlyPerf {
 
 export const DaypartingV33Panel: React.FC = () => {
   const [selectedTier, setSelectedTier] = useState<number>(3);
-  const [discount, setDiscount] = useState<DiscountMode>('v39_hybrid');
+  const [discount, setDiscount] = useState<DiscountMode>(0.8);
   const [sundayEnabled, setSundayEnabled] = useState<boolean>(true);
   const [onlyUpPrefix, setOnlyUpPrefix] = useState<boolean>(true);
   const [perfDataset, setPerfDataset] = useState<'up1127' | 'all1127' | 'up14d'>('up1127');
@@ -415,8 +415,8 @@ export const DaypartingV33Panel: React.FC = () => {
       <Alert
         type="info"
         showIcon
-        message="v39 90-85 混搭冲量版（05–14 & 18–20 提至 90折｜其余保持 85折｜T3实测 1.02 / 0.85 / 0.92 / 0.81 / 0.64）"
-        description="基于 12/12–12/14 三天爆发实测（UPBestKS 95单 / CVR 13.10% / ROAS 2.28 / TACOS 35.8%）：05–14 与 18–20 ROAS 均达 2.50，已于 12/15 后台调至 0.90 冲量；15–16、17、21–04 保持 0.85，继续观察 17:00 归因与 CPC。"
+        message="v40 80折回归利润版（五段曲线不变：05–14: 0.90 / 15–16: 0.80 / 17: 0.86 / 18–20: 0.72 / 21–04: 0.60）"
+        description="基于 12/01–12/17 损益复盘：85折虽将日均单量推至 34 单，但 CPA 升至 $9.85 超过单件毛利($7.88)，日均净利仅 +$8.35。v40 保持五段曲线不变，主力 1–4 & 6 档回调至 80 折（第 5 档亏损组单切 70 折），兼顾单量与净利润。"
       />
 
       <Row gutter={[12, 12]}>
@@ -496,7 +496,7 @@ export const DaypartingV33Panel: React.FC = () => {
         }
       >
         <CyberHourlyWave
-          title={`V39 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
+          title={`V40 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
           subtitle="电光青波形随档位/折扣实时联动，紫色热力柱叠加历史每小时订单分布（悬停节点查看详情）"
           points={builtinHourlyRows.map((r) => ({
             hour: r.key,
