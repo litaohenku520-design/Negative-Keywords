@@ -96,14 +96,14 @@ const V33_TIERS = [
 type DiscountMode = number | 'v39_hybrid';
 
 const DISCOUNT_OPTIONS: Array<{ value: DiscountMode; label: string }> = [
-  { value: 0.8, label: '80折 (80% · v40推荐主力)' },
-  { value: 0.7, label: '70折 (70% · 第5档控费)' },
+  { value: 0.85, label: '85折 (85% · 1–2档盈利)' },
+  { value: 0.8, label: '80折 (80% · 3–4/6档主力)' },
+  { value: 0.75, label: '75折 (75% · 第5档控费)' },
+  { value: 0.7, label: '70折 (70%)' },
   { value: 1.0, label: '100% 常规日基准' },
   { value: 0.95, label: '95折 (95%)' },
   { value: 0.9, label: '90折 (90%)' },
-  { value: 0.85, label: '85折 (85%)' },
   { value: 'v39_hybrid', label: 'v39 90-85 混搭 (历史)' },
-  { value: 0.75, label: '75折 (75%)' },
   { value: 0.65, label: '65折 (65%)' },
   { value: 0.6, label: '60折 (60%)' },
   { value: 0.55, label: '55折 (55%)' },
@@ -415,8 +415,8 @@ export const DaypartingV33Panel: React.FC = () => {
       <Alert
         type="info"
         showIcon
-        message="v40 80折回归利润版（五段曲线不变：05–14: 0.90 / 15–16: 0.80 / 17: 0.86 / 18–20: 0.72 / 21–04: 0.60）"
-        description="基于 12/01–12/17 损益复盘：85折虽将日均单量推至 34 单，但 CPA 升至 $9.85 超过单件毛利($7.88)，日均净利仅 +$8.35。v40 保持五段曲线不变，主力 1–4 & 6 档回调至 80 折（第 5 档亏损组单切 70 折），兼顾单量与净利润。"
+        message="v40 分层执行版（1–2档 85折｜3–4 & 6档 80折｜5档 75折｜五段曲线不变）"
+        description="基于 12/01–12/17 逐日损益复盘：剔除 12/11 & 12/15 集中退款后，85折正常日均净赚 +$60.45 / 37单。保持五段曲线不变，仅做分层控费：1–2档盈利主力留 85折，3–4 & 6档切回 80折稳利润，第5档切 75折止血。"
       />
 
       <Row gutter={[12, 12]}>
