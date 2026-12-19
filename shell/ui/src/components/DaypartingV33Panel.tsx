@@ -8,7 +8,8 @@ import {
   UP_1127_HOURLY,
   ALL_1127_HOURLY,
   UP_14D_HOURLY,
-  UP_14D_WEEKDAYS,
+  UP_1205_1217_HOURLY,
+  UP_1205_1217_WEEKDAYS,
 } from './DaypartingPerfData';
 import { CyberHourlyWave } from './CyberHudCharts';
 
@@ -168,7 +169,7 @@ export const DaypartingV33Panel: React.FC = () => {
   const [discount, setDiscount] = useState<DiscountMode>(0.8);
   const [sundayEnabled, setSundayEnabled] = useState<boolean>(true);
   const [onlyUpPrefix, setOnlyUpPrefix] = useState<boolean>(true);
-  const [perfDataset, setPerfDataset] = useState<'up1127' | 'all1127' | 'up14d'>('up1127');
+  const [perfDataset, setPerfDataset] = useState<'up1205' | 'up1127' | 'all1127' | 'up14d'>('up1205');
   const [csvAggregates, setCsvAggregates] = useState<{
     all: Record<number, HourlyPerf>;
     up: Record<number, HourlyPerf>;
@@ -362,11 +363,13 @@ export const DaypartingV33Panel: React.FC = () => {
 
   const builtinHourlyRows = useMemo(() => {
     const src =
-      perfDataset === 'up1127'
-        ? UP_1127_HOURLY
-        : perfDataset === 'all1127'
-          ? ALL_1127_HOURLY
-          : UP_14D_HOURLY;
+      perfDataset === 'up1205'
+        ? UP_1205_1217_HOURLY
+        : perfDataset === 'up1127'
+          ? UP_1127_HOURLY
+          : perfDataset === 'all1127'
+            ? ALL_1127_HOURLY
+            : UP_14D_HOURLY;
     const totalSpd = src.reduce((a, b) => a + b.spd, 0);
     return src.map((r) => {
       const dim = getDimForHour(r.h);
@@ -391,8 +394,8 @@ export const DaypartingV33Panel: React.FC = () => {
   }, [perfDataset, selectedTier, tierObj.prop, discount]);
 
   const builtinWeekdayRows = useMemo(() => {
-    const totalSpd = UP_14D_WEEKDAYS.reduce((a, b) => a + b.spd, 0);
-    return UP_14D_WEEKDAYS.map((w) => ({
+    const totalSpd = UP_1205_1217_WEEKDAYS.reduce((a, b) => a + b.spd, 0);
+    return UP_1205_1217_WEEKDAYS.map((w) => ({
       key: w.day,
       day: w.day,
       days: w.days,
@@ -480,17 +483,18 @@ export const DaypartingV33Panel: React.FC = () => {
       </Card>
 
       <Card
-        title="最新 24 小时分时表现（11/27 黑五首日实测 vs 14 天基准）"
+        title="最新 24 小时分时表现（12/05–12/17 UPBestKS 实测 vs 历史基准）"
         size="small"
         extra={
           <Segmented
             size="small"
             value={perfDataset}
-            onChange={(v) => setPerfDataset(v as 'up1127' | 'all1127' | 'up14d')}
+            onChange={(v) => setPerfDataset(v as 'up1205' | 'up1127' | 'all1127' | 'up14d')}
             options={[
-              { label: '11/27 黑五首日 (UPBestKS)', value: 'up1127' },
-              { label: '11/27 黑五首日 (全店)', value: 'all1127' },
-              { label: '11/12–11/25 14天基准 (UP)', value: 'up14d' },
+              { label: '12/05–12/17 实测 (UP)', value: 'up1205' },
+              { label: '11/27 黑五 (UP)', value: 'up1127' },
+              { label: '11/27 黑五 (全店)', value: 'all1127' },
+              { label: '11/12–11/25 (UP)', value: 'up14d' },
             ]}
           />
         }
@@ -545,7 +549,7 @@ export const DaypartingV33Panel: React.FC = () => {
       </Card>
 
       <Card
-        title="按星期表现汇总（周一至周日 · 11/12–11/25 完整 14 天 UPBestKS）"
+        title="按星期表现汇总（周一至周日 · 12/05–12/17 UPBestKS 实测）"
         size="small"
         extra={<Tag color="blue">周一至周六同频 · 周日 ×0.95</Tag>}
       >

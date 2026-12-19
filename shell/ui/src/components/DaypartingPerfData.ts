@@ -107,3 +107,40 @@ export const UP_14D_WEEKDAYS: WeekdayPerfRow[] = [
   { day: '星期六', days: 2, impr: 98334, clk: 515, spd: 542.34, ord: 50, sal: 854.7 },
   { day: '星期日', days: 2, impr: 91993, clk: 377, spd: 399.1, ord: 34, sal: 594.06 },
 ];
+
+export const UP_1205_1217_HOURLY: HourlyPerfRow[] = [
+  { h: 0, impr: 1601, clk: 9, spd: 6.06, ord: 2, sal: 37.98 },
+  { h: 1, impr: 1253, clk: 4, spd: 3.34, ord: 1, sal: 19.99 },
+  { h: 2, impr: 1095, clk: 3, spd: 2.87, ord: 0, sal: 0.00 },
+  { h: 3, impr: 3526, clk: 19, spd: 16.42, ord: 3, sal: 53.97 },
+  { h: 4, impr: 7651, clk: 55, spd: 54.96, ord: 4, sal: 75.96 },
+  { h: 5, impr: 12229, clk: 74, spd: 79.93, ord: 8, sal: 153.92 },
+  { h: 6, impr: 14968, clk: 95, spd: 106.69, ord: 9, sal: 169.91 },
+  { h: 7, impr: 17712, clk: 120, spd: 139.33, ord: 10, sal: 184.90 },
+  { h: 8, impr: 19463, clk: 127, spd: 144.92, ord: 19, sal: 362.81 },
+  { h: 9, impr: 21204, clk: 158, spd: 174.58, ord: 32, sal: 632.67 },
+  { h: 10, impr: 22363, clk: 130, spd: 152.98, ord: 18, sal: 338.82 },
+  { h: 11, impr: 24234, clk: 152, spd: 165.15, ord: 19, sal: 359.81 },
+  { h: 12, impr: 27239, clk: 185, spd: 211.54, ord: 25, sal: 477.75 },
+  { h: 13, impr: 27084, clk: 159, spd: 181.64, ord: 19, sal: 367.81 },
+  { h: 14, impr: 28649, clk: 192, spd: 217.18, ord: 23, sal: 428.77 },
+  { h: 15, impr: 20637, clk: 123, spd: 115.36, ord: 9, sal: 167.91 },
+  { h: 16, impr: 23368, clk: 140, spd: 136.04, ord: 20, sal: 379.80 },
+  { h: 17, impr: 30021, clk: 208, spd: 218.03, ord: 23, sal: 428.77 },
+  { h: 18, impr: 18543, clk: 89, spd: 77.24, ord: 6, sal: 112.94 },
+  { h: 19, impr: 18214, clk: 103, spd: 89.67, ord: 13, sal: 242.87 },
+  { h: 20, impr: 15954, clk: 106, spd: 96.37, ord: 12, sal: 231.88 },
+  { h: 21, impr: 6979, clk: 31, spd: 24.57, ord: 4, sal: 77.96 },
+  { h: 22, impr: 5509, clk: 43, spd: 34.94, ord: 2, sal: 37.98 },
+  { h: 23, impr: 3205, clk: 15, spd: 10.90, ord: 1, sal: 19.99 },
+];
+
+export const UP_1205_1217_WEEKDAYS: WeekdayPerfRow[] = [
+  { day: '星期一', days: 2, impr: 61479, clk: 356, spd: 379.02, ord: 45, sal: 852.55 },
+  { day: '星期二', days: 2, impr: 76470, clk: 431, spd: 475.36, ord: 51, sal: 970.49 },
+  { day: '星期三', days: 2, impr: 53880, clk: 339, spd: 351.50, ord: 43, sal: 823.56 },
+  { day: '星期四', days: 2, impr: 48533, clk: 385, spd: 424.23, ord: 43, sal: 812.57 },
+  { day: '星期五', days: 1, impr: 24767, clk: 143, spd: 149.42, ord: 17, sal: 319.83 },
+  { day: '星期六', days: 2, impr: 54886, clk: 373, spd: 383.66, ord: 42, sal: 802.58 },
+  { day: '星期日', days: 2, impr: 52686, clk: 313, spd: 297.52, ord: 41, sal: 783.59 },
+];
