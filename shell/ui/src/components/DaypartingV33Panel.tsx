@@ -45,11 +45,11 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     label: '上午绝对黄金',
     hoursLabel: '08:00–11:59 (4h)',
     hours: [8, 9, 10, 11],
-    t3Base: 1.15,
-    t6Base: 1.15,
+    t3Base: 1.20,
+    t6Base: 1.20,
     color: '#15803d',
     bgColor: '#dcfce7',
-    note: 'v45：08–11 实测 CVR 16.44% / ROAS 2.72，提升至 1.15（85折 T3=0.98）抢量',
+    note: 'v46：08–11 实测 CVR 16.44% / ROAS 2.72，提升至 1.20（85折 T3=1.02 / T1=1.08）强攻放量',
   },
   {
     key: 'noon',
@@ -109,7 +109,7 @@ const V33_TIERS = [
 type DiscountMode = number | 'v39_hybrid';
 
 const DISCOUNT_OPTIONS: Array<{ value: DiscountMode; label: string }> = [
-  { value: 0.85, label: '85折 (85% · v45全店统一)' },
+  { value: 0.85, label: '85折 (85% · v46全店统一)' },
   { value: 0.8, label: '80折 (80%)' },
   { value: 0.75, label: '75折 (75%)' },
   { value: 'v39_hybrid', label: 'v39 90-85 混搭 (历史)' },
@@ -428,8 +428,8 @@ export const DaypartingV33Panel: React.FC = () => {
       <Alert
         type="info"
         showIcon
-        message="v45 08–11提档 + 全店85折（05–07: 0.95 / 08–11: 1.15 / 12–14: 1.05 / 15–17: 1.00 / 18–20: 0.90 / 21–04: 0.75）"
-        description="基于 12/07–12/20 14天实测：将全天最赚的 08–11点（CVR 16.44% / ROAS 2.72）提至 1.15（85折 T3=0.98），同时压低 05–07(0.95)、12–14(1.05) 与 17点(1.00)，全店统一 85折执行。"
+        message="v46 08–11提至1.20 + 全店85折（05–07: 0.95 / 08–11: 1.20 / 12–14: 1.05 / 15–17: 1.00 / 18–20: 0.90 / 21–04: 0.75）"
+        description="基于 12/07–12/20 14天实测：将全天最赚的 08–11点（CVR 16.44% / ROAS 2.72）提升至 1.20（85折 T3=1.02 / T1=1.08），同时压低 05–07(0.95)、12–14(1.05) 与 17点(1.00)，全店统一 85折执行。"
       />
 
       <Row gutter={[12, 12]}>
@@ -510,7 +510,7 @@ export const DaypartingV33Panel: React.FC = () => {
         }
       >
         <CyberHourlyWave
-          title={`V45 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
+          title={`V46 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
           subtitle="电光青波形随档位/折扣实时联动，紫色热力柱叠加历史每小时订单分布（悬停节点查看详情）"
           points={builtinHourlyRows.map((r) => ({
             hour: r.key,
