@@ -9,7 +9,8 @@ import {
   ALL_1127_HOURLY,
   UP_14D_HOURLY,
   UP_1205_1217_HOURLY,
-  UP_1205_1217_WEEKDAYS,
+  UP_1207_1220_HOURLY,
+  UP_1207_1220_WEEKDAYS,
 } from './DaypartingPerfData';
 import { CyberHourlyWave } from './CyberHudCharts';
 
@@ -97,13 +98,13 @@ const V33_TIERS = [
 type DiscountMode = number | 'v39_hybrid';
 
 const DISCOUNT_OPTIONS: Array<{ value: DiscountMode; label: string }> = [
-  { value: 0.85, label: '85折 (85% · 1–2档盈利)' },
-  { value: 0.8, label: '80折 (80% · 3–4/6档主力)' },
-  { value: 0.75, label: '75折 (75% · 第5档控费)' },
+  { value: 0.8, label: '80折 (80% · 1–4/6档主力)' },
+  { value: 0.75, label: '75折 (75% · 1.4以下控费)' },
   { value: 0.7, label: '70折 (70%)' },
   { value: 1.0, label: '100% 常规日基准' },
   { value: 0.95, label: '95折 (95%)' },
   { value: 0.9, label: '90折 (90%)' },
+  { value: 0.85, label: '85折 (85%)' },
   { value: 'v39_hybrid', label: 'v39 90-85 混搭 (历史)' },
   { value: 0.65, label: '65折 (65%)' },
   { value: 0.6, label: '60折 (60%)' },
@@ -169,7 +170,7 @@ export const DaypartingV33Panel: React.FC = () => {
   const [discount, setDiscount] = useState<DiscountMode>(0.8);
   const [sundayEnabled, setSundayEnabled] = useState<boolean>(true);
   const [onlyUpPrefix, setOnlyUpPrefix] = useState<boolean>(true);
-  const [perfDataset, setPerfDataset] = useState<'up1205' | 'up1127' | 'all1127' | 'up14d'>('up1205');
+  const [perfDataset, setPerfDataset] = useState<'up1207' | 'up1205' | 'up1127' | 'all1127' | 'up14d'>('up1207');
   const [csvAggregates, setCsvAggregates] = useState<{
     all: Record<number, HourlyPerf>;
     up: Record<number, HourlyPerf>;
@@ -363,13 +364,15 @@ export const DaypartingV33Panel: React.FC = () => {
 
   const builtinHourlyRows = useMemo(() => {
     const src =
-      perfDataset === 'up1205'
-        ? UP_1205_1217_HOURLY
-        : perfDataset === 'up1127'
-          ? UP_1127_HOURLY
-          : perfDataset === 'all1127'
-            ? ALL_1127_HOURLY
-            : UP_14D_HOURLY;
+      perfDataset === 'up1207'
+        ? UP_1207_1220_HOURLY
+        : perfDataset === 'up1205'
+          ? UP_1205_1217_HOURLY
+          : perfDataset === 'up1127'
+            ? UP_1127_HOURLY
+            : perfDataset === 'all1127'
+              ? ALL_1127_HOURLY
+              : UP_14D_HOURLY;
     const totalSpd = src.reduce((a, b) => a + b.spd, 0);
     return src.map((r) => {
       const dim = getDimForHour(r.h);
@@ -394,8 +397,8 @@ export const DaypartingV33Panel: React.FC = () => {
   }, [perfDataset, selectedTier, tierObj.prop, discount]);
 
   const builtinWeekdayRows = useMemo(() => {
-    const totalSpd = UP_1205_1217_WEEKDAYS.reduce((a, b) => a + b.spd, 0);
-    return UP_1205_1217_WEEKDAYS.map((w) => ({
+    const totalSpd = UP_1207_1220_WEEKDAYS.reduce((a, b) => a + b.spd, 0);
+    return UP_1207_1220_WEEKDAYS.map((w) => ({
       key: w.day,
       day: w.day,
       days: w.days,
@@ -418,8 +421,8 @@ export const DaypartingV33Panel: React.FC = () => {
       <Alert
         type="info"
         showIcon
-        message="v42 分层回归版（1–2档 85折｜3–4 & 6档 80折｜5档 75折｜五段曲线不变）"
-        description="12/21 将第 1–2 档暂调回 85折（T1白昼 1.01 / T2白昼 0.99），保留高 ROAS 盈利主力放量；第 3–4 & 6档保持 80折稳利润，第 5 档保持 75折控费止血。"
+        message="v43 全店80折+1.4以下75折（1–4 & 6档 80折｜5档 75折｜五段曲线不变）"
+        description="基于 12/07–12/20 14天实测（448单 / ROAS 2.26 / TACoS 37.3%）：因 05–14(40.5%) 与 17点(42.1%) 突破 40% 保本线，12/21 将全店除第5档(1.4以下 75折)外全部调回 80折，把高 CPC 压回保本线内。"
       />
 
       <Row gutter={[12, 12]}>
@@ -483,24 +486,24 @@ export const DaypartingV33Panel: React.FC = () => {
       </Card>
 
       <Card
-        title="最新 24 小时分时表现（12/05–12/17 UPBestKS 实测 vs 历史基准）"
+        title="最新 24 小时分时表现（12/07–12/20 UPBestKS 14天实测 vs 历史基准）"
         size="small"
         extra={
           <Segmented
             size="small"
             value={perfDataset}
-            onChange={(v) => setPerfDataset(v as 'up1205' | 'up1127' | 'all1127' | 'up14d')}
+            onChange={(v) => setPerfDataset(v as 'up1207' | 'up1205' | 'up1127' | 'all1127' | 'up14d')}
             options={[
-              { label: '12/05–12/17 实测 (UP)', value: 'up1205' },
+              { label: '12/07–12/20 (UP)', value: 'up1207' },
+              { label: '12/05–12/17 (UP)', value: 'up1205' },
               { label: '11/27 黑五 (UP)', value: 'up1127' },
               { label: '11/27 黑五 (全店)', value: 'all1127' },
-              { label: '11/12–11/25 (UP)', value: 'up14d' },
             ]}
           />
         }
       >
         <CyberHourlyWave
-          title={`V42 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
+          title={`V43 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
           subtitle="电光青波形随档位/折扣实时联动，紫色热力柱叠加历史每小时订单分布（悬停节点查看详情）"
           points={builtinHourlyRows.map((r) => ({
             hour: r.key,
@@ -549,7 +552,7 @@ export const DaypartingV33Panel: React.FC = () => {
       </Card>
 
       <Card
-        title="按星期表现汇总（周一至周日 · 12/05–12/17 UPBestKS 实测）"
+        title="按星期表现汇总（周一至周日 · 12/07–12/20 完整 14 天 UPBestKS）"
         size="small"
         extra={<Tag color="blue">周一至周六同频 · 周日 ×0.95</Tag>}
       >
