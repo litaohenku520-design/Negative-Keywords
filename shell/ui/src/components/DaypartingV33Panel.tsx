@@ -30,37 +30,48 @@ interface V33DimensionDef {
 
 const V33_DIMENSIONS: V33DimensionDef[] = [
   {
-    key: 'day_core',
-    label: '白昼核心主力',
-    hoursLabel: '05:00–14:59 (10h)',
-    hours: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
-    t3Base: 1.13,
-    t6Base: 1.13,
-    color: '#15803d',
-    bgColor: '#dcfce7',
-    note: 'v39：12/12–12/14 实测 ROAS 2.50，当前线上提至 90折(0.90) → T3 1.02 放量',
-  },
-  {
-    key: 'aft_early',
-    label: '下午初段控费',
-    hoursLabel: '15:00–16:59 (2h)',
-    hours: [15, 16],
-    t3Base: 1.00,
-    t6Base: 1.00,
+    key: 'early_morning',
+    label: '早间控压蓄水',
+    hoursLabel: '05:00–07:59 (3h)',
+    hours: [5, 6, 7],
+    t3Base: 0.95,
+    t6Base: 0.95,
     color: '#0284c7',
     bgColor: '#e0f2fe',
-    note: 'v39：保持 85折(0.85) → T3 0.85，平滑衔接白昼 1.02 与 17点 0.92',
+    note: 'v45：05–07 实测 TACOS 52%，下压至 0.95（85折 T3=0.81）削高 CPC 虚耗',
   },
   {
-    key: 'aft_peak',
-    label: '下午高峰加码',
-    hoursLabel: '17:00–17:59 (1h)',
-    hours: [17],
-    t3Base: 1.08,
-    t6Base: 1.08,
+    key: 'day_core',
+    label: '上午绝对黄金',
+    hoursLabel: '08:00–11:59 (4h)',
+    hours: [8, 9, 10, 11],
+    t3Base: 1.15,
+    t6Base: 1.15,
+    color: '#15803d',
+    bgColor: '#dcfce7',
+    note: 'v45：08–11 实测 CVR 16.44% / ROAS 2.72，提升至 1.15（85折 T3=0.98）抢量',
+  },
+  {
+    key: 'noon',
+    label: '午间温和回调',
+    hoursLabel: '12:00–14:59 (3h)',
+    hours: [12, 13, 14],
+    t3Base: 1.05,
+    t6Base: 1.05,
     color: '#0d9488',
     bgColor: '#ccfbf1',
-    note: 'v39：保持 85折(0.85) → T3 0.92，继续观察 17:00 归因与 CPC 表现',
+    note: 'v45：12–14 微压至 1.05（85折 T3=0.89），把午间 TACOS 压回 40% 内',
+  },
+  {
+    key: 'afternoon',
+    label: '下午平滑承接',
+    hoursLabel: '15:00–17:59 (3h)',
+    hours: [15, 16, 17],
+    t3Base: 1.00,
+    t6Base: 1.00,
+    color: '#2563eb',
+    bgColor: '#dbeafe',
+    note: 'v45：15–17 统一平滑 1.00（85折 T3=0.85），取消 17点尖峰将 TACOS 压回 37%',
   },
   {
     key: 'evening',
@@ -71,7 +82,7 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     t6Base: 0.90,
     color: '#b45309',
     bgColor: '#fef3c7',
-    note: 'v39：12/12–12/14 实测 ROAS 2.50，提至 90折(0.90) → T3 0.81（17→18 落差收窄至 -12%）',
+    note: '锁死 0.90（85折 T3=0.77）：12/07–12/20 实测 TACOS 30.8% 稳赚',
   },
   {
     key: 'night',
@@ -82,7 +93,7 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     t6Base: 0.75,
     color: '#475569',
     bgColor: '#e2e8f0',
-    note: 'v39：保持 85折(0.85) → T3 0.64（03–04 夜间止血，21–02 保底不失温）',
+    note: '锁死 0.75（85折 T3=0.64）：12/07–12/20 实测 TACOS 29.7% 稳赚',
   },
 ];
 
@@ -98,13 +109,9 @@ const V33_TIERS = [
 type DiscountMode = number | 'v39_hybrid';
 
 const DISCOUNT_OPTIONS: Array<{ value: DiscountMode; label: string }> = [
-  { value: 0.8, label: '80折 (80% · 1–4/6档主力)' },
-  { value: 0.75, label: '75折 (75% · 1.4以下控费)' },
-  { value: 0.7, label: '70折 (70%)' },
-  { value: 1.0, label: '100% 常规日基准' },
-  { value: 0.95, label: '95折 (95%)' },
-  { value: 0.9, label: '90折 (90%)' },
-  { value: 0.85, label: '85折 (85%)' },
+  { value: 0.85, label: '85折 (85% · v45全店统一)' },
+  { value: 0.8, label: '80折 (80%)' },
+  { value: 0.75, label: '75折 (75%)' },
   { value: 'v39_hybrid', label: 'v39 90-85 混搭 (历史)' },
   { value: 0.65, label: '65折 (65%)' },
   { value: 0.6, label: '60折 (60%)' },
@@ -167,7 +174,7 @@ interface HourlyPerf {
 
 export const DaypartingV33Panel: React.FC = () => {
   const [selectedTier, setSelectedTier] = useState<number>(3);
-  const [discount, setDiscount] = useState<DiscountMode>(0.8);
+  const [discount, setDiscount] = useState<DiscountMode>(0.85);
   const [sundayEnabled, setSundayEnabled] = useState<boolean>(true);
   const [onlyUpPrefix, setOnlyUpPrefix] = useState<boolean>(true);
   const [perfDataset, setPerfDataset] = useState<'up1207' | 'up1205' | 'up1127' | 'all1127' | 'up14d'>('up1207');
@@ -421,8 +428,8 @@ export const DaypartingV33Panel: React.FC = () => {
       <Alert
         type="info"
         showIcon
-        message="v43 全店80折+1.4以下75折（1–4 & 6档 80折｜5档 75折｜五段曲线不变）"
-        description="基于 12/07–12/20 14天实测（448单 / ROAS 2.26 / TACoS 37.3%）：因 05–14(40.5%) 与 17点(42.1%) 突破 40% 保本线，12/21 将全店除第5档(1.4以下 75折)外全部调回 80折，把高 CPC 压回保本线内。"
+        message="v45 08–11提档 + 全店85折（05–07: 0.95 / 08–11: 1.15 / 12–14: 1.05 / 15–17: 1.00 / 18–20: 0.90 / 21–04: 0.75）"
+        description="基于 12/07–12/20 14天实测：将全天最赚的 08–11点（CVR 16.44% / ROAS 2.72）提至 1.15（85折 T3=0.98），同时压低 05–07(0.95)、12–14(1.05) 与 17点(1.00)，全店统一 85折执行。"
       />
 
       <Row gutter={[12, 12]}>
@@ -503,7 +510,7 @@ export const DaypartingV33Panel: React.FC = () => {
         }
       >
         <CyberHourlyWave
-          title={`V43 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
+          title={`V45 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
           subtitle="电光青波形随档位/折扣实时联动，紫色热力柱叠加历史每小时订单分布（悬停节点查看详情）"
           points={builtinHourlyRows.map((r) => ({
             hour: r.key,
