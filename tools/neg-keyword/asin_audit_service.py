@@ -19,8 +19,10 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 
 import openpyxl
@@ -29,6 +31,9 @@ from openpyxl.utils import get_column_letter
 
 XYDC_ENDPOINT = "https://mcp.xydc.com/mcp"
 XYDC_TOKEN = os.environ.get("XYDC_TOKEN", "")
+_ASIN_INFO_CACHE: Dict[Tuple[str, str], Tuple[float, Dict[str, Any]]] = {}
+_ASIN_CACHE_LOCK = threading.Lock()
+_ASIN_CACHE_TTL_SEC = 1800
 
 MARKETPLACE_DOMAINS = {
     "US": "com",
@@ -88,10 +93,10 @@ def detect_marketplace(country_or_text: Any, fallback: str = "US") -> str:
 def fetch_xiyou_asin_info(
     asins: List[str],
     country: str = "US",
-    batch_size: int = 50,
-    timeout: int = 40,
+    batch_size: int = 25,
+    timeout: int = 30,
 ) -> Dict[str, Dict[str, Any]]:
-    """批量调用西柚 MCP get_asin_info 获取商品标题、五点和链接。"""
+    """批量调用西柚 MCP get_asin_info 获取商品标题、五点和链接（并发分批 + 30 分钟本地缓存）。"""
     valid_asins = []
     seen = set()
     for a in asins:
@@ -100,18 +105,29 @@ def fetch_xiyou_asin_info(
             seen.add(norm)
             valid_asins.append(norm)
 
-    if valid_asins and not XYDC_TOKEN:
+    token = os.environ.get("XYDC_TOKEN", "") or XYDC_TOKEN
+    if valid_asins and not token:
         raise RuntimeError("西柚 MCP 凭证未配置。请先在西柚后台轮换旧凭证，再将新凭证放入 Discover amzn 根目录 .env 的 XYDC_TOKEN。")
 
     result_map: Dict[str, Dict[str, Any]] = {}
     country_code = country.upper()
     domain = MARKETPLACE_DOMAINS.get(country_code, "com")
 
-    for i in range(0, len(valid_asins), batch_size):
-        chunk = valid_asins[i : i + batch_size]
+    now = time.time()
+    to_fetch: List[str] = []
+    with _ASIN_CACHE_LOCK:
+        for asin in valid_asins:
+            cached = _ASIN_INFO_CACHE.get((country_code, asin))
+            if cached and now - cached[0] < _ASIN_CACHE_TTL_SEC:
+                result_map[asin] = dict(cached[1])
+            else:
+                to_fetch.append(asin)
+
+    def _fetch_chunk(chunk_idx: int, chunk: List[str]) -> Dict[str, Dict[str, Any]]:
+        chunk_map: Dict[str, Dict[str, Any]] = {}
         payload = {
             "jsonrpc": "2.0",
-            "id": int(time.time() * 1000) + i,
+            "id": int(time.time() * 1000) + chunk_idx,
             "method": "tools/call",
             "params": {
                 "name": "get_asin_info",
@@ -123,14 +139,13 @@ def fetch_xiyou_asin_info(
                 },
             },
         }
-
         try:
             req = urllib.request.Request(
                 XYDC_ENDPOINT,
                 data=json.dumps(payload).encode("utf-8"),
                 headers={
                     "Content-Type": "application/json",
-                    "Authorization": f"Bearer {XYDC_TOKEN}",
+                    "Authorization": f"Bearer {token}",
                 },
             )
             with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -143,7 +158,7 @@ def fetch_xiyou_asin_info(
                         asin_curr = (ent.get("asin") or "").strip().upper()
                         if not asin_curr:
                             continue
-                        result_map[asin_curr] = {
+                        chunk_map[asin_curr] = {
                             "asin": asin_curr,
                             "title": ent.get("title") or "",
                             "bulletPoints": ent.get("bulletPoints") or ent.get("bulletPoint") or [],
@@ -154,8 +169,23 @@ def fetch_xiyou_asin_info(
                             "imgUrl": ent.get("bigPicUrl") or ent.get("mainImageUrl") or "",
                         }
         except Exception as e:
-            # 单批请求异常时不中断其它批次
-            print(f"[asin_audit_service] Fetch chunk {i} failed: {e}")
+            print(f"[asin_audit_service] Fetch chunk {chunk_idx} failed: {e}")
+        return chunk_map
+
+    if to_fetch:
+        chunks = [(i, to_fetch[i : i + batch_size]) for i in range(0, len(to_fetch), batch_size)]
+        max_workers = min(4, len(chunks))
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            futures = [pool.submit(_fetch_chunk, idx, ch) for idx, ch in chunks]
+            for fut in as_completed(futures):
+                chunk_res = fut.result()
+                if chunk_res:
+                    result_map.update(chunk_res)
+                    ts = time.time()
+                    with _ASIN_CACHE_LOCK:
+                        for k_asin, info in chunk_res.items():
+                            if info.get("title"):
+                                _ASIN_INFO_CACHE[(country_code, k_asin)] = (ts, dict(info))
 
     # 对于没取到的 ASIN，生成兜底占位结构
     for asin in valid_asins:
@@ -297,7 +327,7 @@ def judge_single_asin(
     # 4. 机型兼容性比对
     identified_model, is_match, is_ambiguous = _check_model_match(eval_text, target, target_norm, compatible_groups=compatible_groups)
 
-    if is_ambiguous:
+    if is_ambiguous or identified_model == "未知机型":
         return {
             "asin": asin,
             "decision": "待复核",
@@ -400,6 +430,13 @@ def _extract_model_from_text(text: str) -> str:
         var = (m.group(2) or "").strip()
         return f"{base} {var}".strip()
 
+    # 4b. Samsung Galaxy Note 系列 (Note 8/9/10/10+/20/20 Ultra)
+    m = re.search(r"\b(?:Samsung\s+)?(?:Galaxy\s+)?Note\s*(8|9|10|20)\s*(Ultra|Plus|\+|5G)?\s*(Ultra|Plus|\+|5G)?\b", text, re.IGNORECASE)
+    if m:
+        num = m.group(1)
+        extras = [g.strip() for g in (m.group(2), m.group(3)) if g and g.strip()]
+        return f"Galaxy Note {num} {' '.join(extras)}".strip()
+
     # 5. iPhone 系列 (包含 IP15, iPhone 15, iPhone 16e, iPhone 17 Pro Max 等)
     m = re.search(
         r"\b(?:Apple\s+)?(?:iPhone|IP)\s*(1[1-9]|[7-9]|X[SR]?|SE)\s*(Pro\s*Max|Pro|Plus|Mini|Air|e)?\b",
@@ -440,17 +477,18 @@ def _extract_model_from_text(text: str) -> str:
         var = (m.group(2) or "").strip()
         return f"Pixel {p_num} {var}".strip()
 
-    # 9. Motorola Moto G 系列
+    # 9. Motorola Moto 系列 (支持 Power/Play/Stylus/Edge/One Ace + 5G + 年份任意顺序)
     m = re.search(
-        r"\b(?:Moto(?:rola)?\s+)?(G\s*(?:Play|Power|Stylus|Pure|5G)?\s*\d{4}|G\d{2}[A-Z]?|Edge\s*\d{2}[A-Z]?)\b",
+        r"\b(?:Moto(?:rola)?\s+)?(?:One\s+5G\s*(?:UW\s*)?Ace|G\s*(?:Play|Power|Stylus|Pure)?(?:\s*(?:5G|4G|UW|202\d))*\s*\d{4}|G\d{2}[A-Z]?|Edge\s*(?:202\d|\d{2}[A-Z]?)(?:\s*(?:5G|UW|Plus))*)\b",
         text,
         re.IGNORECASE,
     )
     if m:
-        return f"Moto {m.group(1)}".strip()
+        val = re.sub(r"\s+", " ", m.group(0)).strip()
+        return val if val.lower().startswith("moto") else f"Moto {val}"
 
     # 10. Honor / OnePlus / Poco 系列
-    m = re.search(r"\b(Honor\s*\d{2,3}[A-Z]?|OnePlus\s*\d{1,2}[A-Z]?|Poco\s*[A-Z]\d{1,2}[A-Z]?)\b", text, re.IGNORECASE)
+    m = re.search(r"\b(Honor\s*\d{2,3}[A-Z]?|OnePlus\s*(?:Nord\s*)?[A-Z]?\d{1,3}[A-Z]?|Poco\s*[A-Z]\d{1,2}[A-Z]?)\b", text, re.IGNORECASE)
     if m:
         return m.group(1).strip()
 
@@ -537,6 +575,23 @@ def _check_model_match(
             return ("iPhone 12 / 12 Pro", True, False)
         return (extracted, False, False)
 
+    # A2. 特殊规则：iPhone X / XS 双模组 (IPX/XS) 与 iPhone 7/8/SE 4.7 组合组
+    if target_norm in ("IPXXS", "IPX", "IPXS", "IPHONEXXS", "IPHONEX", "IPHONEXS"):
+        if re.search(r"\b(?:iPhone|IP)\s*X\s*S?\s*Max\b", text, re.I) or re.search(r"\b(?:iPhone|IP)\s*XR\b", text, re.I):
+            return (extracted, False, False)
+        m = re.search(r"\b(?:iPhone|IP)\s*(?:X|XS)\b", text, re.I)
+        if m:
+            return (m.group(0), True, False)
+        return (extracted, False, False)
+
+    if target_norm in ("IP78SE", "IP78SE2020", "IP78SE2022", "IPHONE78SE"):
+        if re.search(r"\b(?:iPhone|IP)\s*(?:7|8)\s*Plus\b", text, re.I):
+            return (extracted, False, False)
+        m = re.search(r"\b(?:iPhone|IP)\s*(?:7|8|SE(?:\s*(?:2020|2022|2nd|3rd|2|3))?)\b", text, re.I)
+        if m:
+            return (m.group(0), True, False)
+        return (extracted, False, False)
+
     # B. 特殊用户确认规则：iPhone 17 Pro Max 与 iPhone 18 Pro Max 通用保留
     if target_norm in ("IP17PROMAX", "IPHONE17PROMAX", "IP18PROMAX", "IPHONE18PROMAX"):
         if re.search(r"\b(?:iPhone|IP)\s*(17|18)\s*Pro\s*Max\b", text, re.I):
@@ -587,6 +642,8 @@ def _check_model_match(
                 item_var = (item or "").strip().upper()
                 if item_var in ("PRO MAX", "PM"):
                     return (f"iPhone {gen} Pro Max", True, False)
+                if gen in ("11", "12", "13") and item_var == "PLUS":
+                    return (f"iPhone {gen} Plus (兼容 Pro Max)", True, False)
             return (extracted, False, False)
         elif var == "PRO":
             for item in m_list:
@@ -702,15 +759,100 @@ def _check_model_match(
                     return (extracted, True, False)
             return (extracted, False, False)
 
-    # 5. Motorola G 系列通用匹配规则 (用户确认：Moto G 2026 兼容 Play/Power/Stylus 2026 等)
-    if "MOTO" in target_norm and "2026" in target_norm:
-        if re.search(r"\bMoto\s+G\b.*2026", text, re.I) or re.search(r"\bMoto\s+G\s*(Play|Power|Stylus|5G)?\s*2026\b", text, re.I):
-            m = re.search(r"\bMoto\s+G\s*(Play|Power|Stylus|5G)?\s*2026\b", text, re.I)
-            name = m.group(0) if m else "Moto G 2026"
-            return (name, True, False)
-        elif re.search(r"\bMoto\s+G\b", text, re.I):
-            return ("Moto G 不明年代", False, True)
+    # 5. Motorola Moto 全系列精准匹配（含 MotoG 5G 2025/2026 通用、Ace、Power、Play、Stylus、Pure、Edge）
+    if "MOTO" in target_norm or target_norm.startswith("EDGE202") or target_norm.startswith("STYLUS202"):
+        # 5a. Moto Ace (Moto One 5G Ace / UW Ace)
+        if "ACE" in target_norm:
+            m = re.search(r"\b(?:Moto(?:rola)?\s+)?One\s+5G\s*(?:UW\s*)?Ace\b", text, re.I)
+            if m:
+                return (m.group(0), True, False)
+            return (extracted, False, False)
+
+        # 5b. MotoG 5G 2025 与 2026 通用（排除 Play/Power/Stylus 独立系列）
+        if re.match(r"^MOTOG(?:5G)?202[56]$", target_norm):
+            if re.search(r"\bMoto\s*G\s*(?:Play|Power|Stylus|Pure)\b", text, re.I):
+                return (extracted, False, False)
+            m = re.search(r"\bMoto(?:rola)?\s*G\s*(?:5G\s*)?(?:\(?\s*202[56]\s*\)?)\b", text, re.I)
+            if m:
+                return (m.group(0), True, False)
+            if re.search(r"\bMoto(?:rola)?\s*G\b", text, re.I) and not re.search(r"\b202[0-4]\b", text, re.I):
+                return ("Moto G 不明年代", False, True)
+            return (extracted, False, False)
+
+        # 5b2. Moto G Power 2025 与 2026 通用
+        if re.match(r"^MOTOG?POWER(?:PLAY)?202[56]$", target_norm):
+            m = re.search(r"\b(?:Moto(?:rola)?\s*)?G?\s*Power\s*(?:5G\s*)?(?:\(?\s*202[56]\s*\)?)\b", text, re.I)
+            if m:
+                return (m.group(0), True, False)
+            return (extracted, False, False)
+
+        # 5c. Moto Edge 系列 (按年份区分)
+        edge_m = re.search(r"EDGE(202\d)", target_norm)
+        if edge_m:
+            yr = edge_m.group(1)
+            m = re.search(rf"\b(?:Moto(?:rola)?\s+)?Edge\s*(?:\+?\s*)?(?:5G\s*(?:UW\s*)?)?\(?\s*{yr}\s*\)?\b|\b(?:Moto(?:rola)?\s+)?Edge\s*\(?\s*{yr}\s*\)?", text, re.I)
+            if m:
+                return (m.group(0), True, False)
+            return (extracted, False, False)
+
+        # 5d. Moto Stylus / Power / Play / Pure (按子系列+年份精准匹配)
+        sub_m = re.search(r"(STYLUS|POWER|PLAY|PURE)", target_norm)
+        yr_m = re.search(r"(202\d)", target_norm)
+        if sub_m:
+            sub = sub_m.group(1)
+            yr = yr_m.group(1) if yr_m else ("2021" if "5G" in target_norm and sub == "STYLUS" else "")
+            if yr:
+                if sub == "PURE" and yr == "2021":
+                    m = re.search(r"\bMoto(?:rola)?\s*G\s*(?:Pure|Power\s*Lite)(?:\s*\(?\s*2021\s*\)?)?\b|\bMoto(?:rola)?\s*G\s*Play\s*\(?\s*2023\s*\)?\b", text, re.I)
+                else:
+                    m = re.search(rf"\b(?:Moto(?:rola)?\s+)?G?\s*{sub}\s*(?:5G\s*|4G\s*)?\(?\s*{yr}\s*\)?\b", text, re.I)
+                if m:
+                    return (m.group(0), True, False)
+            return (extracted, False, False)
+
+        # 5e. 其他 Moto 2026 兜底
+        if "2026" in target_norm:
+            if re.search(r"\bMoto\s+G\b.*2026", text, re.I) or re.search(r"\bMoto\s+G\s*(Play|Power|Stylus|5G)?\s*2026\b", text, re.I):
+                m = re.search(r"\bMoto\s+G\s*(Play|Power|Stylus|5G)?\s*2026\b", text, re.I)
+                name = m.group(0) if m else "Moto G 2026"
+                return (name, True, False)
+            elif re.search(r"\bMoto\s+G\b", text, re.I):
+                return ("Moto G 不明年代", False, True)
+            return (extracted, False, False)
+
+    # 5f. OnePlus Nord 系列 (如 OP/N200, OP/N20, OP/N30, OP/N100)
+    op_m = re.match(r"^(?:OP|ONEPLUS)(?:NORD)?(N\d{2,3})$", target_norm)
+    if op_m:
+        code = op_m.group(1)
+        m = re.search(rf"\b(?:OnePlus\s*)?(?:Nord\s*)?{code}\b", text, re.I)
+        if m:
+            return (m.group(0), True, False)
         return (extracted, False, False)
+
+    # 5g. Samsung Note 系列 (Note 8/9/10/20/20 Ultra，含 Note 10 Pro 与 Note 10 Plus 通用)
+    note_m = re.match(r"^(?:GALAXY)?NOTE(\d{1,2})(ULTRA|PRO|PLUS|\+)?$", target_norm)
+    if note_m:
+        gen = note_m.group(1)
+        var = (note_m.group(2) or "").upper()
+        n_list = re.findall(rf"\b(?:Galaxy\s+)?Note\s*{gen}\s*(Ultra|Pro|Plus|\+)?\b", text, re.I)
+        if not n_list:
+            return (extracted, False, False)
+        if not var:
+            for item in n_list:
+                iv = (item or "").strip().upper()
+                if iv in ("ULTRA", "PRO", "PLUS", "+"):
+                    return (f"Note {gen} {iv}", False, False)
+            return (f"Note {gen}", True, False)
+        elif var == "ULTRA":
+            for item in n_list:
+                if (item or "").strip().upper() == "ULTRA":
+                    return (f"Note {gen} Ultra", True, False)
+            return (f"Note {gen}", False, False)
+        elif var in ("PLUS", "+", "PRO"):
+            for item in n_list:
+                if (item or "").strip().upper() in ("PLUS", "+", "PRO"):
+                    return (f"Note {gen} {item.strip()}", True, False)
+            return (f"Note {gen}", False, False)
 
     # 6. Samsung S 系列严格区分 Base, Plus, Ultra, FE
     s_match = re.match(r"^S(\d{1,2})(PLUS|\+|ULTRA|FE)?$", target_norm)
@@ -764,8 +906,9 @@ def _check_model_match(
         if target_norm == "A03S":
             if re.search(r"\bA03\s*Core\b", text, re.I):
                 return ("A03 Core", False, False)
-            if re.search(r"\bA03S\b", text, re.I):
-                return ("A03S", True, False)
+            m_a03 = re.search(r"\bA03S?\b", text, re.I)
+            if m_a03:
+                return (m_a03.group(0).upper(), True, False)
             return (extracted, False, False)
 
         if target_norm in ("A52", "A52S"):
@@ -876,7 +1019,7 @@ def audit_records_full(
             if m_suan:
                 target_model = m_suan.group(1)
             else:
-                m = re.search(r"\b([A-Za-z0-9]+(?:/[A-Za-z0-9]+)*)\b", camp_name)
+                m = re.search(r"\b([A-Za-z0-9]+(?:\+|/[A-Za-z0-9\+]+)*)", camp_name)
                 if m:
                     target_model = m.group(1)
 

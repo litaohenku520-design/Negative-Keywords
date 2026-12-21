@@ -3089,7 +3089,8 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
       return;
     }
     setAutoAsinLoading(true);
-    setAutoAsinProgress({ done: 0, total: autoAsinPendingFile.rows.length, text: '正在调用西柚 MCP 批量获取标题五点与机型匹配...' });
+    const totalRows = autoAsinPendingFile.rows.length;
+    setAutoAsinProgress({ done: 0, total: totalRows, text: `正在分批调用西柚 MCP（0 / ${totalRows}）...` });
 
     try {
       const { rows } = autoAsinPendingFile;
@@ -3105,21 +3106,35 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
         return item;
       });
 
-      const res = await apiFetch('/api/asin/audit-batch', {
-        method: 'POST',
-        body: JSON.stringify({
-          items: preparedRows,
-          country: country.toUpperCase(),
-          campaign_id_mappings: campaignIdMappings,
-          compatible_groups: asinCompatGroups,
-        }),
-      });
-
-      if (!res || !Array.isArray(res.records)) {
-        throw new Error(res?.error || '后端未返回有效判定结果');
+      const BATCH_SIZE = 25;
+      const judgedRecords: any[] = [];
+      for (let i = 0; i < preparedRows.length; i += BATCH_SIZE) {
+        const chunk = preparedRows.slice(i, i + BATCH_SIZE);
+        setAutoAsinProgress({
+          done: i,
+          total: totalRows,
+          text: `正在调取西柚 MCP 并判定机型（已完成 ${i} / ${totalRows} 条）...`,
+        });
+        const res = await apiFetch('/api/asin/audit-batch', {
+          method: 'POST',
+          timeoutMs: 120000,
+          body: JSON.stringify({
+            items: chunk,
+            country: country.toUpperCase(),
+            campaign_id_mappings: campaignIdMappings,
+            compatible_groups: asinCompatGroups,
+          }),
+        });
+        if (!res || !Array.isArray(res.records)) {
+          throw new Error(res?.error || `第 ${Math.floor(i / BATCH_SIZE) + 1} 批判定未返回有效结果`);
+        }
+        judgedRecords.push(...res.records);
+        setAutoAsinProgress({
+          done: Math.min(totalRows, i + chunk.length),
+          total: totalRows,
+          text: `已完成 ${Math.min(totalRows, i + chunk.length)} / ${totalRows} 条...`,
+        });
       }
-
-      const judgedRecords = res.records;
       const scopeKey = campaignIdScopeKey(activeShopKey || activeMarketplace || 'US', country);
 
       const nextAsinRows: AsinRow[] = judgedRecords.map((item: any, idx: number) => {
@@ -5486,7 +5501,10 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
                       />
                       {autoAsinLoading && (
                         <div style={{ marginBottom: 16, textAlign: 'center' }}>
-                          <Progress percent={85} status="active" />
+                          <Progress
+                            percent={autoAsinProgress.total > 0 ? Math.max(5, Math.round((autoAsinProgress.done / autoAsinProgress.total) * 100)) : 5}
+                            status="active"
+                          />
                           <div style={{ marginTop: 8, color: '#1677ff', fontSize: 13 }}>{autoAsinProgress.text}</div>
                         </div>
                       )}
