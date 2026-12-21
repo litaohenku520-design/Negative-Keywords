@@ -97,13 +97,13 @@ const V33_TIERS = [
 type DiscountMode = number | 'v39_hybrid';
 
 const DISCOUNT_OPTIONS: Array<{ value: DiscountMode; label: string }> = [
-  { value: 0.8, label: '80折 (80% · 1–4/6档主力)' },
+  { value: 0.85, label: '85折 (85% · 1–2档盈利)' },
+  { value: 0.8, label: '80折 (80% · 3–4/6档主力)' },
   { value: 0.75, label: '75折 (75% · 第5档控费)' },
   { value: 0.7, label: '70折 (70%)' },
   { value: 1.0, label: '100% 常规日基准' },
   { value: 0.95, label: '95折 (95%)' },
   { value: 0.9, label: '90折 (90%)' },
-  { value: 0.85, label: '85折 (85%)' },
   { value: 'v39_hybrid', label: 'v39 90-85 混搭 (历史)' },
   { value: 0.65, label: '65折 (65%)' },
   { value: 0.6, label: '60折 (60%)' },
@@ -418,8 +418,8 @@ export const DaypartingV33Panel: React.FC = () => {
       <Alert
         type="info"
         showIcon
-        message="v41 利润收敛版（1–4 & 6档 80折｜5档 75折｜五段曲线不变）"
-        description="12/21 将第 1–2 档由 85折 统一下调至 80折（T1白昼 0.95 / T2白昼 0.93 / T3&T6白昼 0.90 / T4白昼 0.88），第 5 档维持 75折（白昼 0.77）控费止血，五段协同时间曲线与周日 ×0.95 不变。"
+        message="v42 分层回归版（1–2档 85折｜3–4 & 6档 80折｜5档 75折｜五段曲线不变）"
+        description="12/21 将第 1–2 档暂调回 85折（T1白昼 1.01 / T2白昼 0.99），保留高 ROAS 盈利主力放量；第 3–4 & 6档保持 80折稳利润，第 5 档保持 75折控费止血。"
       />
 
       <Row gutter={[12, 12]}>
@@ -500,7 +500,7 @@ export const DaypartingV33Panel: React.FC = () => {
         }
       >
         <CyberHourlyWave
-          title={`V41 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
+          title={`V42 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
           subtitle="电光青波形随档位/折扣实时联动，紫色热力柱叠加历史每小时订单分布（悬停节点查看详情）"
           points={builtinHourlyRows.map((r) => ({
             hour: r.key,
