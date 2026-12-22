@@ -109,9 +109,9 @@ const V33_TIERS = [
 type DiscountMode = number | 'v39_hybrid';
 
 const DISCOUNT_OPTIONS: Array<{ value: DiscountMode; label: string }> = [
-  { value: 0.85, label: '85折 (85% · v46全店统一)' },
-  { value: 0.8, label: '80折 (80%)' },
-  { value: 0.75, label: '75折 (75%)' },
+  { value: 0.85, label: '85折 (85% · 1–2档放量)' },
+  { value: 0.8, label: '80折 (80% · 3–4/6档控费)' },
+  { value: 0.75, label: '75折 (75% · 第5档止血)' },
   { value: 'v39_hybrid', label: 'v39 90-85 混搭 (历史)' },
   { value: 0.65, label: '65折 (65%)' },
   { value: 0.6, label: '60折 (60%)' },
@@ -428,8 +428,8 @@ export const DaypartingV33Panel: React.FC = () => {
       <Alert
         type="info"
         showIcon
-        message="v46 08–11提至1.20 + 全店85折（05–07: 0.95 / 08–11: 1.20 / 12–14: 1.05 / 15–17: 1.00 / 18–20: 0.90 / 21–04: 0.75）"
-        description="基于 12/07–12/20 14天实测：将全天最赚的 08–11点（CVR 16.44% / ROAS 2.72）提升至 1.20（85折 T3=1.02 / T1=1.08），同时压低 05–07(0.95)、12–14(1.05) 与 17点(1.00)，全店统一 85折执行。"
+        message="v47 分层回归版（6段曲线不变：08–11 1.20｜1–2档 85折 / 3–4 & 6档 80折 / 5档 75折）"
+        description="结合 12/22 实时高 CPC($1.23) 诊断：保留 6段曲线（05–07: 0.95 / 08–11: 1.20 / 12–14: 1.05 / 15–17: 1.00 / 18–20: 0.90 / 21–04: 0.75），第 1–2档留 85折放量，第 3–4 & 6档切回 80折、第 5档切 75折控费（注意 S24U-LB1 首页溢价由 60% 降压）。"
       />
 
       <Row gutter={[12, 12]}>
@@ -510,7 +510,7 @@ export const DaypartingV33Panel: React.FC = () => {
         }
       >
         <CyberHourlyWave
-          title={`V46 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
+          title={`V47 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
           subtitle="电光青波形随档位/折扣实时联动，紫色热力柱叠加历史每小时订单分布（悬停节点查看详情）"
           points={builtinHourlyRows.map((r) => ({
             hour: r.key,
