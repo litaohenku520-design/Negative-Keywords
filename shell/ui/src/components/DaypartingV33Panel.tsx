@@ -31,47 +31,58 @@ interface V33DimensionDef {
 const V33_DIMENSIONS: V33DimensionDef[] = [
   {
     key: 'early_morning',
-    label: '早间控压蓄水',
+    label: '早间降5%',
     hoursLabel: '05:00–07:59 (3h)',
     hours: [5, 6, 7],
-    t3Base: 0.90,
-    t6Base: 0.90,
+    t3Base: 1.07,
+    t6Base: 1.07,
     color: '#0284c7',
     bgColor: '#e0f2fe',
-    note: 'v48：再降5%至 0.90（85折 T1=0.81 / 80折 T3=0.72），彻底压住早间 52% TACoS 虚耗',
+    note: 'v49：在18号 1.13 基础上降 5% → 1.07（85折 T1=0.96 / 80折 T3=0.86）',
   },
   {
     key: 'day_core',
-    label: '上午绝对黄金',
+    label: '上午黄金提5%',
     hoursLabel: '08:00–11:59 (4h)',
     hours: [8, 9, 10, 11],
-    t3Base: 1.25,
-    t6Base: 1.25,
+    t3Base: 1.19,
+    t6Base: 1.19,
     color: '#15803d',
     bgColor: '#dcfce7',
-    note: 'v48：再提5%至 1.25（85折 T1=1.12 / 80折 T3=1.00），集中火力抢上午黄金单',
+    note: 'v49：在18号 1.13 基础上提 5% → 1.19（85折 T1=1.07 / 80折 T3=0.95）',
   },
   {
     key: 'noon',
-    label: '午间平控衔接',
+    label: '午间降5%',
     hoursLabel: '12:00–14:59 (3h)',
     hours: [12, 13, 14],
-    t3Base: 1.00,
-    t6Base: 1.00,
+    t3Base: 1.07,
+    t6Base: 1.07,
     color: '#0d9488',
     bgColor: '#ccfbf1',
-    note: 'v48：再降5%至 1.00（85折 T1=0.90 / 80折 T3=0.80），与 15–17 合并平控',
+    note: 'v49：在18号 1.13 基础上降 5% → 1.07（85折 T1=0.96 / 80折 T3=0.86）',
   },
   {
-    key: 'afternoon',
-    label: '下午平滑承接',
-    hoursLabel: '15:00–17:59 (3h)',
-    hours: [15, 16, 17],
+    key: 'aft_early',
+    label: '下午初段',
+    hoursLabel: '15:00–16:59 (2h)',
+    hours: [15, 16],
     t3Base: 1.00,
     t6Base: 1.00,
     color: '#2563eb',
     bgColor: '#dbeafe',
-    note: 'v45：15–17 统一平滑 1.00（85折 T3=0.85），取消 17点尖峰将 TACOS 压回 37%',
+    note: '沿用18号 v38 基准 1.00（85折 T1=0.90 / 80折 T3=0.80）',
+  },
+  {
+    key: 'aft_peak',
+    label: '下午高峰17点',
+    hoursLabel: '17:00–17:59 (1h)',
+    hours: [17],
+    t3Base: 1.08,
+    t6Base: 1.08,
+    color: '#7c3aed',
+    bgColor: '#ede9fe',
+    note: '沿用18号 v38 基准 1.08（85折 T1=0.97 / 80折 T3=0.86）',
   },
   {
     key: 'evening',
@@ -82,7 +93,7 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     t6Base: 0.90,
     color: '#b45309',
     bgColor: '#fef3c7',
-    note: '锁死 0.90（85折 T3=0.77）：12/07–12/20 实测 TACOS 30.8% 稳赚',
+    note: '沿用18号 v38 基准 0.90（85折 T1=0.81 / 80折 T3=0.72）',
   },
   {
     key: 'night',
@@ -93,7 +104,7 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     t6Base: 0.75,
     color: '#475569',
     bgColor: '#e2e8f0',
-    note: '锁死 0.75（85折 T3=0.64）：12/07–12/20 实测 TACOS 29.7% 稳赚',
+    note: '沿用18号 v38 基准 0.75（85折 T1=0.67 / 80折 T3=0.60）',
   },
 ];
 
@@ -428,8 +439,8 @@ export const DaypartingV33Panel: React.FC = () => {
       <Alert
         type="info"
         showIcon
-        message="v48 精修分层版（05–07: 0.90 / 08–11: 1.25 / 12–17: 1.00 / 18–20: 0.90 / 21–04: 0.75｜85-80-75分层）"
-        description="12/22 精修：05–07 再降 5% 至 0.90、08–11 再提 5% 至 1.25、12–14 再降 5% 至 1.00（与 15–17 合为 6h 平控），继续保持 1–2档 85折放量 / 3–4 & 6档 80折 / 5档 75折控费。"
+        message="v49 18号基准调±5%版（05–07: 1.07 / 08–11: 1.19 / 12–14: 1.07 / 15–16: 1.00 / 17: 1.08 / 18–20: 0.90 / 21–04: 0.75）"
+        description="基于 12/18 高效日 v38 曲线：仅对白昼 1.13 做早间-5%(1.07)/黄金+5%(1.19)/午间-5%(1.07)微调，其余沿用 18号基准；执行 1–2档 85折 / 3–4&6档 80折 / 5档 75折分层结构。"
       />
 
       <Row gutter={[12, 12]}>
@@ -510,7 +521,7 @@ export const DaypartingV33Panel: React.FC = () => {
         }
       >
         <CyberHourlyWave
-          title={`V48 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
+          title={`V49 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
           subtitle="电光青波形随档位/折扣实时联动，紫色热力柱叠加历史每小时订单分布（悬停节点查看详情）"
           points={builtinHourlyRows.map((r) => ({
             hour: r.key,
