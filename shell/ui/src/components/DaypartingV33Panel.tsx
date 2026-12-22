@@ -31,14 +31,14 @@ interface V33DimensionDef {
 const V33_DIMENSIONS: V33DimensionDef[] = [
   {
     key: 'early_morning',
-    label: '早间降5%',
+    label: '早间降10%',
     hoursLabel: '05:00–07:59 (3h)',
     hours: [5, 6, 7],
-    t3Base: 1.07,
-    t6Base: 1.07,
+    t3Base: 1.02,
+    t6Base: 1.02,
     color: '#0284c7',
     bgColor: '#e0f2fe',
-    note: 'v49：在18号 1.13 基础上降 5% → 1.07（85折 T1=0.96 / 80折 T3=0.86）',
+    note: 'v50：在18号 1.13 基础上降 10% → 1.02（85折 T1=0.91 / 80折 T3=0.82）削52% TACoS虚耗',
   },
   {
     key: 'day_core',
@@ -64,14 +64,14 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
   },
   {
     key: 'aft_early',
-    label: '下午初段',
+    label: '下午初段提至1.04',
     hoursLabel: '15:00–16:59 (2h)',
     hours: [15, 16],
-    t3Base: 1.00,
-    t6Base: 1.00,
+    t3Base: 1.04,
+    t6Base: 1.04,
     color: '#2563eb',
     bgColor: '#dbeafe',
-    note: '沿用18号 v38 基准 1.00（85折 T1=0.90 / 80折 T3=0.80）',
+    note: 'v50：15–16 实测 TACOS 30.1% 利润垫厚，从 1.00 提至 1.04（85折 T1=0.93 / 80折 T3=0.83）',
   },
   {
     key: 'aft_peak',
@@ -86,14 +86,14 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
   },
   {
     key: 'evening',
-    label: '晚间控损承接',
+    label: '晚间提至0.95',
     hoursLabel: '18:00–20:59 (3h)',
     hours: [18, 19, 20],
-    t3Base: 0.90,
-    t6Base: 0.90,
+    t3Base: 0.95,
+    t6Base: 0.95,
     color: '#b45309',
     bgColor: '#fef3c7',
-    note: '沿用18号 v38 基准 0.90（85折 T1=0.81 / 80折 T3=0.72）',
+    note: 'v50：18–20 实测 TACOS 30.8%，从 0.90 提至 0.95（85折 T1=0.85 / 80折 T3=0.76）',
   },
   {
     key: 'night',
@@ -439,8 +439,8 @@ export const DaypartingV33Panel: React.FC = () => {
       <Alert
         type="info"
         showIcon
-        message="v49 18号基准调±5%版（05–07: 1.07 / 08–11: 1.19 / 12–14: 1.07 / 15–16: 1.00 / 17: 1.08 / 18–20: 0.90 / 21–04: 0.75）"
-        description="基于 12/18 高效日 v38 曲线：仅对白昼 1.13 做早间-5%(1.07)/黄金+5%(1.19)/午间-5%(1.07)微调，其余沿用 18号基准；执行 1–2档 85折 / 3–4&6档 80折 / 5档 75折分层结构。"
+        message="v50 18号基线精调版（05–07: 1.02 / 08–11: 1.19 / 12–14: 1.07 / 15–16: 1.04 / 17: 1.08 / 18–20: 0.95 / 21–04: 0.75）"
+        description="基于 12/18 v38 曲线：05–07 降10%(1.02)、08–11 提5%(1.19)、12–14 降5%(1.07)、15–16 提至1.04、18–20 提至0.95；执行 1–2档 85折 / 3–4&6档 80折 / 5档 75折分层结构。"
       />
 
       <Row gutter={[12, 12]}>
@@ -521,7 +521,7 @@ export const DaypartingV33Panel: React.FC = () => {
         }
       >
         <CyberHourlyWave
-          title={`V49 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
+          title={`V50 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
           subtitle="电光青波形随档位/折扣实时联动，紫色热力柱叠加历史每小时订单分布（悬停节点查看详情）"
           points={builtinHourlyRows.map((r) => ({
             hour: r.key,
