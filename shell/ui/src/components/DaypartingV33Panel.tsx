@@ -34,33 +34,33 @@ const V33_DIMENSIONS: V33DimensionDef[] = [
     label: '早间控压蓄水',
     hoursLabel: '05:00–07:59 (3h)',
     hours: [5, 6, 7],
-    t3Base: 0.95,
-    t6Base: 0.95,
+    t3Base: 0.90,
+    t6Base: 0.90,
     color: '#0284c7',
     bgColor: '#e0f2fe',
-    note: 'v45：05–07 实测 TACOS 52%，下压至 0.95（85折 T3=0.81）削高 CPC 虚耗',
+    note: 'v48：再降5%至 0.90（85折 T1=0.81 / 80折 T3=0.72），彻底压住早间 52% TACoS 虚耗',
   },
   {
     key: 'day_core',
     label: '上午绝对黄金',
     hoursLabel: '08:00–11:59 (4h)',
     hours: [8, 9, 10, 11],
-    t3Base: 1.20,
-    t6Base: 1.20,
+    t3Base: 1.25,
+    t6Base: 1.25,
     color: '#15803d',
     bgColor: '#dcfce7',
-    note: 'v46：08–11 实测 CVR 16.44% / ROAS 2.72，提升至 1.20（85折 T3=1.02 / T1=1.08）强攻放量',
+    note: 'v48：再提5%至 1.25（85折 T1=1.12 / 80折 T3=1.00），集中火力抢上午黄金单',
   },
   {
     key: 'noon',
-    label: '午间温和回调',
+    label: '午间平控衔接',
     hoursLabel: '12:00–14:59 (3h)',
     hours: [12, 13, 14],
-    t3Base: 1.05,
-    t6Base: 1.05,
+    t3Base: 1.00,
+    t6Base: 1.00,
     color: '#0d9488',
     bgColor: '#ccfbf1',
-    note: 'v45：12–14 微压至 1.05（85折 T3=0.89），把午间 TACOS 压回 40% 内',
+    note: 'v48：再降5%至 1.00（85折 T1=0.90 / 80折 T3=0.80），与 15–17 合并平控',
   },
   {
     key: 'afternoon',
@@ -428,8 +428,8 @@ export const DaypartingV33Panel: React.FC = () => {
       <Alert
         type="info"
         showIcon
-        message="v47 分层回归版（6段曲线不变：08–11 1.20｜1–2档 85折 / 3–4 & 6档 80折 / 5档 75折）"
-        description="结合 12/22 实时高 CPC($1.23) 诊断：保留 6段曲线（05–07: 0.95 / 08–11: 1.20 / 12–14: 1.05 / 15–17: 1.00 / 18–20: 0.90 / 21–04: 0.75），第 1–2档留 85折放量，第 3–4 & 6档切回 80折、第 5档切 75折控费（注意 S24U-LB1 首页溢价由 60% 降压）。"
+        message="v48 精修分层版（05–07: 0.90 / 08–11: 1.25 / 12–17: 1.00 / 18–20: 0.90 / 21–04: 0.75｜85-80-75分层）"
+        description="12/22 精修：05–07 再降 5% 至 0.90、08–11 再提 5% 至 1.25、12–14 再降 5% 至 1.00（与 15–17 合为 6h 平控），继续保持 1–2档 85折放量 / 3–4 & 6档 80折 / 5档 75折控费。"
       />
 
       <Row gutter={[12, 12]}>
@@ -510,7 +510,7 @@ export const DaypartingV33Panel: React.FC = () => {
         }
       >
         <CyberHourlyWave
-          title={`V47 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
+          title={`V48 分时调价全息波形 · ${tierObj.name} (${formatDiscountLabel(discount)})`}
           subtitle="电光青波形随档位/折扣实时联动，紫色热力柱叠加历史每小时订单分布（悬停节点查看详情）"
           points={builtinHourlyRows.map((r) => ({
             hour: r.key,
