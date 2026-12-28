@@ -93,8 +93,8 @@ def detect_marketplace(country_or_text: Any, fallback: str = "US") -> str:
 def fetch_xiyou_asin_info(
     asins: List[str],
     country: str = "US",
-    batch_size: int = 25,
-    timeout: int = 30,
+    batch_size: int = 10,
+    timeout: int = 20,
 ) -> Dict[str, Dict[str, Any]]:
     """批量调用西柚 MCP get_asin_info 获取商品标题、五点和链接（并发分批 + 30 分钟本地缓存）。"""
     valid_asins = []
@@ -783,6 +783,13 @@ def _check_model_match(
         # 5b2. Moto G Power 2025 与 2026 通用
         if re.match(r"^MOTOG?POWER(?:PLAY)?202[56]$", target_norm):
             m = re.search(r"\b(?:Moto(?:rola)?\s*)?G?\s*Power\s*(?:5G\s*)?(?:\(?\s*202[56]\s*\)?)\b", text, re.I)
+            if m:
+                return (m.group(0), True, False)
+            return (extracted, False, False)
+
+        # 5b3. Moto G Stylus 2025 与 2026 通用
+        if re.match(r"^(?:MOTO)?G?STYLUS(?:5G)?202[56]$", target_norm):
+            m = re.search(r"\b(?:Moto(?:rola)?\s*)?G?\s*Stylus\s*(?:5G\s*)?(?:\(?\s*202[56]\s*\)?)\b", text, re.I)
             if m:
                 return (m.group(0), True, False)
             return (extracted, False, False)

@@ -3106,7 +3106,7 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
         return item;
       });
 
-      const BATCH_SIZE = 25;
+      const BATCH_SIZE = 10;
       const judgedRecords: any[] = [];
       for (let i = 0; i < preparedRows.length; i += BATCH_SIZE) {
         const chunk = preparedRows.slice(i, i + BATCH_SIZE);
@@ -3117,7 +3117,7 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
         });
         const res = await apiFetch('/api/asin/audit-batch', {
           method: 'POST',
-          timeoutMs: 120000,
+          timeoutMs: 45000,
           body: JSON.stringify({
             items: chunk,
             country: country.toUpperCase(),
