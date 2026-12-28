@@ -67,7 +67,7 @@ const AD_FIELDS = {
 };
 
 const RESTOCK_FIELDS = {
-  asin: [/^asin$/], sku: [/^sku$/],
+  asin: [/^asin$/], msku: [/^msku$/], sku: [/^sku$/],
   yesterdaySales: [/^昨日销量$/], sales3d: [/^3天销量$/], sales7d: [/^7天销量$/],
   sales14d: [/^14天销量$/], sales30d: [/^30天销量$/], sales60d: [/^60天销量$/], sales90d: [/^90天销量$/],
   dynamicDailySales: [/^日均销量动态$/, /^动态日均销量$/], procurementInTransit: [/^采购在途$/],
@@ -105,7 +105,7 @@ const COLUMN_SCHEMAS = {
 const REQUIRED_COLUMN_GROUPS = {
   suanduck: [['msku'], ['asin']],
   fba: [['asin', 'sku']],
-  restock: [['sku'], ['dynamicDailySales']],
+  restock: [['asin', 'msku', 'sku'], ['dynamicDailySales']],
   ad: [['advertisedSku', 'advertisedAsin']],
   ad30d: [['advertisedSku', 'advertisedAsin']],
   shipment: [['asin', 'msku', 'sku'], ['id']],
@@ -323,52 +323,83 @@ async function parseRestockSuggestion(filePath, columnMapping = {}) {
   if (!filePath) return null;
   const sheets = await loadSheets(filePath);
   const located = locateBestSheet(sheets, 'restock');
-  if (!located || !located.allRequiredGroups) throw new Error('补货建议表未能自动识别 SKU 和「日均销量（动态）」表头，请打开列匹配检查表格。');
+  if (!located || !located.allRequiredGroups) throw new Error('补货建议表未能自动识别 ASIN/MSKU/SKU 和「日均销量（动态）」表头，请打开列匹配检查表格。');
   const { sheetName, rows } = located;
   if (rows.length <= located.rowIndex + 1) throw new Error('补货建议表没有商品数据。');
   const headers = located.headers;
   const columns = { ...located.columns };
   for (const field of Object.keys(RESTOCK_FIELDS)) if (Number.isInteger(columnMapping[field])) columns[field] = columnMapping[field];
-  if (columns.sku < 0) throw new Error('补货建议表中未找到 SKU 列。');
+  if (columns.asin < 0 && columns.msku < 0 && columns.sku < 0) throw new Error('补货建议表中未找到 ASIN、MSKU 或 SKU 列。');
   if (columns.dynamicDailySales < 0) throw new Error('补货建议表中未找到「日均销量（动态）」列。');
 
   const bySku = new Map();
+  const byMsku = new Map();
+  const byAsin = new Map();
   let sourceRows = 0;
   for (const row of rows.slice(located.rowIndex + 1)) {
-    const sku = stringValue(row[columns.sku]);
-    if (!sku) continue;
+    const sku = columns.sku >= 0 ? stringValue(row[columns.sku]) : '';
+    const msku = columns.msku >= 0 ? stringValue(row[columns.msku]) : '';
+    const asin = columns.asin >= 0 ? stringValue(row[columns.asin]) : '';
+    if (!sku && !msku && !asin) continue;
     sourceRows++;
-    const record = { sku, asin: columns.asin >= 0 ? stringValue(row[columns.asin]) : '' };
+    const record = { sku: msku || sku || asin, localSku: sku, msku, asin };
     for (const field of Object.keys(RESTOCK_FIELDS)) {
-      if (field === 'sku' || field === 'asin') continue;
+      if (field === 'sku' || field === 'msku' || field === 'asin') continue;
       const idx = columns[field];
       record[field] = idx >= 0 ? nullableNumberValue(row[idx]) : null;
     }
-    const key = normalizeMatch(sku);
-    const candidates = bySku.get(key) || [];
-    candidates.push(record);
-    bySku.set(key, candidates);
+    const pushKey = (map, raw) => {
+      for (const part of String(raw || '').split(/[,，]+/).map((s) => s.trim()).filter(Boolean)) {
+        const key = normalizeMatch(part);
+        if (!key) continue;
+        const candidates = map.get(key) || [];
+        candidates.push(record);
+        map.set(key, candidates);
+      }
+    };
+    pushKey(bySku, sku);
+    pushKey(byMsku, msku);
+    pushKey(byAsin, asin);
   }
   const duplicateSkuCount = [...bySku.values()].filter((rowsForSku) => rowsForSku.length > 1).length;
   return {
     fileName: path.basename(filePath),
     sheetName,
     bySku,
+    byMsku,
+    byAsin,
     sourceRows,
-    uniqueSkuCount: bySku.size,
+    uniqueSkuCount: byMsku.size || byAsin.size || bySku.size,
     duplicateSkuCount,
   };
 }
 
 function matchRestockSuggestion(source, skuValue, asinValue) {
   if (!source) return { status: 'not-imported', record: null };
-  const candidates = source.bySku.get(normalizeMatch(skuValue)) || [];
-  if (!candidates.length) return { status: 'unmatched', record: null };
-  if (candidates.length === 1) return { status: 'matched', record: candidates[0] };
-  const asin = normalizeMatch(asinValue);
-  const exact = asin ? candidates.filter((candidate) => normalizeMatch(candidate.asin) === asin) : [];
-  if (exact.length === 1) return { status: 'matched', record: exact[0] };
-  return { status: 'ambiguous', record: null };
+  const pickFrom = (candidates) => {
+    if (!candidates.length) return null;
+    if (candidates.length === 1) return { status: 'matched', record: candidates[0] };
+    const asin = normalizeMatch(asinValue);
+    const exact = asin ? candidates.filter((candidate) => normalizeMatch(candidate.asin) === asin) : [];
+    if (exact.length === 1) return { status: 'matched', record: exact[0] };
+    if (exact.length > 1) return { status: 'matched', record: exact[0] };
+    return { status: 'ambiguous', record: null };
+  };
+
+  const normSku = normalizeMatch(skuValue);
+  const normAsin = normalizeMatch(asinValue);
+  const mskuMatch = normSku ? pickFrom(source.byMsku?.get(normSku) || []) : null;
+  if (mskuMatch && mskuMatch.status === 'matched') return mskuMatch;
+
+  const asinMatch = normAsin ? pickFrom(source.byAsin?.get(normAsin) || []) : null;
+  if (asinMatch && asinMatch.status === 'matched') return asinMatch;
+
+  const skuMatch = normSku ? pickFrom(source.bySku?.get(normSku) || []) : null;
+  if (skuMatch) return skuMatch;
+
+  if (mskuMatch) return mskuMatch;
+  if (asinMatch) return asinMatch;
+  return { status: 'unmatched', record: null };
 }
 
 function parseAdRows(rows, columnMapping = {}) {
@@ -493,6 +524,13 @@ function parseDate(value) {
   return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
 }
 
+function addDaysToIsoDate(dateStr, days) {
+  const match = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return '';
+  const dt = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + Number(days || 0)));
+  return dt.toISOString().slice(0, 10);
+}
+
 async function parseShipmentFile(filePath, keyName = 'asin', columnMapping = {}) {
   if (!filePath) return new Map();
   const sheets = await loadSheets(filePath);
@@ -514,7 +552,9 @@ async function parseShipmentFile(filePath, keyName = 'asin', columnMapping = {})
     const method = parseShippingMethod(row[cols.method] || shipmentName, row[cols.country]);
     const transitDays = numberValue(row[cols.transitDays]) || TRANSIT_DAYS[method] || 0;
     const shipDate = parseDate(row[cols.create]);
-    const eta = parseDate(row[cols.eta]) || (shipDate ? new Date(new Date(shipDate + 'T00:00:00').getTime() + transitDays * 86400000).toISOString().slice(0, 10) : '');
+    // 默认优先按发货日期 + 运输时效（海运40天 / 空运15天 / 卡航30天）估算预计到货，避免亚马逊 STA 初始“预计送达时段”过期失真
+    const calculatedEta = shipDate && transitDays > 0 ? addDaysToIsoDate(shipDate, transitDays) : '';
+    const eta = calculatedEta || parseDate(row[cols.eta]);
     const shipment = { shipmentId: stringValue(row[cols.id]), shipmentName, status, asin, msku, sku, shipCount: numberValue(row[cols.shipCount]), method, transitDays, shipDate, eta };
     const list = groups.get(key) || [];
     list.push(shipment);
