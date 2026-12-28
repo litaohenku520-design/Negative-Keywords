@@ -256,7 +256,8 @@ def judge_single_asin(
     bullet_points = (asin_info.get("bulletPoints") or []) if asin_info else []
 
     target = str(target_model_raw or "").strip()
-    target_no_size = re.sub(r"[/\-_\s]+\d\.\d(?:\s*(?:inch|\"))?$", "", target, flags=re.I)
+    target_no_size = re.sub(r"[（(][^）)]*[）)]", "", target)
+    target_no_size = re.sub(r"[/\-_\s]+\d\.\d(?:\s*(?:inch|\"))?$", "", target_no_size, flags=re.I)
     target_norm = target_no_size.upper().replace("/", "").replace("-", "").replace(" ", "").replace("_", "").replace("PIXLE", "PIXEL")
 
     # 判断标题有效性
@@ -439,7 +440,7 @@ def _extract_model_from_text(text: str) -> str:
 
     # 5. iPhone 系列 (包含 IP15, iPhone 15, iPhone 16e, iPhone 17 Pro Max 等)
     m = re.search(
-        r"\b(?:Apple\s+)?(?:iPhone|IP)\s*(1[1-9]|[7-9]|X[SR]?|SE)\s*(Pro\s*Max|Pro|Plus|Mini|Air|e)?\b",
+        r"\b(?:Apple\s+)?(?:iPhone|IP)\s*(1[1-9]|[7-9]|X[SR]?|SE)\s*(Pro\s*Max|Pro|Plus|Mini|Air|Max|e)?\b",
         text,
         re.IGNORECASE,
     )
@@ -584,8 +585,8 @@ def _check_model_match(
             return (m.group(0), True, False)
         return (extracted, False, False)
 
-    if target_norm in ("IP78SE", "IP78SE2020", "IP78SE2022", "IPHONE78SE"):
-        if re.search(r"\b(?:iPhone|IP)\s*(?:7|8)\s*Plus\b", text, re.I):
+    if target_norm in ("IP78SE", "IP78SE2020", "IP78SE2022", "IPHONE78SE", "IP7", "IPHONE7", "IP8", "IPHONE8", "IPSE2020", "IPSE2022", "IPHONESE2020", "IPHONESE2022"):
+        if re.search(r"\b(?:iPhone|IP)\s*(?:7|8)\s*Plus\b", text, re.I) or re.search(r"\bSE\s*(?:1st\s*Gen|2016|4\.0)\b", text, re.I):
             return (extracted, False, False)
         m = re.search(r"\b(?:iPhone|IP)\s*(?:7|8|SE(?:\s*(?:2020|2022|2nd|3rd|2|3))?)\b", text, re.I)
         if m:
