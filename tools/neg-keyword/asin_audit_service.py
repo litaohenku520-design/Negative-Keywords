@@ -788,7 +788,7 @@ def _check_model_match(
             return (extracted, False, False)
 
         # 5b3. Moto G Stylus 2025 与 2026 通用
-        if re.match(r"^(?:MOTO)?G?STYLUS(?:5G)?202[56]$", target_norm):
+        if re.match(r"^(?:MOTO\s*)?(?:G\s*)?STYLUS\s*(?:5G\s*)?202[56]$", target_norm):
             m = re.search(r"\b(?:Moto(?:rola)?\s*)?G?\s*Stylus\s*(?:5G\s*)?(?:\(?\s*202[56]\s*\)?)\b", text, re.I)
             if m:
                 return (m.group(0), True, False)
