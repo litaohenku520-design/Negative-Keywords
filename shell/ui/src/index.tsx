@@ -3338,7 +3338,7 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
 
     try {
       // Larger server batches reduce repeated MCP round trips and matcher setup.
-      const BATCH_SIZE = 500;
+      const BATCH_SIZE = 5000;
       const allResults: ClassifyResult[] = [];
       let done = 0;
 
@@ -3346,10 +3346,15 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
         const batch = rows.slice(i, i + BATCH_SIZE);
         const items = batch.map(r => {
           const modelCode = resolveModelCode(r.campaign);
+          const raw = (r.rawRow || {}) as Record<string, any>;
+          const spend = Number(raw['花费'] ?? raw['Spend'] ?? raw['spend'] ?? 0) || 0;
+          const sales = Number(raw['7天总销售额'] ?? raw['7 Day Total Sales'] ?? raw['销售额'] ?? raw['Sales'] ?? raw['sales'] ?? 0) || 0;
           return {
             term: r.searchTerm,
             campaign: r.campaign,
             rowModel: r.model || modelCode || undefined,
+            spend,
+            sales,
             // 不传 targetGroupName：让后端通过 campaign_group_map 自行查找正确的组名
             // 前端 extractModelName 可能返回代码格式(如 A32/5G)而非组名(如 Samsung Galaxy A32)，
             // 导致后端 model_groups 匹配失败→误判为"未匹配拓词"
@@ -3361,6 +3366,7 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
             items,
             require_case: requireCase,
             intercept_brand: interceptBrand,
+            brand_acos_exempt_threshold: 0.5,
             site: String(activeMarketplaceRef.current || 'US').toLowerCase(),
           }),
           // v5.2-hotfix(2026-08-31): 60000→600000 (10分钟)
@@ -3986,7 +3992,7 @@ const NegKeywordTool: React.FC<NegKeywordToolProps> = ({
     if (!skipMissingCheck) {
       const missingMap = new Map<string, { campaignName: string; count: number }>();
       for (const r of enrichedRows) {
-        if (r.decision !== 'deny') continue;
+        if (r.tag !== 'deny') continue;
         if (String(r.campaignId || '').trim()) continue;
         const name = String(r.campaignIdMatchName || r.campaign || '').trim();
         if (!name) continue;
